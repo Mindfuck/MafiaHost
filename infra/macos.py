@@ -3,7 +3,6 @@ import json
 import os
 import platform
 import plistlib
-import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -12,10 +11,10 @@ from pathlib import Path
 # Upstream v1.14.1 ships Linux and Windows binaries only.
 LIVEKIT_COMMIT = '8a74bad9688b94282ffb8f511a1f6645738886d1'
 LIVEKIT_SHA = '260fb749115fdd6e51c0ca5727f2a45651261ac7c78dcc9bc60258413910d4ff'
-CLOUD_SHA = {
-    'arm64': '9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3',
-    'amd64': 'f64432dc7b116f78f70853900cc2bb2fd8bc2d9b38acd704b23dcdce2cacfa97',
-}
+# The prebuilt 2026.12.2 macOS binaries target macOS 15. Build the same release
+# with the same deployment target as the launcher so the tunnel also works on 13/14.
+CLOUD_COMMIT = '73fc76dfd2d2af8e9714d0b31fbb81b95e4f40df'
+CLOUD_SHA = '27867a1032400efa3df42efdece0f86f1f46302066054501a1b4f7944e6e817a'
 
 
 def run(*cmd, **opts):
@@ -35,7 +34,7 @@ def make_icon(resources, tmp):
     run('iconutil', '-c', 'icns', icons, '-o', resources / 'MafiaHost.icns')
 
 
-def build_app(root, release, download, fetch, copy_resources):
+def build_app(root, release, download, copy_resources):
     arch = platform.machine()
     if platform.system() != 'Darwin' or arch not in ('arm64', 'x86_64'):
         raise SystemExit('Run the macOS build on an Apple Silicon or Intel Mac.')
@@ -45,10 +44,16 @@ def build_app(root, release, download, fetch, copy_resources):
     version = json.loads((root / 'package.json').read_text())['version']
     # Both the AppKit menu and LiveKit's go-osstat CPU monitor require CGo on Darwin.
     env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET='13.0', GOARCH=goarch, CGO_ENABLED='1')
-    source = download(f'https://codeload.github.com/livekit/livekit/tar.gz/{LIVEKIT_COMMIT}',
-                      f'livekit-{LIVEKIT_COMMIT}.tar.gz', LIVEKIT_SHA)
-    cloud = fetch('cloudflare/cloudflared', '2026.12.2',
-                  f'cloudflared-darwin-{goarch}.tgz', CLOUD_SHA[goarch])
+
+    def build_helper(repo, commit, sha, name, command, flags=''):
+        folder = f'{repo.split("/")[-1]}-{commit}'
+        archive = download(f'https://codeload.github.com/{repo}/tar.gz/{commit}',
+                           folder + '.tar.gz', sha)
+        with tarfile.open(archive) as tar:
+            tar.extractall(tmp, filter='data')
+        run('go', 'build', '-mod=readonly', '-trimpath', '-buildvcs=false',
+            '-ldflags=-s -w ' + flags, '-o', helpers / name, command,
+            cwd=tmp / folder, env=env)
 
     with tempfile.TemporaryDirectory(dir=release) as staging:
         tmp = Path(staging)
@@ -74,13 +79,10 @@ def build_app(root, release, download, fetch, copy_resources):
             'NSLocalNetworkUsageDescription': 'MafiaHost підключає камери й мікрофони учасників гри.',
         }
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
-        with tarfile.open(source) as tar:
-            tar.extractall(tmp, filter='data')
-        with tarfile.open(cloud) as tar, (helpers / 'cloudflared').open('wb') as fh:
-            shutil.copyfileobj(tar.extractfile('cloudflared'), fh)
-        (helpers / 'cloudflared').chmod(0o755)
-        run('go', 'build', '-trimpath', '-ldflags=-s -w', '-o', helpers / 'livekit-server',
-            './cmd/server', cwd=tmp / f'livekit-{LIVEKIT_COMMIT}', env=env)
+        build_helper('livekit/livekit', LIVEKIT_COMMIT, LIVEKIT_SHA,
+                     'livekit-server', './cmd/server')
+        build_helper('cloudflare/cloudflared', CLOUD_COMMIT, CLOUD_SHA,
+                     'cloudflared', './cmd/cloudflared', '-X main.Version=2026.12.2')
         run('go', 'build', '-trimpath', '-ldflags=-s -w', '-o', executable, '.',
             cwd=root / 'launcher', env=env)
         run('node_modules/.bin/bun', 'build', 'server/index.ts', '--compile',

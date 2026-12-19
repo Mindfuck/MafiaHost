@@ -1,6 +1,7 @@
 """Exercise the extracted app, including the native menu bar event loop."""
 import json
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -74,6 +75,13 @@ with tempfile.TemporaryDirectory(prefix='MafiaHost test ') as tmp:
     app = folder / 'MafiaHost.app'
     verify = ['codesign', '--verify', '--deep', '--strict', app]
     subprocess.run(verify, check=True)
+    contents = app / 'Contents'
+    info = plistlib.loads((contents / 'Info.plist').read_bytes())
+    minimum = tuple(map(int, info['LSMinimumSystemVersion'].split('.')))
+    for binary in (contents / 'MacOS/MafiaHost', *(contents / 'Helpers').iterdir()):
+        build = subprocess.check_output(['xcrun', 'vtool', '-show-build', binary], text=True)
+        target = re.search(r'minos\s+(\d+)\.(\d+)', build)
+        assert target and tuple(map(int, target.groups())) <= minimum, (binary, build)
     for name in ('cloudflared', 'livekit-server'):
         subprocess.run([app / 'Contents/Helpers' / name, '--version'], check=True)
     room = run_app(app, folder, None)

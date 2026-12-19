@@ -10,6 +10,8 @@
 
 ## Запуск на Mac
 
+Усі компоненти збираються з цільовою версією macOS 13.0. Автоматичні перевірки запуску виконуються на macOS 26.
+
 1. Відкрийте меню Apple → «Про цей Mac». Для чипа серії M виберіть **Apple Silicon** (arm64), для процесора Intel виберіть **Intel** (x64).
 2. Розпакуйте ZIP у Finder, перемістіть `MafiaHost.app` до «Програм» і відкрийте. У комплекті є LiveKit, cloudflared і сервер гри. Встановлювати Homebrew чи Node.js не потрібно.
 3. Майстер відкриється в браузері. Іконка капелюха в смузі меню дозволяє знову відкрити панель або повністю завершити роботу. Камеру й мікрофон запитує браузер.
@@ -96,7 +98,7 @@ npm start
 
 Портативні ZIP для Windows та Linux збираються на Linux x64 після `npm ci && npm run build` командою `python3 infra/package.py`. Потрібні Python 3, curl, Go з версією з [go.mod](launcher/go.mod). Скрипт перевіряє SHA-256 LiveKit та cloudflared, компілює Bun-сервер і Go-лаунчер, складає архіви в `release/`.
 
-Для складання `MafiaHost.app` на Mac потрібні інструменти командного рядка Xcode, Go, Python 3.12 та Node.js. Після `npm ci && npm run build` виконайте `python3 infra/package.py macos`. Скрипт збере ZIP для архітектури поточного Mac. Версію LiveKit зафіксовано за комітом і контрольною сумою вихідних файлів. [GitHub Actions](.github/workflows/macos.yml) збирає обидві архітектури, запускає `tests/macos.py` та зберігає перевірені ZIP.
+Для складання `MafiaHost.app` на Mac потрібні інструменти командного рядка Xcode, Go, Python 3.12 та Node.js. Після `npm ci && npm run build` виконайте `python3 infra/package.py macos`. Скрипт збере ZIP для архітектури поточного Mac. Для LiveKit і cloudflared зафіксовано коміти й контрольні суми архівів із вихідним кодом. [GitHub Actions](.github/workflows/macos.yml) збирає обидві архітектури, запускає `tests/macos.py` та зберігає перевірені ZIP.
 
 ## Приватність та обмеження тестового випуску
 

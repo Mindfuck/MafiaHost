@@ -87,7 +87,7 @@ if __name__=='__main__':
     for arg in sys.argv[1:] or defaults:
         if arg == 'macos':
             from macos import build_app
-            build_app(ROOT, RELEASE, download, fetch, copy_resources)
+            build_app(ROOT, RELEASE, download, copy_resources)
             continue
         if arg not in ['win','linux']:
             raise ValueError(arg)
