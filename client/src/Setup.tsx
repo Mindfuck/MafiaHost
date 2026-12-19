@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import { useEffect, useState } from 'react'
 import {
   ArrowRight,
@@ -846,18 +847,18 @@ export default function Setup() {
               {(['dayMode', 'nightMode'] as const).map((f) => (
                 <label key={f}>
                   {f === 'dayMode' ? 'Голосування вдень' : 'Дії вночі'}
-                  <select value={s[f]} onChange={(e) => update({ [f]: e.target.value })}>
+                  <Select value={s[f]} onChange={(e) => update({ [f]: e.target.value })}>
                     {Object.entries(modes).map(([k, v]) => (
                       <option key={k} value={k}>
                         {v}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
               ))}
               <label>
                 Якість відео
-                <select
+                <Select
                   value={s.quality}
                   onChange={(e) => update({ quality: e.target.value as Settings['quality'] })}
                 >
@@ -866,7 +867,7 @@ export default function Setup() {
                       {v} · {['480p / 720p', '180p / 720p', '720p для всіх'][i]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             </div>
             <details open={!valid}>
@@ -915,7 +916,7 @@ export default function Setup() {
               <div className="fields">
                 <label>
                   Тема
-                  <select value={s.theme} onChange={(e) => update({ theme: e.target.value })}>
+                  <Select value={s.theme} onChange={(e) => update({ theme: e.target.value })}>
                     {h?.themes.map((t) => (
                       <option key={t} value={t}>
                         {t === 'deco'
@@ -927,7 +928,7 @@ export default function Setup() {
                               : t}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <label>
                   Колір акценту

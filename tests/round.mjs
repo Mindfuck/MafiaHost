@@ -1,0 +1,194 @@
+import { chromium } from '@playwright/test'
+import { io } from 'socket.io-client'
+import assert from 'node:assert/strict'
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000'
+const headers = { 'x-mafia': 'setup', 'content-type': 'application/json' }
+const { settings } = await (await fetch(base + '/api/setup', { headers })).json()
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || undefined,
+  args: [
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
+    '--autoplay-policy=no-user-gesture-required',
+  ],
+})
+const sockets = [],
+  errors = []
+async function open(url, width = 1366, height = 840) {
+  const p = await browser.newPage({ viewport: { width, height } })
+  p.setDefaultTimeout(70000)
+  p.on('pageerror', (err) => errors.push(err.message))
+  await p.goto(url)
+  return p
+}
+const shot = async (p, key) => {
+  if (process.env.SHOTS) {
+    await p.waitForTimeout(750)
+    await p.screenshot({ path: process.env.SHOTS + '/' + key + '.png' })
+  }
+}
+const close = (p) => p.getByRole('button', { name: 'Закрити', exact: true }).click()
+const room = {
+  ...settings,
+  seats: 5,
+  effects: false,
+  dayMode: 'AUTO',
+  peaceful: true,
+  mustNominate: true,
+  speech: 90,
+  roles: { don: 1, mafia: 0, sheriff: 1, doctor: 0, escort: 0, maniac: 0 },
+}
+const links = await (
+  await fetch(base + '/api/create', { headers, method: 'POST', body: JSON.stringify(room) })
+).json()
+async function join(name) {
+  const socket = io(base, { transports: ['websocket'], forceNew: true })
+  sockets.push(socket)
+  const reply = await socket
+    .timeout(15000)
+    .emitWithAck('join', { user: 'play', token: '', id: links.id, name })
+  assert.ok(reply.ticket)
+  return socket
+}
+async function fits(page) {
+  const overflow = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('button, .select-field, .modal, .table, .box'))
+      .filter(
+        (el) =>
+          el.clientWidth &&
+          (el.scrollWidth > el.clientWidth + 2 ||
+            (el.matches('button,.select-field') && el.scrollHeight > el.clientHeight + 2)),
+      )
+      .map((el) => [
+        el.className,
+        el.innerText.slice(0, 30),
+        el.scrollWidth,
+        el.clientWidth,
+        el.scrollHeight,
+        el.clientHeight,
+      ]),
+  )
+  assert.deepEqual(overflow, [])
+}
+try {
+  const a = await join('Марко')
+  const guest = await open(links.play, 360, 780)
+  await guest.getByPlaceholder('Введіть ім’я').fill('Віра')
+  await guest.locator('.mirror video').waitFor()
+  await guest.getByRole('button', { name: 'Камера', exact: true }).click()
+  await shot(guest, 'prejoin-narrow')
+  await fits(guest)
+  await guest.getByText('Сісти за стіл').click()
+  await guest.locator('[data-seat="2"]').waitFor()
+  const c = await join('Марта')
+  const d = await join('Данило')
+  await join('ДовжелезнеІм’яБезПробілу')
+  const panel = await open(links.host, 1440, 900)
+  await close(panel)
+  await guest.getByRole('button', { name: 'Позначити №1 · Сірий гравець' }).click()
+  await guest.getByTitle('Нотатник').click()
+  await guest.locator('.journal textarea').fill('Мої спостереження')
+  await guest.getByText(/Записати ·/).click()
+  await close(guest)
+  await panel.setViewportSize({ width: 320, height: 760 })
+  await panel.getByTitle('Налаштування', { exact: true }).click()
+  await panel.getByLabel('Нічні рішення').selectOption('HOST_ASSISTED')
+  await panel.getByLabel('Стрімер в OBS').selectOption('5')
+  await panel
+    .locator('.select-field > span')
+    .filter({ hasText: /Довжелезне/ })
+    .waitFor()
+  await fits(panel)
+  await shot(panel, 'settings-320')
+  await close(panel)
+  await panel.setViewportSize({ width: 1440, height: 900 })
+  await panel.getByText('Роздати ролі автоматично').click()
+  await panel.getByText(/Перша ніч/).click()
+  await panel.getByText('Балаган · 60 с').click()
+  await guest.locator('.phase').getByText('Балаган').waitFor()
+  await panel.getByText('Почати промови').click()
+  const mic = guest.getByTitle('Мікрофон', { exact: true })
+  await guest.locator('.controls button[title="Мікрофон"]:disabled').waitFor()
+  await panel.getByTitle('Дати репліку · №2').click()
+  await guest.locator('.phase').getByText('Репліка №2').waitFor()
+  assert.equal(await mic.isEnabled(), true)
+  await panel.locator('.phase').getByText('№1', { exact: true }).waitFor()
+  // The other guests are socket-only, so any remote sound here is the invited guest.
+  await panel.waitForFunction(() =>
+    [...document.querySelectorAll('.table > audio')].some((el) => el.srcObject?.active && !el.paused),
+  )
+  await shot(panel, 'interjection')
+  await panel.getByText('Дати слово всім').click()
+  await guest.getByText('Вільна розмова').waitFor()
+  await panel.getByText('Лише промовець').click()
+  await guest.locator('.controls button[title="Мікрофон"]:disabled').waitFor()
+  await panel.waitForFunction(() =>
+    [...document.querySelectorAll('.table > audio')].every((el) => !el.srcObject?.active),
+  )
+  for (const seat of [3, 4]) {
+    await panel.locator('.options').getByText(String(seat), { exact: true }).click()
+    await panel.locator('[data-seat="' + seat + '"] .badge').waitFor()
+  }
+  for (const n of [2, 3, 4, 5]) await panel.getByText('Слово №' + n, { exact: true }).click()
+  await panel.getByText('Почати самозахист').click()
+  await panel.getByText('Слово №4').click()
+  await panel.getByText('Почати голосування').click()
+  await guest.locator('.options').getByText('3', { exact: true }).click()
+  a.emit('act', { type: 'pick', target: 3 })
+  c.emit('act', { type: 'pick', target: 4 })
+  d.emit('act', { type: 'pick', target: 3 })
+  await panel.locator('.ballot').getByText('Проголосували 4/5').waitFor()
+  await guest.locator('.ballot').getByText('Проголосували 4/5').waitFor()
+  await shot(panel, 'voting')
+  await shot(guest, 'voting-phone')
+  await fits(panel)
+  await fits(guest)
+  await panel.getByText('Підрахувати голоси').click()
+  await panel.locator('[data-seat="3"] .farewell').waitFor()
+  await guest.getByTitle('Хто за кого голосував').click()
+  const row = guest.locator('.ballot-history .ballot-pair').first()
+  assert.match(await row.innerText(), /Марко[\s\S]*Віра[\s\S]*Данило[\s\S]*Марта/)
+  await fits(guest)
+  await shot(guest, 'history')
+  await close(guest)
+  if (!(await panel.getByText('Нова гра', { exact: true }).count())) {
+    await panel.getByTitle('Налаштування', { exact: true }).click()
+    await panel.getByLabel('Визначити переможця').selectOption('Нічия')
+  }
+  await panel.getByText('Нова гра', { exact: true }).waitFor()
+  for (const [seat, value] of [
+    [1, 'ELIMINATED_NIGHT'],
+    [2, 'DEAD'],
+    [4, 'ELIMINATED_DISCONNECT'],
+    [5, 'ELIMINATED_FOULS'],
+  ]) {
+    await panel.locator('[data-seat="' + seat + '"]').click()
+    await panel.getByLabel('Статус').selectOption(value)
+    await panel.locator('[data-seat="' + seat + '"] .farewell').waitFor()
+    await close(panel)
+  }
+  const scenes = await panel
+    .locator('.farewell')
+    .evaluateAll((nodes) => nodes.map((n) => getComputedStyle(n).backgroundImage))
+  assert.equal(new Set(scenes).size, 5)
+  await shot(panel, 'departures')
+  await shot(guest, 'departures-phone')
+  await panel.getByText('Нова гра', { exact: true }).click()
+  await panel.getByText('Залишити підсумки').click()
+  await panel.getByText('Нова гра', { exact: true }).click()
+  await panel.getByText('Відкрити чисте лобі').click()
+  await panel.locator('.phase').getByText('Лобі').waitFor()
+  await guest.getByText('Сісти за стіл').waitFor()
+  assert.equal(await panel.locator('[data-seat]').count(), 1)
+  const keys = await guest.evaluate(() => Object.keys(localStorage))
+  assert.ok(!keys.some((k) => /^(seat|role-notes|notebook)-/.test(k)))
+  assert.ok(keys.includes('devices-play-' + links.id))
+  await guest.getByText('Сісти за стіл').click()
+  await guest.locator('[data-seat="1"]').waitFor()
+  assert.equal(await panel.getByTitle('Хто за кого голосував').count(), 0)
+  assert.deepEqual(errors, [])
+  console.log('Timed free discussion, speech overrides, public ballots, clean lobby and re-entry OK')
+} finally {
+  for (const s of sockets) s.disconnect()
+  await browser.close()
+}

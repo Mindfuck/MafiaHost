@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">
+  <defs>
+    <pattern id="tape" width="65" height="56" patternUnits="userSpaceOnUse" patternTransform="skewX(-32)">
+      <path fill="#ffc153" d="M0 0h65v56H0z"/><path fill="#29171c" d="M0 0h32v56H0z"/>
+    </pattern>
+    <radialGradient id="wall">
+      <stop stop-color="#bd5d2e"/><stop offset="1" stop-color="#441c1a"/>
+    </radialGradient>
+    <g id="card">
+      <rect x="-57" y="-90" width="114" height="180" rx="8" stroke="#ffdc8f" stroke-width="3"/>
+      <path fill="none" stroke="#311719" stroke-width="4" d="M-47-80h94V80h-94zM-23 50h46m-46 10h46"/>
+      <path fill="#311719" d="M-10-55h20L6 6H-6z"/><circle r="10" cy="23" fill="#311719"/>
+    </g>
+  </defs>
+  <path fill="url(#wall)" d="M0 0h640v400H0z"/>
+  <path fill="url(#tape)" opacity=".55" transform="rotate(17 320 200)" d="M-80 132h800v55H-80z"/>
+  <use href="#card" fill="#e3a63c" transform="translate(119 180) rotate(-24)"/>
+  <use href="#card" fill="#d74531" transform="translate(183 186) rotate(2)"/>
+  <use href="#card" fill="#d74531" transform="translate(500 157) rotate(23)"/>
+  <path fill="url(#tape)" stroke="#ffb93e" stroke-width="3" transform="rotate(-12 320 200)" d="M-80 262h800v55H-80z"/>
+</svg>

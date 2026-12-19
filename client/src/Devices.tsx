@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
@@ -350,7 +351,7 @@ export function DeviceCheck({
       </div>
       <div className="row">
         {(['video', 'audio'] as const).map((kind) => (
-          <select
+          <Select
             key={kind}
             aria-label={labels[kind]}
             value={devices[kind]}
@@ -366,7 +367,7 @@ export function DeviceCheck({
                   {x.label || labels[kind] + ' ' + (i + 1)}
                 </option>
               ))}
-          </select>
+          </Select>
         ))}
       </div>
       <details className="frame-settings">
@@ -407,7 +408,7 @@ export function DeviceCheck({
       </details>
       <label>
         Обробка голосу
-        <select
+        <Select
           value={devices.deep ? 'deep' : devices.clean === false ? 'off' : 'browser'}
           onChange={(e) =>
             edit({ ...devices, clean: e.target.value === 'browser', deep: e.target.value === 'deep' })
@@ -416,7 +417,7 @@ export function DeviceCheck({
           <option value="browser">Браузер · шумозаглушення й автогучність</option>
           <option value="deep">DeepFilterNet3 · локальне очищення голосу</option>
           <option value="off">Без шумозаглушення</option>
-        </select>
+        </Select>
       </label>
       {devices.deep && (
         <small role="status">

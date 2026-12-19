@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">
+  <defs>
+    <radialGradient id="wave">
+      <stop stop-color="#348dae"/><stop offset=".7" stop-color="#193853"/><stop offset="1" stop-color="#131930"/>
+    </radialGradient>
+    <pattern id="scan" patternUnits="userSpaceOnUse" width="42" height="42">
+      <path d="M0 42V0h42" stroke="#a2d0db" fill="none" opacity=".32"/>
+    </pattern>
+    <g id="line">
+      <path d="M-190 0H0" stroke="#09101f" stroke-width="23"/>
+      <path d="M-190-7H0" stroke="#447798" stroke-width="4"/>
+      <path fill="#111728" stroke="#73b4c7" stroke-width="4" d="M-30-28H5v-16h76v88H5V28h-35z"/>
+      <path fill="#72a7bc" d="M81-27h36v54H81zM-16-23h6v46h-6zM24-35h6v70h-6z"/>
+      <path fill="none" stroke="#eed8a4" stroke-width="10" d="M90-11h22M90 11h22"/>
+    </g>
+  </defs>
+  <path fill="url(#wave)" d="M0 0h640v400H0z"/>
+  <path fill="url(#scan)" d="M0 0h640v400H0z"/>
+  <path stroke="#60c7e2" fill="none" stroke-width="5" opacity=".7" d="M0 117h135l17-26 22 66 25-128 18 83h206l18 73 14-123 12 54h173M0 321h640"/>
+  <use href="#line" transform="translate(76 186) rotate(22)"/>
+  <use href="#line" transform="translate(562 236) rotate(201)"/>
+  <path fill="#a8edff" d="M209 183l-46-55 25 44-24-4 22 29-4-18zM463 257l-13-31 35 20-18-3 36 42-29-16 7 14-38-25z"/>
+</svg>

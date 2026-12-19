@@ -14,6 +14,7 @@ export const phases = {
   LOBBY: 'Лобі',
   DEAL: 'Роздача ролей',
   DAY: 'Обговорення',
+  BUZZ: 'Балаган',
   SPEECH: 'Промови',
   DEFENSE: 'Самозахист',
   VOTE: 'Голосування',
@@ -118,7 +119,17 @@ export interface Visit {
   target: number
   result: string
 }
+export interface Ballot {
+  day: number
+  revote: boolean
+  voters: number[]
+  candidates: number[]
+  votes: Record<number, number>
+}
 export interface Game {
+  ballots?: Ballot[]
+  openFloor?: boolean
+  interjection?: number
   restore?: Restore
   restored?: boolean
   streamer?: number
@@ -180,21 +191,27 @@ export interface View extends Omit<
 }
 export const isMob = (role?: Role) => role === 'don' || role === 'mafia'
 export const alive = (p: Player) => p.status === 'ALIVE'
+export function canBuzz(g: Pick<Game, 'phase' | 'intro'>, s: Settings) {
+  return g.phase === 'DAWN' || (g.phase === 'MAFIA' && !!g.intro && s.peaceful)
+}
+export function floorControl(phase: Phase) {
+  return ['SPEECH', 'DEFENSE', 'DUEL', 'VOTE'].includes(phase)
+}
+export function hasFloor(g: Pick<Game, 'phase' | 'speaker' | 'duel'>, seat: number) {
+  return g.phase === 'DUEL' ? g.duel.includes(seat) : g.speaker === seat
+}
 export function talking(g: Game, seat: number, broadcast = false) {
   if (seat === 0) return true
   const p = g.players.find((x) => x.seat === seat)
   if (!p || (p.muted && (!broadcast || !alive(p))) || g.phase === 'DEAL') return false
   if (!alive(p)) return g.streamer === seat && p.status !== 'ELIMINATED_DISCONNECT'
   if (g.phase === 'GAME_OVER') return true
+  if (floorControl(g.phase)) return !!g.openFloor || g.interjection === seat || hasFloor(g, seat)
   switch (g.phase) {
     case 'LOBBY':
     case 'DAY':
+    case 'BUZZ':
       return true
-    case 'DEFENSE':
-    case 'SPEECH':
-      return seat === g.speaker
-    case 'DUEL':
-      return g.duel.includes(seat)
     case 'MAFIA':
     case 'DON':
       return isMob(p.role)

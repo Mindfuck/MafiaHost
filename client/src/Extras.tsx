@@ -1,3 +1,4 @@
+import { Select } from './Select'
 import { useEffect, useRef, useState } from 'react'
 import { Check, NotebookPen, Trash2, X } from 'lucide-react'
 import { claims, opinions, reactions, roles, statuses, type View, type Action } from '../../shared/model'
@@ -179,14 +180,14 @@ export function Restore({ v, act }: { v: View; act: Act }) {
         </label>
         <label>
           Почати з
-          <select value={phase} onChange={(e) => choose(e.target.value)}>
+          <Select value={phase} onChange={(e) => choose(e.target.value)}>
             <option value="DAY">Обговорення</option>
             <option value="MAFIA">Наступної ночі</option>
-          </select>
+          </Select>
         </label>
         <label>
           Перший промовець
-          <select
+          <Select
             value={draft.first || 0}
             onChange={(e) => act('restoreFirst', { seat: +e.target.value || undefined })}
           >
@@ -196,7 +197,7 @@ export function Restore({ v, act }: { v: View; act: Act }) {
                 №{p.seat} · {p.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       {players.map((p) => {
@@ -205,7 +206,7 @@ export function Restore({ v, act }: { v: View; act: Act }) {
         return (
           <div key={p.mediaSeat ?? seat} className="restore-row">
             <strong>{p.name}</strong>
-            <select
+            <Select
               aria-label={'Місце ' + p.name}
               value={seat}
               onChange={(e) => act('swap', { seat, target: +e.target.value })}
@@ -215,8 +216,8 @@ export function Restore({ v, act }: { v: View; act: Act }) {
                   №{i + 1}
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label={'Роль ' + p.name}
               value={a?.role ?? ''}
               onChange={(e) => act('restoreRole', { seat, value: e.target.value })}
@@ -229,8 +230,8 @@ export function Restore({ v, act }: { v: View; act: Act }) {
                   {r}
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label={'Статус ' + p.name}
               value={a?.status ?? 'ALIVE'}
               onChange={(e) => act('restoreStatus', { seat, value: e.target.value })}
@@ -240,7 +241,7 @@ export function Restore({ v, act }: { v: View; act: Act }) {
                   {r}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )
       })}

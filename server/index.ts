@@ -56,6 +56,7 @@ type RecordData = {
   future: Snapshot[]
   locked: boolean
   savedAt?: number
+  resetAt?: number
 }
 type Connection = { reportKey?: string; seat: number; user: User; codecs: Codec[]; ticket: string }
 type Room = RecordData & {
@@ -227,6 +228,57 @@ const snapshot = (r: Room): Snapshot => ({
     compat: r.settings.compat,
   },
 })
+// Keep the private room links, never the old seats or undo history.
+function newGame(r: Room) {
+  const { id, host, broadcast, settings } = r
+  const clean: RecordData = {
+    id,
+    host,
+    broadcast,
+    settings,
+    game: lobby(settings),
+    locked: false,
+    tokens: {},
+    past: [],
+    future: [],
+    savedAt: Date.now(),
+    resetAt: Date.now(),
+  }
+  try {
+    save('game-' + id, clean)
+  } catch {
+    // A failed backup write may have replaced the primary checkpoint.
+    persist(r)
+    throw Error('Не вдалося очистити збереження. Перевірте вільне місце й права запису.')
+  }
+  const identities = r.game.players.map((p) => p.mediaSeat ?? p.seat)
+  Object.assign(r, clean)
+  remember(r)
+  r.saveError = false
+  r.invites.clear()
+  r.frames = r.frames[0] ? { 0: r.frames[0] } : {}
+  r.lastRefresh = undefined
+  for (const [client, member] of r.clients) {
+    client.emit('freshLobby', clean.resetAt)
+    if (member.user !== 'play') continue
+    r.clients.delete(client)
+    release(member)
+    client.disconnect(true)
+  }
+  for (const identity of identities) {
+    if (r.removing.has(identity)) continue
+    r.removing.add(identity)
+    void lk.remove(id, identity).finally(() => r.removing.delete(identity))
+  }
+  r.notify()
+  void lk.sync(r, true)
+}
+function release(member: Connection) {
+  reports.revoke(member.reportKey)
+  const ticket = lk.tickets.get(member.ticket)
+  lk.tickets.delete(member.ticket)
+  ticket?.close?.()
+}
 const join = z.object({
   id: z.string(),
   user: z.enum(['host', 'broadcast', 'play']),
@@ -312,6 +364,7 @@ io.on('connection', (sock) => {
       const { turn, username, password } = config.network
       ack({
         reportKey,
+        resetAt: r.resetAt,
         token: reconnect,
         ticket,
         ice: turn ? { urls: turn, username, credential: password } : undefined,
@@ -410,6 +463,10 @@ io.on('connection', (sock) => {
     }
     try {
       const a = command.parse(payload)
+      if (a.type === 'newGame') {
+        check(me === 0 && r.game.phase === 'GAME_OVER' && a.value === true)
+        return newGame(r)
+      }
       if (a.type === 'react') {
         check(
           me > 0 &&
@@ -515,11 +572,8 @@ io.on('connection', (sock) => {
   sock.on('disconnect', () => {
     if (!current) return
     const m = current.clients.get(sock)
-    if (m) {
-      reports.revoke(m.reportKey)
-      lk.tickets.get(m.ticket)?.close?.()
-      lk.tickets.delete(m.ticket)
-    }
+    if (!m) return
+    release(m)
     current.clients.delete(sock)
     if (m?.user === 'broadcast') void lk.sync(current, true)
     current.notify()

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">
+  <defs>
+    <linearGradient id="hall" x2="0" y2="1">
+      <stop stop-color="#0e2a26"/><stop offset=".6" stop-color="#4d977b"/><stop offset="1" stop-color="#0c2b27"/>
+    </linearGradient>
+    <pattern id="rays" width="38" height="400" patternUnits="userSpaceOnUse">
+      <path fill="#072f2d" opacity=".35" d="M0 0h12v400H0zM17 0h2v400h-2z"/>
+    </pattern>
+    <g id="paper" fill="#efdcab">
+      <rect x="-43" y="-56" width="86" height="112" rx="3"/>
+      <path stroke="#32655a" fill="none" stroke-width="3" d="M-36-49h72v98h-72zM-23 5h46m-46 12h46m-46 12H5"/>
+      <path stroke="#a53830" fill="none" stroke-width="7" d="M-20-24l14 13 25-26"/>
+    </g>
+  </defs>
+  <path fill="url(#hall)" d="M0 0h640v400H0z"/>
+  <path fill="url(#rays)" d="M0 0h640v400H0z"/>
+  <path fill="#dbffd7" opacity=".18" d="M298 0 0 211v130L331 0l180 346h129v-98L352 0z"/>
+  <use href="#paper" transform="translate(114 144) rotate(-24)"/>
+  <use href="#paper" transform="translate(509 155) rotate(19) scale(1.35)"/>
+  <use href="#paper" transform="translate(211 40) rotate(21) scale(.56)" opacity=".7"/>
+  <path fill="#162924" d="M0 296l445-98 195 36v166H0z"/>
+  <path fill="#b99759" d="M0 296l445-98 195 36-411 96z"/>
+  <path fill="#0a1715" d="M59 286l290-66 58 11-288 65z"/>
+  <path fill="#ddbf82" d="M0 302l228 35 412-94v5l-412 94L0 307z"/>
+  <path fill="#0a1a18" d="M0 324l228 38v38H0z"/>
+  <path stroke="#cf9e66" fill="none" stroke-width="3" d="M253 400v-30l359-83v113m-345 0v-20l331-75v95"/>
+</svg>

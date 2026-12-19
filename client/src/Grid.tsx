@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import {
   BadgeX,
+  Vote,
   Video,
   Mic,
   Cable,
   Crosshair,
   Gavel,
+  MessageCircleMore,
   MicOff,
   Crown,
   VideoOff,
@@ -18,6 +20,8 @@ import {
 import type { Room } from 'livekit-client'
 import {
   alive,
+  floorControl,
+  hasFloor,
   isMob,
   marks,
   type Mark,
@@ -31,7 +35,7 @@ import {
 import { Camera, participant } from './media'
 
 import { SymbolForRole, Reaction } from './Insignia'
-type Toggle = (type: 'hidden' | 'muted', seat: number, value: boolean) => void
+type Toggle = (type: 'hidden' | 'muted' | 'interject', seat: number, value: boolean) => void
 
 export function Art({ role, seat, theme }: { role?: Role; seat: number; theme: string }) {
   if (theme === 'deco' || theme === 'midnight')
@@ -106,6 +110,8 @@ function Tile({
     const t = setTimeout(() => show(false), 2000)
     return () => clearTimeout(t)
   }, [p.status])
+  const extra = v.interjection === p.seat
+  const offer = (extra ? 'Завершити репліку' : 'Дати репліку') + ' · №' + p.seat
   const votes = Object.values(v.votes).filter((x) => x === p.seat).length
   const obs = v.user === 'broadcast',
     host = p.seat === 0
@@ -152,7 +158,7 @@ function Tile({
       onClick={edit}
     >
       {out && !live ? (
-        <div className="farewell">
+        <div className="farewell" data-cause={p.status}>
           <div className="seal">
             <Icon />
           </div>
@@ -174,6 +180,20 @@ function Tile({
       {live && <strong className="on-air">{statuses[p.status]} · В ефірі</strong>}
       {v.user === 'host' && !host && alive(p) && !v.kicked?.includes(p.seat) && (
         <div className="quick-media">
+          {floorControl(v.phase) && !v.openFloor && !p.muted && !hasFloor(v, p.seat) && (
+            <button
+              className="interject"
+              title={offer}
+              aria-label={offer}
+              aria-pressed={extra}
+              onClick={(e) => {
+                e.stopPropagation()
+                toggle('interject', p.seat, !extra)
+              }}
+            >
+              <MessageCircleMore />
+            </button>
+          )}
           {(['muted', 'hidden'] as const).map((k) => {
             const name =
               (p[k] ? 'Дозволити ' : 'Вимкнути ') +
@@ -214,13 +234,23 @@ function Tile({
           {!obs && p.fouls > 0 && <span className="fouls">{'●'.repeat(p.fouls)}</span>}
           {!obs &&
             (votes > 0 ? (
-              <span className="badge">{votes} 🗳</span>
+              <span className="badge count" aria-label={'Отримано голосів · ' + votes}>
+                {votes}
+                <Vote />
+              </span>
             ) : (
               v.nominees.includes(p.seat) && <span className="badge">Кандидат</span>
             ))}
         </div>
         <div className="caption">
-          {p.seat > 0 && <b data-private>{p.name}</b>}
+          {p.seat > 0 && (
+            <b data-private title={p.name}>
+              {p.name}
+            </b>
+          )}
+          {v.phase === 'VOTE' && !!v.votes[p.seat] && (
+            <em className="cast-vote">→ №{v.votes[p.seat]}</em>
+          )}
           {p.role && (!obs || reveal) && (
             <em data-private>
               {reveal && <Art role={p.role} seat={p.seat} theme={v.settings.theme} />}

@@ -2,6 +2,9 @@ import { randomInt } from 'node:crypto'
 import {
   alive,
   canSee,
+  canBuzz,
+  floorControl,
+  hasFloor,
   cameraAllowed,
   isMob,
   nights,
@@ -44,11 +47,13 @@ function record(g: Game, text: string) {
   g.log.push({ text, day: g.day, phase: g.phase })
 }
 function setSpeaker(g: Game, s: Settings, seat: number) {
+  delete g.interjection
   g.speaker = seat
   const seconds = g.phase === 'DEFENSE' ? 30 : s.speech
   g.timer = { seconds, end: Date.now() + seconds * 1000 }
 }
 function enter(g: Game, s: Settings, phase: Phase) {
+  delete g.interjection
   g.phase = phase
   g.pending = {}
   g.speaker = 0
@@ -67,7 +72,8 @@ function enter(g: Game, s: Settings, phase: Phase) {
     setSpeaker(g, s, g.queue[0])
   }
   if (phase === 'VOTE') g.votes = {}
-  if (phase === 'DAY') {
+  if (phase === 'BUZZ') g.timer = { seconds: 60, end: Date.now() + 60000 }
+  if (phase === 'DAY' || phase === 'BUZZ') {
     g.duel = []
     g.votes = {}
     g.nominees = []
@@ -170,6 +176,7 @@ function eliminate(g: Game, seat: number, status: Status) {
   p.status = status
   record(g, '№' + p.seat + ' · ' + p.name + ' — ' + statuses[status])
   if (!alive(p)) {
+    if (g.interjection === seat) delete g.interjection
     g.nominees = g.nominees.filter((n) => n !== seat)
     g.duel = g.duel.filter((n) => n !== seat)
     for (const map of [g.votes, g.pending, ...Object.values(g.night)])
@@ -290,6 +297,7 @@ function next(g: Game, s: Settings) {
       return startNight(g, s)
     case 'DAWN':
       return enter(g, s, 'DAY')
+    case 'BUZZ':
     case 'DAY':
       return enter(g, s, 'SPEECH')
     case 'SPEECH':
@@ -303,7 +311,22 @@ function next(g: Game, s: Settings) {
     case 'DUEL':
       return enter(g, s, 'VOTE')
     case 'VOTE': {
+      // Freeze confirmed daytime votes before elimination prunes the live choices.
+      const voters = actors(g)
       const best = winners(g.votes)
+      ;(g.ballots ??= []).push({
+        day: g.day,
+        revote: !!g.duel.length,
+        voters,
+        candidates: g.nominees.length ? [...g.nominees] : voters,
+        votes: g.votes,
+      })
+      const pairs = Object.entries(g.votes).map(([from, to]) => '№' + from + ' → №' + to)
+      record(
+        g,
+        (g.duel.length ? 'Переголосування' : 'Голоси') + ' · ' + (pairs.join(', ') || 'немає голосів'),
+      )
+      g.votes = {}
       if (best.length > 1 && !g.duel.length) {
         g.duel = best
         g.nominees = best
@@ -439,6 +462,25 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
       check(g.phase === 'DEAL')
       for (const p of g.players) if (!p.role) give(g, s, p)
       return
+    case 'buzz':
+      check(canBuzz(g, s))
+      g.intro = false
+      return enter(g, s, 'BUZZ')
+    case 'openFloor':
+      check(floorControl(g.phase) && typeof val === 'boolean')
+      g.openFloor = val
+      delete g.interjection
+      return
+    case 'interject': {
+      check(
+        floorControl(g.phase) && !g.openFloor && seat && !hasFloor(g, seat) && typeof val === 'boolean',
+      )
+      const p = player(g, seat)
+      check(alive(p) && !p.muted, 'Спершу дозвольте мікрофон гравцю')
+      check(val || g.interjection === seat)
+      g.interjection = val ? seat : undefined
+      return
+    }
     case 'speaker': {
       check(g.phase === 'SPEECH' && seat && alive(player(g, seat)))
       check(!nextIssue(g, s), nextIssue(g, s))
@@ -454,11 +496,13 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
     case 'muteAll':
     case 'hideAll':
       check(typeof val === 'boolean')
+      if (a.type === 'muteAll' && val) delete g.interjection
       for (const p of g.players.filter(alive)) p[a.type === 'muteAll' ? 'muted' : 'hidden'] = val
       return
     case 'muted':
     case 'hidden':
       check(typeof val === 'boolean')
+      if (a.type === 'muted' && val && g.interjection === seat) delete g.interjection
       player(g, seat)[a.type] = val
       return
     case 'level':
@@ -504,7 +548,7 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
       break
     case 'timer': {
       check(!nights.includes(g.phase) && g.phase !== 'WAKE')
-      const duration = g.phase === 'DEFENSE' ? 30 : s.speech
+      const duration = g.phase === 'DEFENSE' ? 30 : g.phase === 'BUZZ' ? 60 : s.speech
       const t = g.timer
       if (val === 'reset') g.timer = { seconds: duration, end: 0 }
       else if (val === 'add') {
@@ -558,6 +602,9 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
             camera: cameraAllowed(g, me, online.includes(-1)),
           },
     speaker: g.speaker,
+    interjection: g.interjection,
+    openFloor: g.openFloor,
+    ballots: g.ballots,
     streamer: g.streamer,
     queue: g.queue,
     first: g.first,

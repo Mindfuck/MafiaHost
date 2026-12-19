@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">
+  <defs>
+    <radialGradient id="sky" cx=".71" cy=".41" r=".78">
+      <stop stop-color="#f67451"/><stop offset=".41" stop-color="#882a3e"/><stop offset="1" stop-color="#210e25"/>
+    </radialGradient>
+    <pattern id="glow" width="40" height="46" patternUnits="userSpaceOnUse">
+      <path fill="#fba367" d="M3 5h5v12H3zm20 22h5v12h-5zm9 0h5v12h-5z"/>
+    </pattern>
+    <path id="roof" d="M0 90h65v64h58v53h42v-36h20v-13h35v13h19v63h70v-34h79v88h47v-51h55V133h30v-26h10V73h4v34h12v26h19v90h35v-70h40v247H0Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h640v400H0z"/>
+  <circle fill="#ffc381" cx="443" cy="136" r="84"/>
+  <path fill="#a13c48" d="M640 98l-200 25 200-7zM211 162l226-5-90 9 180 6-230 5z"/>
+  <path fill="#46132c" d="M0 246l48-44h37v-82h66v48h50v-68h8V77h6V35h3v42h7v23h11v91h81v41h54v-44h36v-23h20v23h36v-37h89v131H0z"/>
+  <use href="#roof" fill="#200f20"/><use href="#roof" fill="url(#glow)" opacity=".66"/>
+  <path fill="#0b0912" d="M0 211h99v-10h51v92h38v-35h9v35h22v43h142v-18h66v-41h39v-21h20v21h62v-96h92v219H0z"/>
+  <g fill="none" stroke="#0b0912" stroke-width="5">
+    <path d="M52 211v-84h101v74m-90-75 26-40h31l25 40m-81 0v77m77-77v77m-77-44 77 40m0-40-77 40M0 123q300 269 640 50"/>
+  </g>
+  <path fill="#0b0912" d="M58 127h89v48H58zM46 126l56-49 59 49z"/>
+  <path fill="#ffce79" d="M74 134h7v21h-7zm12 0h7v21h-7zm485 66h10v21h-10zm17 0h10v21h-10zm-17 32h10v21h-10z"/>
+</svg>

@@ -1,5 +1,8 @@
 import type { Diagnostics, EventCode } from '../../shared/reports'
 const events: Diagnostics['events'] = []
+export function clearDiagnostics() {
+  events.length = 0
+}
 export function note(code: EventCode) {
   events.push({ seconds: Math.floor(performance.now() / 1000), code })
   if (events.length > 32) events.shift()

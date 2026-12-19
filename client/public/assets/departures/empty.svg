@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">
+  <defs>
+    <linearGradient id="club" x2="0" y2="1">
+      <stop stop-color="#211933"/><stop offset=".68" stop-color="#765076"/><stop offset="1" stop-color="#291d35"/>
+    </linearGradient>
+    <pattern id="curtain" width="69" height="400" patternUnits="userSpaceOnUse">
+      <path d="M0 0h28L14 400H0zM34 0h10L31 400h-8z" opacity=".26"/>
+    </pattern>
+    <g id="chair">
+      <path stroke="#25182a" stroke-width="14" d="M-47 72l-9 99M47 72l9 99"/>
+      <path fill="#221629" stroke="#daae85" stroke-width="4" d="M-49 70l-11-127q0-62 60-62t60 62L49 70Z"/>
+      <path fill="#603343" stroke="#9e675f" stroke-width="3" d="M-39 46l-10-103q0-50 49-50t49 50L39 46Z"/>
+      <path stroke="#211428" stroke-width="23" d="M-64 65H64"/>
+      <path stroke="#e0b589" stroke-width="3" d="M-64 55H64"/>
+    </g>
+  </defs>
+  <path fill="url(#club)" d="M0 0h640v400H0z"/><path fill="url(#curtain)" d="M0 0h640v300H0z"/>
+  <path fill="#171321" d="M0 295h640v105H0z"/>
+  <path fill="#f5c896" opacity=".24" d="M90 66L0 304l275 4L133 66zm432 0L361 308h279L561 66z"/>
+  <path fill="#1b1024" d="M105 0h12v35q39 5 42 43H64q3-38 41-43zm430 0h12v35q39 5 42 43h-95q3-38 41-43z"/>
+  <path stroke="#ffd9a4" stroke-width="6" d="M66 79h91m339 0h91"/>
+  <use href="#chair" transform="translate(134 248) rotate(-7)"/>
+  <use href="#chair" transform="translate(509 248) rotate(7)"/>
+  <ellipse cx="320" cy="329" rx="254" ry="50" fill="#1f1627" stroke="#c49e81" stroke-width="4"/>
+</svg>

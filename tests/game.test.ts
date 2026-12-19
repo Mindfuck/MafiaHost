@@ -324,3 +324,96 @@ test('private recovery draft survives seat order and only the host can confirm i
   act('next')
   assert.equal(g.speaker, 3)
 })
+
+test('giving a guest the floor preserves the speaker, timer and nomination rules', () => {
+  const { g, s, act } = table()
+  g.phase = 'DAY'
+  act('next')
+  const { speaker, timer, queue } = g
+  assert.equal(speaker, 1)
+  assert.throws(() => act('openFloor', { value: true }, 2))
+  assert.throws(() => act('interject', { seat: 3, value: true }, 2))
+  assert.equal(talking(g, 2), false)
+  act('interject', { seat: 2, value: true })
+  assert.equal(talking(g, 2), true)
+  assert.equal(talking(g, speaker), true)
+  assert.equal(g.timer, timer)
+  assert.equal(g.queue, queue)
+  assert.throws(() => act('nominate', { target: 4 }, 2))
+  assert.throws(() => act('next'), /Перший/)
+  act('interject', { seat: 3, value: true })
+  assert.equal(talking(g, 2), false)
+  assert.equal(project(g, s, 'play', 3, []).publishing?.mic, true)
+  act('nominate', { target: 3 }, speaker)
+  act('next')
+  assert.equal(g.speaker, 2)
+  assert.equal(g.interjection, undefined)
+  assert.equal(talking(g, 3), false)
+  act('muted', { seat: 4, value: true })
+  act('status', { seat: 5, value: 'DEAD' })
+  assert.throws(() => act('interject', { seat: 4, value: true }))
+  assert.throws(() => act('interject', { seat: 5, value: true }))
+  act('openFloor', { value: true })
+  assert.ok(talking(g, 1) && talking(g, 2) && talking(g, 3))
+  assert.ok(!talking(g, 4) && !talking(g, 5))
+  act('openFloor', { value: false })
+  assert.ok(!talking(g, 1) && talking(g, 2))
+  act('openFloor', { value: true })
+  g.phase = 'MAFIA'
+  assert.ok(!talking(g, 3) && !talking(g, 3, true))
+  assert.throws(() => act('interject', { seat: 3, value: true }))
+  assert.throws(() => act('openFloor', { value: false }))
+})
+
+test('optional post-night free discussion starts a host-controlled 60 seconds', () => {
+  const { g, s, act } = table()
+  s.speech = 95
+  assert.throws(() => act('buzz'))
+  s.peaceful = true
+  g.intro = true
+  assert.throws(() => act('buzz', {}, 3))
+  act('buzz')
+  assert.equal(g.phase, 'BUZZ')
+  assert.equal(g.timer.seconds, 60)
+  assert.ok(g.timer.end > Date.now() + 57000 && talking(g, 6))
+  assert.throws(() => act('buzz'))
+  act('timer', { value: 'reset' })
+  assert.deepEqual(g.timer, { seconds: 60, end: 0 })
+  act('next')
+  assert.equal(g.phase, 'SPEECH')
+  assert.equal(g.timer.seconds, 95)
+  g.phase = 'DAWN'
+  act('buzz')
+  assert.equal(g.phase, 'BUZZ')
+  assert.equal(g.speaker, 0)
+})
+
+test('public ballots keep confirmed voters through a tie, revote and removal', () => {
+  const { g, s, act } = table()
+  g.phase = 'VOTE'
+  s.dayMode = 'HOST_ASSISTED'
+  g.nominees = [2, 4]
+  act('pick', { seat: 1, target: 2 })
+  act('pick', { seat: 3, target: 4 })
+  act('pick', { seat: 5, target: 4 })
+  act('accept', {}, 1)
+  act('accept', {}, 3)
+  act('next')
+  assert.equal(g.phase, 'DUEL')
+  assert.deepEqual(g.ballots?.[0].votes, { 1: 2, 3: 4 })
+  act('next')
+  act('pick', { seat: 4, target: 2 })
+  act('accept', {}, 4)
+  act('next')
+  assert.equal(g.players[1].status, 'ELIMINATED_VOTE')
+  assert.deepEqual(g.votes, {})
+  const rounds = project(g, s, 'broadcast', -1, []).ballots!
+  assert.deepEqual(
+    rounds.map((r) => r.revote),
+    [false, true],
+  )
+  assert.deepEqual(rounds[1].votes, { 4: 2 })
+  assert.deepEqual(rounds[1].candidates, [2, 4])
+  assert.ok(rounds[1].voters.includes(2))
+  assert.deepEqual(project(g, s, 'play', 2, []).ballots, rounds)
+})
