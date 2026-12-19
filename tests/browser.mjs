@@ -141,6 +141,7 @@ try {
   await panel.getByText('Слово №4', { exact: true }).click()
   await panel.getByText('Почати самозахист').click()
   await panel.locator('.phase').getByText('Самозахист').waitFor()
+  await clients[2].locator('.phase').getByText('Самозахист').waitFor()
   assert.ok(await clients[2].getByTitle('Мікрофон').isEnabled())
   await panel.getByText('Слово №4', { exact: true }).click()
   await panel.getByText('Почати голосування').click()

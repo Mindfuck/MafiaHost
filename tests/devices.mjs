@@ -24,6 +24,8 @@ async function page(url, denied) {
     console.error(e.message)
   })
   await p.addInitScript((deny) => {
+    if (deny === 'audio')
+      Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' Android' })
     const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     window.inputs = { audio: 0, video: 0 }
     navigator.mediaDevices.getUserMedia = async (options) => {
@@ -51,7 +53,7 @@ try {
   await host.getByText('Камера · Немає дозволу', { exact: true }).waitFor()
   await host.getByText('Записати 3 с').waitFor()
   assert.deepEqual(await counts(host), { audio: 1, video: 1 })
-  await host.getByRole('button', { name: 'Закрити' }).click()
+  await host.getByRole('button', { name: 'Закрити', exact: true }).click()
   const player = await page(links.play, 'audio')
   await player.getByText('Мікрофон · Немає дозволу').waitFor()
   await player.waitForFunction(() => document.querySelector('.mirror video')?.videoWidth > 0)
@@ -92,6 +94,29 @@ try {
   console.log(
     'In-room check silences outgoing tracks, resumes, reconnects without a new permission request',
   )
+  const before = await player
+    .locator('[data-seat="1"] video')
+    .evaluate((el) => el.srcObject.getVideoTracks()[0].id)
+  await player.evaluate(() => window.dispatchEvent(new Event('online')))
+  await player.waitForFunction((old) => {
+    const el = document.querySelector('[data-seat="1"] video')
+    const id = el?.srcObject?.getVideoTracks()[0]?.id
+    return id && id !== old && el.videoWidth > 0
+  }, before)
+  await playing(host)
+  console.log('Android network recovery path restored the outbound feed')
+  await host.locator('[data-seat="1"]').click()
+  await host.getByRole('button', { name: 'Вимкнути мікрофон', exact: true }).click()
+  await host.getByRole('button', { name: 'Вимкнути камеру', exact: true }).click()
+  await player.getByText('Ведучий вимкнув мікрофон і камеру.').waitFor()
+  await host.waitForFunction(
+    () =>
+      !document.querySelector('[data-seat="1"] video') &&
+      !document.querySelector('.table > audio')?.srcObject?.active,
+  )
+  await host.getByRole('button', { name: 'Дозволити мікрофон' }).click()
+  await host.getByRole('button', { name: 'Дозволити камеру' }).click()
+  await host.getByRole('button', { name: 'Закрити', exact: true }).click()
   await player.reload()
   await player.getByRole('dialog', { name: 'Перевірка пристроїв' }).waitFor()
   // The simulated permission dismissal runs again in the new document.

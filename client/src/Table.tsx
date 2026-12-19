@@ -3,6 +3,7 @@ import { io, type Socket } from 'socket.io-client'
 import {
   Check,
   Bug,
+  Drama,
   AudioLines,
   CircleHelp,
   Copy,
@@ -41,7 +42,7 @@ import { Brand, Modal } from './main'
 import { ReportDialog } from './Report'
 import { captureTable } from './reportImage'
 import { note } from './diagnostics'
-import { Art, Grid, Summary } from './Grid'
+import { Art, Grid, Summary, Reaction } from './Grid'
 import { capabilities, participant, useMedia, Voice } from './media'
 import { DeviceCheck, useInputs, type Devices } from './Devices'
 import { unlock, useSound } from './sound'
@@ -884,11 +885,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
                       aria-expanded={claim}
                       title="Заявити роль"
                     >
-                      🎭 Роль
+                      <Drama /> Роль
                     </button>
                     {claim && (
                       <div className="claims box">
-                        {claims.map((value) => (
+                        {[...claims, ...reactions].map((value) => (
                           <button
                             key={value}
                             onClick={() => {
@@ -896,16 +897,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
                               toggleClaim(false)
                             }}
                           >
-                            {value}
+                            <Reaction value={value} />
                           </button>
                         ))}
                       </div>
                     )}
-                    {reactions.map((value) => (
-                      <button key={value} onClick={() => act('react', { value })}>
-                        {value}
-                      </button>
-                    ))}
                   </>
                 )}
               </>
@@ -964,7 +960,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
               ) : (
                 <p>
                   Позначте підозрювану роль маленькою іконкою на картці. Повторне натискання знімає
-                  приватну позначку. Кнопка «🎭 Роль» показує всім вашу заяву, навіть якщо ви блефуєте.
+                  приватну позначку. Кнопка «Роль» показує всім вашу заяву, навіть якщо ви блефуєте.
                 </p>
               )
             ) : dialog === 'role' ? (

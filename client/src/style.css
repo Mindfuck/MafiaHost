@@ -1784,3 +1784,106 @@ time {
   padding: 0 8px;
   color: #ffdc9c;
 }
+
+.role-icon.civil {
+  color: #92dabd;
+}
+.role-icon.mafia {
+  color: #ff7379;
+}
+.role-icon.don {
+  color: #f3c177;
+}
+.role-icon.sheriff {
+  color: #fdde83;
+}
+.role-icon.doctor {
+  color: #7cd7ea;
+}
+.role-icon.maniac {
+  color: #df9dff;
+}
+.role-icon.escort {
+  color: #ff97b7;
+}
+.note-strip svg {
+  width: 70%;
+  height: 70%;
+  stroke-width: 2.2;
+}
+.table .note-strip button {
+  opacity: 0.8;
+}
+.table .note-strip button[aria-pressed='true'] {
+  opacity: 1;
+  background: #553407;
+}
+.bubble {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  filter: drop-shadow(0 2px 2px #090707);
+}
+.bubble svg {
+  width: 1em;
+  height: 1em;
+}
+.claims {
+  bottom: 68px;
+  max-height: 70dvh;
+  overflow: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(335px, 95vw);
+}
+.claims button {
+  justify-content: flex-start;
+}
+.claims button:nth-child(n + 8) {
+  justify-content: center;
+}
+@container (max-height:140px) {
+  .tile .note-strip {
+    bottom: calc(4% + 16px);
+    gap: 0;
+    padding: 2px;
+    max-width: 94%;
+  }
+  .table .note-strip button {
+    flex: 1 1 23px;
+    min-width: 13px;
+    height: 18px;
+    width: 23px;
+  }
+  .tile:has(.note-strip) .caption {
+    right: 3%;
+    bottom: 3%;
+  }
+  .tile:has(.note-strip) .caption em {
+    display: block;
+  }
+  .tile .visits {
+    top: 25%;
+    font-size: 9px;
+    padding: 1px 2px;
+  }
+}
+@container (max-height:88px) {
+  .tile .note-strip {
+    bottom: 2%;
+    width: 94%;
+    left: 3%;
+    padding: 0;
+  }
+  .tile:has(.note-strip) .caption {
+    bottom: calc(4% + 16px);
+  }
+  .tile .visits {
+    left: auto;
+    right: 3%;
+    top: 4%;
+  }
+  .tile .topline span {
+    padding: 1px 3px;
+  }
+}

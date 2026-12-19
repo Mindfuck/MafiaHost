@@ -2,6 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import {
   BadgeX,
+  Heart,
+  Stethoscope,
+  Axe,
+  ThumbsUp,
+  Search,
+  Hand,
+  Meh,
   Cable,
   Crosshair,
   Gavel,
@@ -17,7 +24,8 @@ import type { Room } from 'livekit-client'
 import {
   alive,
   isMob,
-  roleIcons,
+  claims,
+  reactions,
   phases,
   roles,
   statuses,
@@ -25,6 +33,32 @@ import {
   type Role,
 } from '../../shared/model'
 import { Camera, participant } from './media'
+
+const icons = {
+  civil: UserRound,
+  mafia: Crosshair,
+  don: Crown,
+  sheriff: Star,
+  doctor: Stethoscope,
+  maniac: Axe,
+  escort: Heart,
+}
+function SymbolForRole({ role }: { role: Role }) {
+  const Icon = icons[role]
+  return <Icon className={'role-icon ' + role} aria-hidden="true" />
+}
+export function Reaction({ value }: { value: string }) {
+  const role = (Object.keys(roles) as Role[])[claims.indexOf(value)]
+  const Icon = [ThumbsUp, Meh, Search, Hand][reactions.indexOf(value)]
+  if (role)
+    return (
+      <>
+        <SymbolForRole role={role} />
+        {roles[role]}
+      </>
+    )
+  return Icon ? <Icon aria-label={value} /> : null
+}
 
 export function Art({ role, seat, theme }: { role?: Role; seat: number; theme: string }) {
   const n = (role ? Object.keys(roles).indexOf(role) : 7) * 2 + (seat % 2)
@@ -183,7 +217,7 @@ function Tile({
                 aria-pressed={mark === r}
                 onClick={() => markRole(r)}
               >
-                {roleIcons[r]}
+                <SymbolForRole role={r} />
               </button>
             ))}
         </div>
@@ -201,7 +235,11 @@ function Tile({
           ))}
         </div>
       )}
-      {!obs && bubble && <div className={bubble.length > 5 ? 'bubble claim' : 'bubble'}>{bubble}</div>}
+      {!obs && bubble && (
+        <div className={bubble.length > 5 ? 'bubble claim' : 'bubble'}>
+          <Reaction value={bubble} />
+        </div>
+      )}
       {stamp && (
         <div className={'stamp ' + p.status + ' variant' + (p.seat % 2)}>
           <Icon />
