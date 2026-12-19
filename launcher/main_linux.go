@@ -15,6 +15,6 @@ func run() {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	go func() { <-signals; _ = child.Process.Signal(syscall.SIGTERM) }()
-	_ = child.Wait()
+	waitForServer()
 	_ = syscall.Kill(-child.Process.Pid, syscall.SIGTERM)
 }

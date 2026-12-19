@@ -6,6 +6,7 @@ import (
 	"golang.org/x/sys/windows"
 	"log"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"unsafe"
 )
@@ -47,6 +48,14 @@ func run() {
 		systray.CreateMenu()
 		systray.AddMenuItem("Відкрити панель", "").Click(openPanel)
 		systray.AddMenuItem("Вийти", "").Click(systray.Quit)
-		go func() { _ = child.Wait(); systray.Quit() }()
-	}, func() { _ = windows.CloseHandle(job) })
+		go func() { waitForServer(); systray.Quit() }()
+	}, func() { /* The job handle closes at process exit, after the installer starts. */ })
+}
+
+func finishUpdate(file, dir string) error {
+	cmd := exec.Command(filepath.Join(dir, "MafiaSwap.exe"), "--apply-update", file)
+	cmd.Dir = filepath.Dir(file)
+	cmd.Env = append(cmd.Environ(), "MAFIA_RESTART_ADDR="+addr)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_BREAKAWAY_FROM_JOB | windows.CREATE_NO_WINDOW}
+	return cmd.Start()
 }

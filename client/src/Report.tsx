@@ -1,10 +1,9 @@
-import { useRef, useState } from 'react'
-import { Bug, Check, ExternalLink, ImagePlus, Send, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Bug, Check, ExternalLink, ImagePlus, Paperclip, Pencil, Send, X } from 'lucide-react'
 import { Modal } from './main'
 import {
   formatLog,
   issueText,
-  maxEncoded,
   maxPhotos,
   privateText,
   type ReportTarget,
@@ -13,51 +12,40 @@ import {
 } from '../../shared/reports'
 import { snapshot } from './diagnostics'
 
-// Re-encode selected pictures into a bounded browser-generated JPEG without
-// carrying EXIF, filenames or any external resources into a report.
-async function prepare(file: File) {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024)
-    throw Error('Виберіть PNG, JPEG або WebP до 8 МБ.')
-  const url = URL.createObjectURL(file)
-  try {
-    const img = new Image()
-    img.src = url
-    await img.decode()
-    const canvas = document.createElement('canvas')
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw Error()
-    for (const limit of [1920, 1536, 1200, 960, 720]) {
-      const scale = Math.min(1, limit / Math.max(img.naturalWidth, img.naturalHeight))
-      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
-      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
-      ctx.fillStyle = 'white'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-      const result = canvas.toDataURL('image/jpeg', 0.84)
-      if (result.length <= maxEncoded) return result
-    }
-    throw Error()
-  } catch {
-    throw Error('Не вдалося підготувати картинку. Спробуйте інший файл або зменште розмір.')
-  } finally {
-    URL.revokeObjectURL(url)
-  }
-}
+import { prepare } from './reportImage'
+import { ImageEditor } from './ImageEditor'
 
 export function ReportDialog({
   target,
   role,
   access,
+  capture,
   close,
 }: {
   target: ReportTarget
   role: 'host' | 'play'
   access: string
+  capture?: Promise<string | null>
   close: () => void
 }) {
   const [title, setTitle] = useState('')
   const [description, describe] = useState('')
-  const [images, attach] = useState<string[]>([])
+  const [uploads, attach] = useState<string[]>([])
+  const [screen, setScreen] = useState<string | null>()
+  const [included, includeScreen] = useState(false)
+  const [editing, edit] = useState<number | 'screen'>()
+  useEffect(() => {
+    let active = true
+    if (capture)
+      void capture.then((image) => {
+        if (active) setScreen(image)
+      })
+    else setScreen(null)
+    return () => {
+      active = false
+    }
+  }, [capture])
+  const images = included && screen ? [screen, ...uploads] : uploads
   const [diagnostics, include] = useState<Diagnostics>()
   const [pending, busy] = useState(false)
   const [error, warn] = useState('')
@@ -87,7 +75,7 @@ export function ReportDialog({
     try {
       const converted = []
       for (const file of files) converted.push(await prepare(file))
-      attach([...images, ...converted])
+      attach([...uploads, ...converted])
     } catch (e) {
       warn((e as Error).message)
     } finally {
@@ -119,6 +107,22 @@ export function ReportDialog({
       <a key={i} href={images[i - 1]} download={'mafiahost-' + i + '.jpg'}>
         Зберегти знімок {i}
       </a>
+    )
+  }
+  if (editing !== undefined) {
+    return (
+      <ImageEditor
+        src={editing === 'screen' ? screen! : uploads[editing]}
+        attach={editing === 'screen' && !included}
+        close={() => edit(undefined)}
+        save={(value) => {
+          if (editing === 'screen') {
+            setScreen(value)
+            includeScreen(true)
+          } else attach(uploads.map((img, i) => (i === editing ? value : img)))
+          edit(undefined)
+        }}
+      />
     )
   }
   return (
@@ -171,6 +175,52 @@ export function ReportDialog({
             . У відкритому репозиторії він буде публічним. Приховайте обличчя, ролі й приватні дані на
             знімках.
           </small>
+          {screen ? (
+            <div className="screen-card">
+              <button
+                type="button"
+                className="screen-preview"
+                disabled={pending || (!included && images.length >= maxPhotos)}
+                onClick={() => edit('screen')}
+              >
+                <img src={screen} alt="Знімок столу" />
+              </button>
+              <div>
+                <strong>Знімок столу</strong>
+                <small>Без відео, імен і ролей</small>
+                <div className="row">
+                  <button
+                    type="button"
+                    aria-pressed={included}
+                    className={included ? 'included' : ''}
+                    disabled={pending || (!included && images.length >= maxPhotos)}
+                    onClick={() => {
+                      includeScreen(!included)
+                      warn('')
+                    }}
+                  >
+                    {included ? <Check /> : <Paperclip />}
+                    {included ? 'Відкріпити' : 'Прикріпити'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Редагувати знімок столу"
+                    title="Редагувати знімок столу"
+                    disabled={pending || (!included && images.length >= maxPhotos)}
+                    onClick={() => edit('screen')}
+                  >
+                    <Pencil />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <small role="status">
+              {screen === undefined
+                ? 'Готуємо знімок столу…'
+                : 'Знімок столу недоступний. Можна додати власне зображення.'}
+            </small>
+          )}
           <label>
             Заголовок
             <input
@@ -218,16 +268,29 @@ export function ReportDialog({
             Додати зображення · {images.length}/{maxPhotos}
           </button>
           <small>PNG, JPG або WebP до 8 МБ. Можна перетягнути файл або вставити його з буфера.</small>
-          {images.length > 0 && (
+          {uploads.length > 0 && (
             <div className="report-images">
-              {images.map((src, i) => (
+              {uploads.map((src, i) => (
                 <div key={i}>
                   <img src={src} alt={'Знімок ' + (i + 1)} />
                   <button
                     type="button"
                     disabled={pending}
+                    className="edit-upload"
+                    aria-label={'Редагувати знімок ' + (i + 1)}
+                    title="Редагувати"
+                    onClick={() => edit(i)}
+                  >
+                    <Pencil />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
                     aria-label={'Прибрати знімок ' + (i + 1)}
-                    onClick={() => attach(images.filter((_, n) => n !== i))}
+                    onClick={() => {
+                      attach(uploads.filter((_, n) => n !== i))
+                      warn('')
+                    }}
                   >
                     <X />
                   </button>

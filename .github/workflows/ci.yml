@@ -19,4 +19,15 @@ jobs:
         with:
           go-version-file: launcher/go.mod
           cache-dependency-path: launcher/go.sum
-      - run: cd launcher && GOOS=windows go build -o /tmp/MafiaHost.exe . && go build -o /tmp/MafiaHost .
+      - run: cd launcher && go test ./... && GOOS=windows go build -o /tmp/MafiaHost.exe . && go build -o /tmp/MafiaHost .
+  windows-update:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: launcher/go.mod
+          cache-dependency-path: launcher/go.sum
+      - run: go test -timeout 3m ./...
+        working-directory: launcher

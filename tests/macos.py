@@ -1,4 +1,6 @@
 """Exercise the extracted app, including the native menu bar event loop."""
+import hashlib
+import shutil
 import json
 import os
 import plistlib
@@ -84,6 +86,16 @@ with tempfile.TemporaryDirectory(prefix='MafiaHost test ') as tmp:
         assert target and tuple(map(int, target.groups())) <= minimum, (binary, build)
     for name in ('cloudflared', 'livekit-server'):
         subprocess.run([app / 'Contents/Helpers' / name, '--version'], check=True)
+    stage = folder / '.mafia-update-test'
+    stage.mkdir()
+    shutil.copyfile(sys.argv[1], stage / 'release.zip')
+    with (stage / 'release.zip').open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    subprocess.run([contents.resolve() / 'MacOS/MafiaHost', '--prepare-update', digest],
+                   env=dict(os.environ, MAFIA_UPDATE_DIR=str(stage.resolve())), check=True)
+    assert (stage / 'prepared').read_text() == digest
+    subprocess.run([*verify[:-1], stage / 'MafiaHost.app'], check=True)
+    print('Verified native update extraction and staged app signature')
     room = run_app(app, folder, None)
     run_app(app, folder, room)
     subprocess.run(verify, check=True)

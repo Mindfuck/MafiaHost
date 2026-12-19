@@ -94,8 +94,8 @@ function Tile({
       </div>
       <div className="caption">
         {!alive(p) && <Icon aria-label={statuses[p.status]} />}
-        <b>{p.seat ? p.name : ''}</b>
-        {p.role && <em>{roles[p.role]}</em>}
+        {p.seat > 0 && <b data-private>{p.name}</b>}
+        {p.role && <em data-private>{roles[p.role]}</em>}
       </div>
       {!p.online && <div className="offline">{alive(p) ? 'Перепідключення…' : statuses[p.status]}</div>}
       {bubble && <div className="bubble">{bubble}</div>}
@@ -256,9 +256,9 @@ export function Summary({ v, award }: { v: View; award: (seat: number) => void }
           <div key={p.seat} className="row">
             <Art seat={p.seat} role={p.role} theme={v.settings.theme} />
             <b>
-              №{p.seat} {p.name}
+              №{p.seat} <span data-private>{p.name}</span>
             </b>
-            <small>{p.role && roles[p.role]}</small>
+            <small data-private>{p.role && roles[p.role]}</small>
             {v.mvp === p.seat ? (
               <strong>★ MVP</strong>
             ) : (
@@ -275,7 +275,7 @@ export function Summary({ v, award }: { v: View; award: (seat: number) => void }
         {v.log
           .filter((l) => l.text !== phases[l.phase])
           .map((l, i) => (
-            <li key={i}>
+            <li key={i} data-private>
               {l.day} · {l.text}
             </li>
           ))}

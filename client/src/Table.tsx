@@ -36,6 +36,7 @@ import {
 } from '../../shared/model'
 import { Brand, Modal } from './main'
 import { ReportDialog } from './Report'
+import { captureTable } from './reportImage'
 import { note } from './diagnostics'
 import { Art, Grid, Summary } from './Grid'
 import { capabilities, participant, useMedia, Voice } from './media'
@@ -226,6 +227,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     obs = user === 'broadcast',
     key = 'seat-' + id
   const [mix, mixer] = useState(false)
+  const [capture, setCapture] = useState<Promise<string | null>>()
   const [kicked, markKicked] = useState(false)
   const [v, set] = useState<View>(),
     [ticket, grant] = useState(''),
@@ -501,11 +503,19 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 <span>Запросити</span>
               </button>
             )}
-            {me?.role && <button onClick={() => show('role')}>{roles[me.role]}</button>}
+            {me?.role && (
+              <button data-private onClick={() => show('role')}>
+                {roles[me.role]}
+              </button>
+            )}
             <button
               title="Повідомити про проблему"
               aria-label="Повідомити про проблему"
-              onClick={() => show('report')}
+              onClick={(event) => {
+                const table = event.currentTarget.closest<HTMLElement>('.table')
+                if (table) setCapture(captureTable(table))
+                show('report')
+              }}
             >
               <Bug />
             </button>
@@ -557,7 +567,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
               {blocked && <button onClick={resume}>Відтворити</button>}
             </div>
           )}
-          {me?.seat !== 0 && v.intel.length > 0 && <small>{v.intel.at(-1)}</small>}
+          {me?.seat !== 0 && v.intel.length > 0 && <small data-private>{v.intel.at(-1)}</small>}
           <Choice v={v} act={act} actor={who} select={select} />
           <div className="row controls">
             <button
@@ -627,7 +637,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
             ) : (
               <>
                 <strong>
-                  №{v.me} · {me?.name}
+                  №{v.me} · <span data-private>{me?.name}</span>
                 </strong>
                 {!night &&
                   me &&
@@ -653,7 +663,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
           target={v.reports}
           role={host ? 'host' : 'play'}
           access={reportKey}
-          close={() => show('')}
+          capture={capture}
+          close={() => {
+            setCapture(undefined)
+            show('')
+          }}
         />
       ) : checking ? (
         <Modal title="Перевірка пристроїв" close={() => closeCheck(false)}>

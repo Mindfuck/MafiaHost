@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   ArrowRight,
   Bug,
+  Download,
   ArrowLeft,
   Check,
   ChevronDown,
@@ -30,6 +31,7 @@ import {
   qualities,
   roles,
   type Health,
+  type UpdateInfo,
   type Network,
   type Settings,
   type Links,
@@ -44,6 +46,142 @@ async function api(path: string, body?: unknown) {
   if (!res.ok) throw Error(data.error)
   return data
 }
+function Updates({ lock }: { lock: (v: boolean) => void }) {
+  const [info, setInfo] = useState<UpdateInfo>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const active = !!info && info.status !== 'idle'
+
+  async function refresh(manual = false, install = false) {
+    setBusy(true)
+    setError('')
+    try {
+      let next: UpdateInfo = await api(
+        'update' + (manual ? '?check=1' : install || active ? '?state=1' : ''),
+      )
+      if (install && info?.tag === next.tag && next.available && next.status === 'idle') {
+        if (
+          window.confirm(
+            'Оновити MafiaHost до ' +
+              next.tag +
+              '?\nАктивних підключень — ' +
+              next.connected +
+              '. Перезапуск від’єднає всіх учасників. Незбережені зміни в майстрі буде втрачено. Адреса тунелю може змінитися.',
+          )
+        ) {
+          next = await api('update', { tag: next.tag })
+        }
+      }
+      if (active && next.current !== info.current) {
+        location.reload()
+        return
+      }
+      if (info?.status === 'restarting' && next.status === 'idle')
+        setError('Залишилася попередня версія. Перевірте журнал запуску.')
+      setInfo(next)
+      lock(next.status !== 'idle')
+      setRetry(0)
+    } catch (e) {
+      setRetry((value) => value + 1)
+      if (!active) setError(install ? (e as Error).message : 'Не вдалося зв’язатися з сервером.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (busy) return
+    if (!info && !retry) {
+      void refresh()
+      return
+    }
+    const timer = setTimeout(() => void refresh(), active ? 1000 : 30 * 60 * 1000)
+    return () => clearTimeout(timer)
+  }, [busy, info, retry])
+
+  const labels = {
+    checking: 'Перевіряємо реліз…',
+    downloading: 'Завантаження · ' + (info?.progress || 0) + '%',
+    preparing: 'Перевіряємо й розпаковуємо архів…',
+    restarting: 'Перезапускаємо сервер…',
+    idle: '',
+  }
+  const note = error || info?.message
+  return (
+    <section className="box updates" aria-label="Оновлення MafiaHost">
+      <div className="row between wrapline">
+        <div aria-live="polite">
+          <strong>MafiaHost {info && 'v' + info.current}</strong>
+          {active ? (
+            <small>{labels[info.status]}</small>
+          ) : info?.available ? (
+            <small className="good">Доступна версія {info.tag}</small>
+          ) : (
+            !note && <small>{busy ? 'Перевіряємо GitHub…' : 'Установлено актуальну версію'}</small>
+          )}
+        </div>
+        {!active && (
+          <div className="row wrapline">
+            <button className="small" disabled={busy} onClick={() => void refresh(true)}>
+              <RefreshCw className={busy ? 'spin' : ''} />
+              Перевірити оновлення
+            </button>
+            {info?.available && info.portable && info.verified && (
+              <button
+                className="small primary"
+                disabled={busy}
+                onClick={() => void refresh(false, true)}
+              >
+                <Download />
+                Завантажити й оновити
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {active && info.status === 'downloading' && (
+        <progress aria-label="Завантаження" max={100} value={info.progress} />
+      )}
+      {active && retry > 35 && (
+        <p className="warn">
+          Немає зв’язку. Відкрийте майстер із меню MafiaHost або запустіть програму повторно.
+        </p>
+      )}
+      {note && (
+        <p className="warn" role="status">
+          {note}
+        </p>
+      )}
+      {!active && info?.available && (
+        <>
+          {(!info.portable || !info.verified) && (
+            <p>
+              Для цієї інсталяції доступне ручне оновлення.{' '}
+              <a
+                href={'https://github.com/Mindfuck/MafiaHost/releases/tag/' + info.tag}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Відкрити реліз на GitHub
+              </a>
+            </p>
+          )}
+          {info.notes && (
+            <details>
+              <summary>
+                Що нового у {info.tag}
+                <ChevronDown />
+              </summary>
+              <div>{info.notes}</div>
+            </details>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
 function ReportSettings({
   config,
   refresh,
@@ -259,13 +397,15 @@ export default function Setup() {
     [s, set] = useState(preset()),
     [n, net] = useState<Network>()
   const [err, error] = useState(''),
-    [busy, loading] = useState(false),
+    [running, loading] = useState(false),
+    [installing, lock] = useState(false),
     [dialog, show] = useState(''),
     [links, link] = useState<Links>(),
     [copied, copy] = useState(''),
     [done, mark] = useState<number[]>([]),
     [turn, test] = useState(''),
     [expanded, expand] = useState(false)
+  const busy = running || installing
   const update = (v: Partial<Settings>) => set({ ...s, ...v })
   async function run(fn: () => Promise<void>) {
     loading(true)
@@ -388,7 +528,12 @@ export default function Setup() {
               <CircleHelp />
               Допомога
             </button>
-            <button className="stop" title="Зупинити сервер" onClick={() => show('stop')}>
+            <button
+              className="stop"
+              disabled={installing}
+              title="Зупинити сервер"
+              onClick={() => show('stop')}
+            >
               <Power />
               <span>Зупинити сервер</span>
             </button>
@@ -418,6 +563,7 @@ export default function Setup() {
         </nav>
         {step === 0 && (
           <>
+            {h && <Updates lock={lock} />}
             <section className="box diagnostic">
               <div className="row between title">
                 <h2>Стан системи</h2>

@@ -166,3 +166,16 @@ export type Health = {
   port: number
   themes: string[]
 }
+
+export interface UpdateInfo {
+  current: string
+  tag?: string
+  available: boolean
+  notes: string
+  portable: boolean
+  verified: boolean
+  progress: number
+  status: 'idle' | 'checking' | 'downloading' | 'preparing' | 'restarting'
+  message: string
+  connected: number
+}

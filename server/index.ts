@@ -7,6 +7,7 @@ import { resolve } from 'node:path'
 import { apply, check, exclude, lobby, project } from './game'
 import { media } from './media'
 import { registerReports } from './reportRoutes'
+import { registerUpdates } from './updates'
 import {
   blank,
   config,
@@ -65,16 +66,16 @@ const io = new Server(app.server, {
 })
 const instance = secret()
 let shuttingDown = false
-function shutdown() {
+function shutdown(code = 0) {
   if (shuttingDown) return
   shuttingDown = true
   io.close()
   stop()
   void app.close()
-  setTimeout(() => process.exit(), 450)
+  setTimeout(() => process.exit(code), 450)
 }
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
+process.on('SIGINT', () => shutdown())
+process.on('SIGTERM', () => shutdown())
 function local(req: FastifyRequest) {
   const h = req.headers
   return (
@@ -342,6 +343,11 @@ app.addHook('onRequest', async (req, reply) => {
       return reply.code(403).send({ error: 'Відкрийте майстер на комп’ютері ведучого через localhost.' })
   }
 })
+registerUpdates(
+  app,
+  () => shutdown(42),
+  () => io.sockets.sockets.size,
+)
 const reports = registerReports(app, () => {
   for (const r of rooms.values()) r.notify()
 })
@@ -435,7 +441,7 @@ app.post('/api/create', async (req, reply) => {
   return links(r, 'http://' + req.headers.host)
 })
 app.post('/api/stop', async () => {
-  setTimeout(shutdown, 150)
+  setTimeout(() => shutdown(), 150)
   return { ok: true }
 })
 async function main() {

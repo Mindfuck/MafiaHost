@@ -30,7 +30,7 @@ func run() {
 		systray.AddMenuItem("Відкрити панель", "").Click(func() { go openPanel() })
 		systray.AddMenuItem("Вийти", "").Click(systray.Quit)
 		go func() {
-			_ = child.Wait()
+			waitForServer()
 			close(stopped)
 			systray.Quit()
 		}()

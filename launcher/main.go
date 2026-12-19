@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"fmt"
 	"log"
 	"net"
@@ -10,11 +11,21 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"time"
 )
 
 var addr string
 var child *exec.Cmd
+var updating atomic.Bool
+
+func waitForServer() {
+	_ = child.Wait()
+	if child.ProcessState != nil && child.ProcessState.ExitCode() == restartExit {
+		updating.Store(true)
+	}
+}
 
 func freePort(n int) string {
 	for ; n < 65536; n++ {
@@ -39,6 +50,25 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if len(os.Args) == 3 && os.Args[1] == "--prepare-update" {
+		if err := stageUpdate(file, os.Getenv("MAFIA_UPDATE_DIR"), os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if runtime.GOOS == "windows" && len(os.Args) == 3 && os.Args[1] == "--apply-update" && filepath.Base(file) == "MafiaSwap.exe" {
+		if err := applyUpdate(os.Args[2], filepath.Dir(file)); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	parent := stageParent(packageDir(file))
+	stage := filepath.Join(parent, updatePrefix+rand.Text())
+	previous := os.Getenv("MAFIA_RESTART_DIR")
+	oldAddr := os.Getenv("MAFIA_RESTART_ADDR")
+	os.Unsetenv("MAFIA_RESTART_DIR")
+	os.Unsetenv("MAFIA_RESTART_ADDR")
+	restarting := filepath.Dir(previous) == parent && strings.HasPrefix(filepath.Base(previous), updatePrefix)
 	root := filepath.Dir(file)
 	binDir := filepath.Join(root, "bin")
 	dataDir := os.Getenv("DATA_DIR")
@@ -74,7 +104,7 @@ func main() {
 	addr = "http://127.0.0.1:" + port
 	child = exec.Command(filepath.Join(binDir, "mafia-server"+suffix))
 	child.Env = append(os.Environ(), "PORT="+port, "LIVEKIT_PORT="+freePort(7880),
-		"MAFIA_PORTABLE=1", "MAFIA_BIN_DIR="+binDir, "DATA_DIR="+dataDir)
+		"MAFIA_LAUNCHER="+file, "MAFIA_UPDATE_DIR="+stage, "MAFIA_PORTABLE=1", "MAFIA_BIN_DIR="+binDir, "DATA_DIR="+dataDir)
 	child.Stdout = output
 	child.Stderr = output
 	prepare()
@@ -88,13 +118,31 @@ func main() {
 			if e == nil {
 				resp.Body.Close()
 				if resp.StatusCode == 200 {
-					openPanel()
+					if restarting {
+						if f, e := os.OpenFile(filepath.Join(previous, "started"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600); e == nil {
+							f.Close()
+						}
+						if runtime.GOOS == "windows" {
+							go cleanupInstaller(previous)
+						}
+					}
+					if !restarting || oldAddr != addr {
+						openPanel()
+					}
 					return
 				}
 			}
 			time.Sleep(150 * time.Millisecond)
 		}
 		log.Println("Startup timed out")
+		if restarting {
+			_ = child.Process.Kill()
+		}
 	}()
 	run()
+	if updating.Load() {
+		if err := finishUpdate(file, stage); err != nil {
+			log.Printf("Update failed: %v", err)
+		}
+	}
 }
