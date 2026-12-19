@@ -22,10 +22,55 @@ function tone(out: AudioNode, hz: number, time: number, volume: number, delay = 
   o.start(t)
   o.stop(t + time + 0.03)
 }
+// Music, cues and speaker tests share one bus. A separate output element
+// also works in browsers that can route media elements but not AudioContext.
+let bus: GainNode | undefined
+let bridge: HTMLAudioElement | undefined
+let version = 0
+function speakers() {
+  const c = unlock()
+  if (!bus) {
+    bus = c.createGain()
+    bus.connect(c.destination)
+  }
+  return bus
+}
+export async function routeSound(id: string) {
+  const change = ++version
+  if (!ctx && !id) return
+  const out = speakers()
+  const c = ctx! as AudioContext & { setSinkId?: (id: string) => Promise<void> }
+  if (typeof c.setSinkId === 'function') {
+    await c.setSinkId(id)
+    return
+  }
+  if (bridge) {
+    bridge.pause()
+    bridge.srcObject = null
+    bridge = undefined
+  }
+  out.disconnect()
+  out.connect(c.destination)
+  if (!id) return
+  const audio = new Audio()
+  await audio.setSinkId(id)
+  if (change !== version) return
+  const destination = c.createMediaStreamDestination()
+  audio.srcObject = destination.stream
+  await audio.play()
+  if (change !== version) {
+    audio.pause()
+    audio.srcObject = null
+    return
+  }
+  bridge = audio
+  out.disconnect()
+  out.connect(destination)
+}
 export function testSpeakers() {
   unlock()
-  tone(ctx!.destination, 523, 0.32, 0.14)
-  tone(ctx!.destination, 659, 0.4, 0.14, 0.3)
+  tone(speakers(), 523, 0.32, 0.14)
+  tone(speakers(), 659, 0.4, 0.14, 0.3)
 }
 export function useSound(v: View | undefined, seconds: number, duck: boolean) {
   const [levels, change] = useState({ music: 17, sfx: 40 })
@@ -47,8 +92,8 @@ export function useSound(v: View | undefined, seconds: number, duck: boolean) {
     )
     const bg = ctx!.createGain(),
       s = ctx!.createGain()
-    bg.connect(ctx!.destination)
-    s.connect(ctx!.destination)
+    bg.connect(speakers())
+    s.connect(speakers())
     music.current = bg
     fx.current = s
     const resume = () => unlock()

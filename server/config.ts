@@ -51,7 +51,9 @@ export const settingsSchema = z
     }),
     quality: z.enum(['low', 'balance', 'high']),
     dayMode: z.enum(Object.keys(modes) as [keyof typeof modes]),
-    nightMode: z.enum(Object.keys(modes) as [keyof typeof modes]),
+    nightMode: z
+      .enum(Object.keys(modes) as [keyof typeof modes])
+      .transform((mode) => (mode === 'HOST_MANUAL' ? ('HOST_ASSISTED' as const) : mode)),
     peaceful: flag,
     reveal: flag,
     mustNominate: flag.default(true),
@@ -97,6 +99,7 @@ export const config = read('host-config', {
   network: blank,
 })
 config.settings = { ...preset(), ...config.settings }
+if (config.settings.nightMode === 'HOST_MANUAL') config.settings.nightMode = 'HOST_ASSISTED'
 save('host-config', config)
 export const portable = process.env.MAFIA_PORTABLE === '1'
 const bin = (name: string) =>

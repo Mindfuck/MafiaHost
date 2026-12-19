@@ -2,6 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import {
   BadgeX,
+  Flag,
+  Minus,
+  Tag,
+  Grip,
   Vote,
   Video,
   Mic,
@@ -20,6 +24,9 @@ import {
 import type { Room } from 'livekit-client'
 import {
   alive,
+  canAnnotate,
+  nights,
+  type Act,
   floorControl,
   hasFloor,
   isMob,
@@ -32,6 +39,7 @@ import {
   type View,
   type Role,
 } from '../../shared/model'
+import { MarkPicker, useSeatDrag } from './GameUI'
 import { Camera, participant } from './media'
 
 import { SymbolForRole, Reaction } from './Insignia'
@@ -70,6 +78,9 @@ function Tile({
   bubble,
   mark,
   markRole,
+  act,
+  who,
+  drag,
   toggle,
   edit,
   span,
@@ -81,11 +92,13 @@ function Tile({
   toggle: Toggle
   bubble?: ReactionData
   mark?: Mark
-  markRole: (r: Mark) => void
+  markRole: () => void
+  act: Act
+  who: number
+  drag: string
   edit: () => void
 }) {
   const peer = participant(room, p.mediaSeat ?? p.seat)
-  const [hint, setHint] = useState<Mark>()
   const [stamp, show] = useState(false)
   const prev = useRef(p.status)
   const cause =
@@ -120,13 +133,38 @@ function Tile({
       out &&
       p.camera &&
       peer?.isCameraEnabled &&
-      v.streamer === p.seat &&
-      p.status !== 'ELIMINATED_DISCONNECT' &&
-      (obs || v.me === p.seat)
-  const notes = v.user === 'play' && !host && p.seat !== v.me && !out && v.phase !== 'DEAL'
+      (v.phase === 'GAME_OVER' || (v.streamer === p.seat && (obs || v.me === p.seat)))
+  const notes = canAnnotate(v) && !host && p.seat !== v.me && !out
+  const director = v.user === 'host'
+  const night = nights.includes(v.phase)
+  const active =
+    director &&
+    !host &&
+    ((night && v.actors.includes(p.seat)) ||
+      v.speaker === p.seat ||
+      (v.phase === 'DUEL' && v.duel.includes(p.seat)))
+  const options = director ? v.targetsByActor?.[who] : v.targets
+  const pick =
+    night &&
+    !host &&
+    !out &&
+    (director || (v.settings.nightMode === 'AUTO' && v.pending[who] === undefined)) &&
+    options?.includes(p.seat)
+  const pending = night && v.pending[who] === p.seat
+  const selected =
+    night &&
+    (v.inspection?.target === p.seat || (v.actions[who] === p.seat && v.pending[who] === undefined))
+  const nominate =
+    v.phase === 'SPEECH' &&
+    !host &&
+    !out &&
+    (director || (v.speaker === v.me && canAnnotate(v))) &&
+    p.seat !== v.speaker &&
+    !v.nominees.includes(p.seat)
+  const movable = director && !host && (v.phase === 'LOBBY' || v.draft?.includes(p.seat))
   const own = v.players.find((x) => x.seat === v.me)
   const visits = v.history.filter((x) => x.target === p.seat)
-  const last = visits.at(-1)
+  const last = visits.find((x) => x.result === 'Мафія' || x.result === 'Шериф') ?? visits.at(-1)
   const team = v.user === 'play' && isMob(own?.role) && isMob(p.role) && p.seat !== v.me
   const reveal = obs && v.settings.spoilers && p.role
   const frame = reveal
@@ -148,6 +186,11 @@ function Tile({
       data-seat={p.seat}
       className={[
         'tile',
+        drag,
+        movable ? 'movable' : '',
+        active ? 'active-turn' : '',
+        pick ? 'can-pick' : '',
+        pending ? 'proposed' : selected ? 'targeted' : '',
         host ? 'presenter' : '',
         out && !live ? 'departed' : '',
         live ? 'streamer' : '',
@@ -155,8 +198,40 @@ function Tile({
         p.mic && peer?.isSpeaking ? 'speaking' : '',
         v.user === 'host' && !host ? 'editable' : '',
       ].join(' ')}
-      onClick={edit}
+      onContextMenu={(e) => {
+        if (director && !host) {
+          e.preventDefault()
+          edit()
+        }
+      }}
+      onClick={(e) => {
+        if ((e.target as Element).closest('button')) return
+        if (pick) act('pick', { seat: who, target: p.seat })
+        else edit()
+      }}
     >
+      {movable && (
+        <Grip
+          className="handle"
+          aria-label={v.phase === 'DEAL' ? 'Перетягнути роль' : 'Перетягнути гравця'}
+        />
+      )}
+      {nominate && (
+        <button
+          className="nominate"
+          aria-label={'Виставити №' + p.seat}
+          title={'Виставити №' + p.seat}
+          onClick={() => act('nominate', { target: p.seat })}
+        >
+          <Flag />
+          <span>Виставити</span>
+        </button>
+      )}
+      {(pending || selected || active) && (
+        <span data-private className="turn-tag">
+          {pending ? 'Підтвердити?' : selected ? 'Обрано' : 'Хід'}
+        </span>
+      )}
       {out && !live ? (
         <div className="farewell" data-cause={p.status}>
           <div className="seal">
@@ -177,7 +252,12 @@ function Tile({
           <Art seat={p.seat} role={own.role} theme={v.settings.theme} />
         </div>
       )}
-      {live && <strong className="on-air">{statuses[p.status]} · В ефірі</strong>}
+      {live && (
+        <strong className="on-air">
+          {statuses[p.status]}
+          {obs && p.seat === v.streamer ? ' · В ефірі' : ''}
+        </strong>
+      )}
       {v.user === 'host' && !host && alive(p) && !v.kicked?.includes(p.seat) && (
         <div className="quick-media">
           {floorControl(v.phase) && !v.openFloor && !p.muted && !hasFloor(v, p.seat) && (
@@ -239,7 +319,7 @@ function Tile({
                 <Vote />
               </span>
             ) : (
-              v.nominees.includes(p.seat) && <span className="badge">Кандидат</span>
+              v.nominees.includes(p.seat) && <span className="badge">Підозрюваний</span>
             ))}
         </div>
         <div className="caption">
@@ -252,59 +332,27 @@ function Tile({
             <em className="cast-vote">→ №{v.votes[p.seat]}</em>
           )}
           {p.role && (!obs || reveal) && (
-            <em data-private>
+            <em data-private data-role={p.role}>
               {reveal && <Art role={p.role} seat={p.seat} theme={v.settings.theme} />}
               {roles[p.role]}
             </em>
           )}
-          {mark && notes && (
-            <em className="selected-mark" data-private>
-              <SymbolForRole role={mark} />
-              {marks[mark]}
-            </em>
+          {notes && (
+            <button
+              className="my-mark"
+              data-private
+              data-role={mark}
+              aria-label={'Мітка №' + p.seat}
+              title={mark ? marks[mark] : 'Позначити гравця'}
+              onClick={markRole}
+            >
+              {mark ? <SymbolForRole role={mark} /> : <Tag />}
+              <span>{mark ? marks[mark] : 'Мітка'}</span>
+            </button>
           )}
         </div>
       </>
       {!obs && alive(p) && !p.online && <div className="offline">Перепідключення…</div>}
-      {notes && hint && (
-        <span className="mark-hint" data-private>
-          {marks[hint]}
-        </span>
-      )}
-      {notes && (
-        <div className="note-strip" data-private>
-          {(Object.keys(marks) as Mark[])
-            .filter(
-              (r) =>
-                !(r in roles) ||
-                r === 'civil' ||
-                v.settings.roles[r as keyof typeof v.settings.roles] > 0 ||
-                v.restored,
-            )
-            .map((r) => (
-              <button
-                key={r}
-                type="button"
-                title={marks[r]}
-                aria-label={'Позначити №' + p.seat + ' · ' + marks[r]}
-                aria-pressed={mark === r}
-                onPointerEnter={(e) => {
-                  if (e.pointerType === 'mouse') setHint(r)
-                }}
-                onPointerLeave={() => setHint(undefined)}
-                onFocus={() => setHint(r)}
-                onBlur={() => setHint(undefined)}
-                onClick={() => {
-                  markRole(r)
-                  setHint(undefined)
-                }}
-              >
-                <SymbolForRole role={r} />
-                <span>{marks[r]}</span>
-              </button>
-            ))}
-        </div>
-      )}
       {last && (
         <div
           data-private
@@ -333,13 +381,8 @@ function Tile({
     </motion.div>
   )
 }
-function Matrix({
-  people,
-  render,
-}: {
-  people: Person[]
-  render: (p: Person, span: number) => ReactNode
-}) {
+type Slot = Person | { seat: number; empty: true }
+function Matrix({ people, render }: { people: Slot[]; render: (p: Slot, span: number) => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null),
     [rowCount, setRows] = useState(1),
     n = people.length
@@ -389,14 +432,25 @@ export function Grid({
   room,
   bubbles,
   toggle,
+  act,
+  who,
   choose,
 }: {
   v: View
   room?: Room
   bubbles: Record<number, ReactionData>
   toggle: Toggle
+  act: Act
+  who: number
   choose: (seat: number) => void
 }) {
+  const { hover, gestures } = useSeatDrag(v, act)
+  const [markAt, openMark] = useState(0)
+  const selected = v.players.find((p) => p.seat === markAt && alive(p))
+  const id = selected?.mediaSeat ?? markAt
+  useEffect(() => {
+    openMark(0)
+  }, [v.phase, canAnnotate(v)])
   const k = 'role-notes-' + v.id + '-' + (v.players.find((p) => p.seat === v.me)?.mediaSeat ?? v.me)
   const [notes, update] = useState<Record<number, Mark | undefined>>(() =>
     (() => {
@@ -413,37 +467,72 @@ export function Grid({
       : v.phase === 'DUEL'
         ? v.duel.slice(0, 3)
         : []
-  function tile(p: Person, span: number) {
+  const markRole = (r: Mark) => {
+    const obj = { ...notes, [id]: notes[id] === r ? undefined : r }
+    update(obj)
+    try {
+      localStorage.setItem(k, JSON.stringify(obj))
+    } catch {
+      /* keep private marks in memory */
+    }
+  }
+  function tile(p: Slot, span: number) {
+    const drag = hover?.from === p.seat ? 'drag-source' : hover?.to === p.seat ? 'drag-over' : ''
+    if ('empty' in p)
+      return (
+        <div
+          key={'empty' + p.seat}
+          data-seat={p.seat}
+          className={'tile vacant ' + drag}
+          style={{ gridColumn: 'span ' + span }}
+        >
+          <span>№{p.seat}</span>
+          <small>Вільне місце</small>
+          {v.user === 'host' && v.settings.seats > 4 && (
+            <button
+              title={'Прибрати місце №' + p.seat}
+              onClick={() => act('removeSeat', { seat: p.seat })}
+            >
+              <Minus />
+            </button>
+          )}
+        </div>
+      )
     const edit = () => {
       if (v.user === 'host' && p.seat) choose(p.seat)
-    }
-    const id = p.mediaSeat ?? p.seat
-    const markRole = (r: Mark) => {
-      const obj = { ...notes, [id]: notes[id] === r ? undefined : r }
-      update(obj)
-      try {
-        localStorage.setItem(k, JSON.stringify(obj))
-      } catch {
-        /* keep private marks in memory */
-      }
     }
     return (
       <Tile
         key={p.seat}
-        {...{ v, p, room, edit, span, toggle }}
+        {...{ v, p, room, edit, span, toggle, act, who, drag }}
         bubble={bubbles[p.seat]}
-        mark={notes[id]}
-        markRole={markRole}
+        mark={notes[p.mediaSeat ?? p.seat]}
+        markRole={() => openMark(p.seat)}
       />
     )
   }
+  const people: Slot[] =
+    v.phase === 'LOBBY'
+      ? [
+          ...Array.from(
+            { length: v.settings.seats },
+            (_, i) => v.players.find((p) => p.seat === i + 1) ?? { seat: i + 1, empty: true as const },
+          ),
+          v.players.find((p) => !p.seat)!,
+        ]
+      : v.players
   return (
-    <div className={'stage ' + (focus.length ? 'focus' : '')}>
-      {focus.length > 0 && (
-        <Matrix people={v.players.filter((p) => focus.includes(p.seat))} render={tile} />
+    <>
+      {markAt > 0 && selected && canAnnotate(v) && (
+        <MarkPicker v={v} seat={markAt} mark={notes[id]} save={markRole} close={() => openMark(0)} />
       )}
-      <Matrix people={v.players.filter((p) => !focus.includes(p.seat))} render={tile} />
-    </div>
+      <div {...gestures} className={'stage ' + (focus.length ? 'focus' : '')}>
+        {focus.length > 0 && (
+          <Matrix people={v.players.filter((p) => focus.includes(p.seat))} render={tile} />
+        )}
+        <Matrix people={people.filter((p) => !focus.includes(p.seat))} render={tile} />
+      </div>
+    </>
   )
 }
 export function Summary({ v, award }: { v: View; award: (seat: number) => void }) {

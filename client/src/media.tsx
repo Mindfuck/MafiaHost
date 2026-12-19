@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Room,
   RoomEvent,
+  ConnectionQuality,
   Track,
   VideoPreset,
   VideoQuality,
@@ -11,6 +12,8 @@ import {
 import type { Socket } from 'socket.io-client'
 import { frameStyle } from './Devices'
 import type { CameraStyle } from '../../shared/model'
+import { LinkBudget } from './connection'
+import { useSink } from './output'
 import { unlock } from './sound'
 import { note } from './diagnostics'
 import { mediaSeat, type Codec, type View } from '../../shared/model'
@@ -44,7 +47,9 @@ function usePublication(
   room: Room | undefined,
   input: MediaStreamTrack | undefined,
   source: Track.Source.Camera | Track.Source.Microphone,
+  mobileQuality?: 'low' | 'full',
 ) {
+  const sender = useRef<MediaStreamTrack | null>(null)
   const [error, warn] = useState('')
   const [attempt, republish] = useState(0)
   useEffect(() => {
@@ -52,6 +57,7 @@ function usePublication(
     if (!room || !input || input.readyState !== 'live') return
     const me = room.localParticipant
     const outgoing = input.clone()
+    sender.current = outgoing
     if (source === Track.Source.Camera) outgoing.contentHint = 'motion'
     const publication = me.publishTrack(outgoing, { source })
     let cancelled = false
@@ -73,6 +79,7 @@ function usePublication(
     }, 10000)
     return () => {
       clearInterval(check)
+      sender.current = null
       cancelled = true
       outgoing.stop()
       void publication
@@ -82,6 +89,21 @@ function usePublication(
         .catch(() => {})
     }
   }, [room, input, source, attempt])
+  // A clone can keep independent constraints. Adapt both tracks in place
+  // without republishing or interrupting audio when the network changes.
+  useEffect(() => {
+    if (!mobileQuality || !input || !sender.current) return
+    const low = mobileQuality === 'low'
+    for (const track of [input, sender.current]) {
+      void track
+        .applyConstraints({
+          width: { ideal: low ? 640 : 1280 },
+          height: { ideal: low ? 360 : 720 },
+          frameRate: { ideal: low ? 15 : 24 },
+        })
+        .catch(() => {})
+    }
+  }, [room, input, source, attempt, mobileQuality])
   return error
 }
 
@@ -190,6 +212,8 @@ export function useMedia(
     [rev, bump] = useState(0),
     [msg, warn] = useState(''),
     [tries, retry] = useState(0)
+  const [budget, adapt] = useState(0)
+  const handheld = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)
   const codec = v?.codec,
     quality = v?.settings.quality,
     seat = v?.me
@@ -202,8 +226,21 @@ export function useMedia(
     if (!ticket || !codec) return
     let dead = false,
       timer = 0
-    const low = quality === 'low',
-      max = quality === 'high'
+    const low = quality === 'low'
+    const link = new LinkBudget()
+    const network = (
+      navigator as Navigator & {
+        connection?: EventTarget & { saveData?: boolean; effectiveType?: string }
+      }
+    ).connection
+    const constrained = () =>
+      !!network?.saveData || ['2g', 'slow-2g'].includes(network?.effectiveType || '')
+    const restrict = () => {
+      if (constrained()) adapt(link.sample(true, true))
+    }
+    adapt(0)
+    restrict()
+    network?.addEventListener('change', restrict)
     const r = new Room({
       singlePeerConnection: false,
       dynacast: true,
@@ -212,8 +249,8 @@ export function useMedia(
         dtx: true,
         red: true,
         videoCodec: codec,
-        simulcast: !max,
-        videoEncoding: { maxBitrate: 2500000, maxFramerate: 30 },
+        simulcast: true,
+        videoEncoding: { maxBitrate: handheld ? 1400000 : 2500000, maxFramerate: handheld ? 24 : 30 },
         videoSimulcastLayers: low
           ? [new VideoPreset(320, 180, 170000, 15)]
           : [new VideoPreset(320, 180, 160000, 15), new VideoPreset(854, 480, 650000, 30)],
@@ -253,38 +290,24 @@ export function useMedia(
       tick()
     }
     r.on(RoomEvent.Reconnected, resync)
-    let suspendedAt = 0,
-      check = 0
-    const mobile = /Android/i.test(navigator.userAgent)
-    function wake(e: Event) {
+    let check = 0
+    function wake() {
       clearTimeout(check)
-      if (document.hidden) {
-        suspendedAt = Date.now()
-        return
-      }
+      if (document.hidden) return
       resync()
-      const resume =
-        mobile &&
-        (e.type === 'online' ||
-          e.type === 'pageshow' ||
-          (suspendedAt && Date.now() - suspendedAt > 8000))
-      suspendedAt = 0
-      check = window.setTimeout(
-        () => {
-          if (!dead && !document.hidden && (resume || r.state !== 'connected')) {
-            note('media.retry')
-            retry((n) => n + 1)
-          }
-        },
-        resume ? 400 : 7000,
-      )
+      check = window.setTimeout(() => {
+        if (!dead && !document.hidden && r.state !== 'connected' && r.state !== 'reconnecting') failed()
+      }, 7000)
     }
     document.addEventListener('visibilitychange', wake)
     window.addEventListener('online', wake)
     window.addEventListener('pageshow', wake)
     // Re-request subscriptions after a stalled decode. Rebuild the peer
     // connection only if all expected remote video remains frozen.
-    const counts = new WeakMap<RemoteVideoTrack, number>()
+    const counts = new WeakMap<
+      RemoteVideoTrack,
+      { framesDecoded: number; framesDropped: number; packetsLost?: number; packetsReceived?: number }
+    >()
     let stalled = 0,
       inspecting = false
     const watchdog = window.setInterval(async () => {
@@ -292,17 +315,37 @@ export function useMedia(
       inspecting = true
       try {
         let moving = false,
-          expected = false
+          expected = false,
+          dropped = 0,
+          decoded = 0,
+          lost = 0,
+          received = 0
         for (const peer of r.remoteParticipants.values()) {
           const track = peer.getTrackPublication(Track.Source.Camera)?.videoTrack
           if (!(track instanceof RemoteVideoTrack) || track.isMuted) continue
           const stats = await track.getReceiverStats().catch(() => undefined)
           if (stats?.framesDecoded === undefined) continue
           expected = true
-          if (stats.framesDecoded !== (counts.get(track) ?? 0)) moving = true
-          counts.set(track, stats.framesDecoded)
+          const prev = counts.get(track)
+          if (stats.framesDecoded !== (prev?.framesDecoded ?? 0)) moving = true
+          if (prev) {
+            decoded += Math.max(0, stats.framesDecoded - prev.framesDecoded)
+            dropped += Math.max(0, (stats.framesDropped || 0) - (prev.framesDropped || 0))
+            lost += Math.max(0, (stats.packetsLost || 0) - (prev.packetsLost || 0))
+            received += Math.max(0, (stats.packetsReceived || 0) - (prev.packetsReceived || 0))
+          }
+          counts.set(track, stats)
         }
         if (dead || document.hidden) return
+        const poor = r.localParticipant.connectionQuality === ConnectionQuality.Poor
+        const loss = lost / Math.max(1, lost + received)
+        const overload = dropped > 8 && dropped > decoded * 0.12
+        adapt(
+          link.sample(
+            poor || overload || (lost > 5 && loss > 0.04) || (expected && !moving),
+            constrained() || (lost > 10 && loss > 0.12),
+          ),
+        )
         stalled = expected && !moving ? stalled + 1 : 0
         if (stalled === 2) resync()
         if (stalled >= 4) {
@@ -344,6 +387,7 @@ export function useMedia(
       clearTimeout(timer)
       clearTimeout(check)
       clearInterval(watchdog)
+      network?.removeEventListener('change', restrict)
       window.removeEventListener('online', wake)
       window.removeEventListener('pageshow', wake)
       document.removeEventListener('visibilitychange', wake)
@@ -358,6 +402,7 @@ export function useMedia(
       ? camera
       : undefined,
     Track.Source.Camera,
+    handheld ? (budget > 0 || quality === 'low' ? 'low' : 'full') : undefined,
   )
   const audioError = usePublication(
     room,
@@ -369,22 +414,34 @@ export function useMedia(
     if (!room) return
     function update() {
       for (const p of room!.remoteParticipants.values()) {
-        const high = quality === 'high' || focus === +p.identity || duel.split(',').includes(p.identity)
+        const primary = focus === +p.identity || duel.split(',').includes(p.identity)
+        const compact = handheld && quality !== 'high' && room!.remoteParticipants.size >= 5
+        const desired =
+          budget >= 2
+            ? VideoQuality.LOW
+            : budget === 1
+              ? primary && quality !== 'low'
+                ? VideoQuality.MEDIUM
+                : VideoQuality.LOW
+              : primary || quality === 'high'
+                ? VideoQuality.HIGH
+                : quality === 'low' || compact
+                  ? VideoQuality.LOW
+                  : VideoQuality.MEDIUM
         for (const t of p.videoTrackPublications.values()) {
           if (!t.isSubscribed) continue
           t.setEnabled(!document.hidden || seat === -1 || seat === 0)
-          t.setVideoQuality(
-            high ? VideoQuality.HIGH : quality === 'low' ? VideoQuality.LOW : VideoQuality.MEDIUM,
-          )
+          t.setVideoQuality(desired)
         }
       }
     }
     update()
     document.addEventListener('visibilitychange', update)
     return () => document.removeEventListener('visibilitychange', update)
-  }, [room, focus, duel, quality, rev, seat])
+  }, [room, focus, duel, quality, rev, seat, budget, handheld])
   return {
     room,
+    reduced: budget > 0,
     msg: msg || videoError || audioError,
     receipt,
     resume: () => {
@@ -427,9 +484,20 @@ export function Camera({ p, frame }: { p?: Participant; frame?: CameraStyle }) {
     />
   )
 }
-export function Voice({ p, balance, volume }: { p?: Participant; balance: boolean; volume: number }) {
+export function Voice({
+  p,
+  balance,
+  volume,
+  output,
+}: {
+  output?: string
+  p?: Participant
+  balance: boolean
+  volume: number
+}) {
   const audio = p?.getTrackPublication(Track.Source.Microphone)?.audioTrack
   const ref = useRef<HTMLAudioElement>(null)
+  useSink(ref, output, audio)
   useEffect(() => {
     const el = ref.current
     if (!audio || !el || p?.isLocal) return

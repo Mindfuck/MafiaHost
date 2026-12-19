@@ -2,7 +2,7 @@ import { CircleHelp, Hand, Meh, MinusCircle, Search, ThumbsDown, ThumbsUp } from
 import { claims, marks, opinions, reactions, roles, type Mark, type Role } from '../../shared/model'
 
 export const descriptions: Record<Role, string> = {
-  civil: 'Слухайте промови, висувайте кандидатів і голосуйте. Знайдіть усю мафію та маніяка.',
+  civil: 'Слухайте промови, висувайте підозрюваних і голосуйте. Знайдіть усю мафію та маніяка.',
   mafia:
     'Знаєте свою команду. Разом із Доном узгодьте одну ціль на ніч. До підтвердження можна змінити думку.',
   don: 'Керуєте мафією та разом обираєте ціль. Окремим ходом уночі шукаєте шерифа.',

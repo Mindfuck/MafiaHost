@@ -46,6 +46,7 @@ const count = (p) =>
 try {
   const setup = await page(base + '/setup', 'setup')
   await setup.getByText('Підключено', { exact: true }).waitFor()
+  assert.match(await setup.title(), /Майстер запуску/)
   await dump(setup, 'setup')
   await setup.getByText('Далі').click()
   await setup.getByText('Шоу-гра').click()
@@ -72,14 +73,13 @@ try {
   }
   const broadcast = await page(obs, 'obs')
   await broadcast.locator('.tile').first().waitFor()
+  assert.match(await broadcast.title(), /ОБС стрім/)
   await panel.waitForTimeout(4000)
   console.log('Cameras in lobby', await Promise.all([panel, ...clients, broadcast].map(count)))
   await dump(panel, 'host')
   await dump(clients[0], 'play')
   assert.equal(await panel.locator('.tile').last().getAttribute('data-seat'), '0')
-  const icon = clients[0].getByRole('button', { name: 'Позначити №2 · Дон', exact: true })
-  await icon.click()
-  assert.equal(await icon.getAttribute('aria-pressed'), 'true')
+  assert.equal(await clients[0].locator('.my-mark').count(), 0)
   await clients[0].getByTitle('Заявити роль').click()
   await clients[0].locator('.claims').getByText('Дон').click()
   await panel.locator('.bubble').filter({ hasText: 'Дон' }).waitFor()
@@ -87,7 +87,10 @@ try {
   await panel.getByLabel('Видати роль').selectOption('don')
   await panel.getByText('Роздати решту · 3').click()
   await panel.getByText('Перша ніч').waitFor()
-  assert.equal(await panel.locator('.tile:not([data-seat="0"]) video').count(), 0)
+  await panel.waitForFunction(() => document.querySelector('[data-seat="1"] video')?.videoWidth > 0)
+  await clients[1].locator('.phase').getByText('Роздача ролей').waitFor()
+  assert.equal(await clients[1].locator('.tile:not([data-seat="0"]) video').count(), 0)
+  assert.equal(await clients[1].locator('.role-badge').count(), 0)
   assert.equal(await broadcast.locator('.bar,.ticker,.lower').count(), 0)
   await panel.getByText('Перша ніч').click()
   await Promise.all(
@@ -126,7 +129,10 @@ try {
   await dump(panel, 'speech')
   const day = await Promise.all(viewers.map(count))
   console.log('Day', day)
-  assert.deepEqual(day, viewers.map(() => 2))
+  assert.deepEqual(
+    day,
+    viewers.map(() => 2),
+  )
   assert.equal(await clients[0].getByTitle('Мікрофон').isEnabled(), true)
   assert.equal(await clients[1].getByTitle('Мікрофон').isEnabled(), false)
   await panel.getByTitle('Скасувати', { exact: true }).click()

@@ -1,0 +1,125 @@
+import { chromium } from '@playwright/test'
+import { io } from 'socket.io-client'
+import assert from 'node:assert/strict'
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000'
+const headers = { 'x-mafia': 'setup', 'content-type': 'application/json' }
+const { settings } = await (await fetch(base + '/api/setup', { headers })).json()
+const room = {
+  ...settings,
+  seats: 6,
+  effects: true,
+  peaceful: false,
+  nightMode: 'AUTO',
+  roles: { don: 1, mafia: 0, sheriff: 1, doctor: 0, escort: 0, maniac: 0 },
+}
+const links = await (
+  await fetch(base + '/api/create', { headers, method: 'POST', body: JSON.stringify(room) })
+).json()
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || undefined,
+  args: [
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
+    '--autoplay-policy=no-user-gesture-required',
+  ],
+})
+const errors = [],
+  sockets = []
+async function open(url, width, height) {
+  const p = await browser.newPage({ viewport: { width, height }, hasTouch: width < 500 })
+  p.on('pageerror', (e) => errors.push(e.message))
+  p.setDefaultTimeout(45000)
+  await p.addInitScript(() => {
+    Object.defineProperty(navigator, 'wakeLock', {
+      value: {
+        async request(type) {
+          window.locked = type
+          return {
+            async release() {
+              window.locked = null
+            },
+          }
+        },
+      },
+    })
+  })
+  await p.goto(url)
+  return p
+}
+async function shot(p, name) {
+  if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/' + name + '.png' })
+}
+try {
+  const guest = await open(links.play, 390, 815)
+  await guest.getByPlaceholder('Введіть ім’я').fill('Катя')
+  await guest.getByText('Сісти за стіл').click()
+  await guest.waitForFunction(() => window.locked === 'screen')
+  for (const name of ['Остап', 'Софія', 'Назар']) {
+    const bot = io(base, { transports: ['websocket'], forceNew: true })
+    sockets.push(bot)
+    assert.ok(
+      (await bot.timeout(15000).emitWithAck('join', { user: 'play', id: links.id, token: '', name }))
+        .ticket,
+    )
+  }
+  const host = await open(links.host, 1440, 900)
+  await host.getByRole('button', { name: 'Закрити', exact: true }).click()
+  const tile = (n) => host.locator('[data-seat="' + n + '"]')
+  await host.waitForFunction(() => document.querySelector('[data-seat="1"] video')?.videoWidth > 0)
+  await shot(host, 'lobby-slots')
+  await tile(1).dragTo(tile(6))
+  await tile(6).getByText('Катя').waitFor()
+  await guest.locator('[data-seat="6"] .caption b').filter({ hasText: 'Катя' }).waitFor()
+  await host.getByTitle('Прибрати місце №1').click()
+  await tile(5).getByText('Катя').waitFor()
+  await tile(5).dragTo(tile(1))
+  await tile(1).getByText('Катя').waitFor()
+  await host.getByText('Склад · 4/5').click()
+  await host.getByText('Додати місце').click()
+  await host.getByText('За столом 4 з 6').waitFor()
+  await host.getByLabel('Лікар').selectOption('1')
+  await host.getByText('Зберегти склад').click()
+  await host.getByText('Склад · 4/6').click()
+  assert.equal(await host.getByLabel('Лікар').inputValue(), '1')
+  await host.getByLabel('Лікар').selectOption('0')
+  await host.getByText('Зберегти склад').click()
+  console.log('Wake lock, drag, vacant slots and lobby composition OK')
+  await host.getByText('Роздати ролі по черзі').click()
+  await host.getByLabel('Видати роль').selectOption('don')
+  await host.waitForFunction(
+    () => document.querySelector('select[aria-label="Кому роздати"]')?.value === '2',
+  )
+  await host.getByLabel('Видати роль').selectOption('sheriff')
+  await host.getByText('Роздати решту · 2').click()
+  await host.getByText(/Перша ніч/).click()
+  await host.locator('[data-seat="1"].active-turn').waitFor()
+  await host.waitForFunction(() => document.querySelector('[data-seat="1"] video')?.videoWidth > 0)
+  await tile(3).click()
+  await guest.locator('[data-seat="3"].proposed').waitFor()
+  const next = host.getByText(/Підтвердити →/)
+  assert.ok(await next.isDisabled())
+  await guest.locator('.proposal button').first().tap()
+  await tile(3).locator('.turn-tag').filter({ hasText: 'Обрано' }).waitFor()
+  await next.click()
+  await guest.locator('.phase').getByText('Перевірка Дона').waitFor()
+  await guest.locator('[data-seat="2"].can-pick').tap()
+  await host.locator('[data-seat="2"].targeted').waitFor()
+  await host.getByText('Підтвердити й показати результат').click()
+  await guest.locator('.inspection strong').filter({ hasText: 'Шериф' }).waitFor()
+  await host.locator('.inspection strong').filter({ hasText: 'Шериф' }).waitFor()
+  await guest.waitForTimeout(550)
+  await shot(guest, 'inspection-phone')
+  await shot(host, 'inspection')
+  await host.getByText(/Далі →/).click()
+  await guest.locator('.phase').getByText('Перевірка Шерифа').waitFor()
+  await guest.locator('[data-seat="2"] .visits').getByText(/Шериф/).waitFor()
+  assert.equal(await guest.locator('.inspection').count(), 0)
+  assert.deepEqual(errors, [])
+  console.log(
+    'Night proposal, touch selection, private check, result on card and host-controlled transition OK',
+  )
+} finally {
+  for (const s of sockets) s.disconnect()
+  await browser.close()
+}

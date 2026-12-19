@@ -171,6 +171,7 @@ function room(id: string, init?: RecordData) {
   const stored = init || read<RecordData | null>('game-' + id, null)
   check(stored, 'Кімнату не знайдено')
   stored.settings = { ...preset(), ...stored.settings }
+  if (stored.settings.nightMode === 'HOST_MANUAL') stored.settings.nightMode = 'HOST_ASSISTED'
   if (!init && stored.game.timer.end) {
     const timer = stored.game.timer
     timer.seconds = Math.max(0, Math.ceil((timer.end - (stored.savedAt || Date.now())) / 1000))
@@ -197,6 +198,7 @@ function room(id: string, init?: RecordData) {
           // The immutable logo is sent on join. Avoid repeating up to 280 KB per action.
           settings: r.settings.logo ? { ...r.settings, logo: '' } : r.settings,
           id,
+          resetAt: r.resetAt,
           codec,
           undo: seat === 0 && !!r.past.length,
           redo: seat === 0 && !!r.future.length,
@@ -228,17 +230,22 @@ const snapshot = (r: Room): Snapshot => ({
     compat: r.settings.compat,
   },
 })
-// Keep the private room links, never the old seats or undo history.
+// Keep reconnectable seats, media identities and room links. Discard all match state.
 function newGame(r: Room) {
   const { id, host, broadcast, settings } = r
+  const game = lobby(settings)
+  const occupied = new Set(Object.values(r.tokens))
+  game.players = r.game.players
+    .filter((p) => occupied.has(p.seat))
+    .map(({ seat, mediaSeat, name }) => ({ seat, mediaSeat, name, status: 'ALIVE', fouls: 0 }))
   const clean: RecordData = {
     id,
     host,
     broadcast,
     settings,
-    game: lobby(settings),
+    game,
     locked: false,
-    tokens: {},
+    tokens: r.tokens,
     past: [],
     future: [],
     savedAt: Date.now(),
@@ -251,25 +258,11 @@ function newGame(r: Room) {
     persist(r)
     throw Error('Не вдалося очистити збереження. Перевірте вільне місце й права запису.')
   }
-  const identities = r.game.players.map((p) => p.mediaSeat ?? p.seat)
   Object.assign(r, clean)
   remember(r)
   r.saveError = false
   r.invites.clear()
-  r.frames = r.frames[0] ? { 0: r.frames[0] } : {}
-  r.lastRefresh = undefined
-  for (const [client, member] of r.clients) {
-    client.emit('freshLobby', clean.resetAt)
-    if (member.user !== 'play') continue
-    r.clients.delete(client)
-    release(member)
-    client.disconnect(true)
-  }
-  for (const identity of identities) {
-    if (r.removing.has(identity)) continue
-    r.removing.add(identity)
-    void lk.remove(id, identity).finally(() => r.removing.delete(identity))
-  }
+  for (const client of r.clients.keys()) client.emit('freshLobby', clean.resetAt)
   r.notify()
   void lk.sync(r, true)
 }
@@ -296,6 +289,7 @@ const join = z.object({
 })
 const command = z.object({
   type: z.string().max(32),
+  roles: settingsSchema.shape.roles.optional(),
   targets: z.array(z.int().min(1).max(15)).max(15).optional(),
   seat: z.int().min(1).max(15).optional(),
   target: z.int().min(0).max(15).optional(),
@@ -484,19 +478,28 @@ io.on('connection', (sock) => {
           client.emit('reaction', { seat: me, value: a.value, targets: [...new Set(a.targets)] })
         return
       }
-      if (a.type === 'swap') {
+      if (a.type === 'composition' || a.type === 'addSeat') {
+        check(me === 0 && r.game.phase === 'LOBBY')
+        const patch = a.type === 'composition' ? { roles: a.roles } : { seats: r.settings.seats + 1 }
+        const result = settingsSchema.safeParse({ ...r.settings, ...patch })
+        check(result.success, 'Перевірте кількість ролей, місць і склад мафії')
+        r.settings = result.data
+        r.past = []
+        r.future = []
+      } else if (a.type === 'swap' || a.type === 'removeSeat') {
         const { seat, target } = a
-        check(
-          me === 0 &&
-            r.game.phase === 'LOBBY' &&
-            seat &&
-            target &&
-            target !== seat &&
-            target <= r.settings.seats,
-        )
-        const p = r.game.players.find((p) => p.seat === seat)
-        check(p)
-        const flip = (n: number) => (n === seat ? target : n === target ? seat : n)
+        check(me === 0 && r.game.phase === 'LOBBY' && seat && seat <= r.settings.seats)
+        const remove = a.type === 'removeSeat'
+        const taken = r.game.players.some((p) => p.seat === seat)
+        if (remove) {
+          check(!taken, 'Це місце вже зайняте')
+          check(r.settings.seats > 4, 'Мінімум 4 місця')
+          const result = settingsSchema.safeParse({ ...r.settings, seats: r.settings.seats - 1 })
+          check(result.success, 'Спершу зменште кількість спецролей або мафії в меню «Склад»')
+          r.settings = result.data
+        } else check(taken && target && target !== seat && target <= r.settings.seats)
+        const flip = (n: number) =>
+          remove ? (n > seat ? n - 1 : n) : n === seat ? target! : n === target ? seat : n
         for (const pl of r.game.players) {
           pl.mediaSeat ??= pl.seat
           pl.seat = flip(pl.seat)
@@ -504,7 +507,7 @@ io.on('connection', (sock) => {
         r.game.players.sort((a, b) => a.seat - b.seat)
         for (const [key, n] of Object.entries(r.tokens)) r.tokens[key] = flip(n)
         for (const [client, member] of r.clients) {
-          if (member.seat !== seat && member.seat !== target) continue
+          if (member.seat === flip(member.seat)) continue
           member.seat = flip(member.seat)
           reports.revoke(member.reportKey)
           member.reportKey = reports.grant(r.id, member.seat)
@@ -521,7 +524,7 @@ io.on('connection', (sock) => {
       } else if (a.type === 'remove') {
         const seat = a.seat
         check(me === 0 && seat && Object.values(r.tokens).includes(seat))
-        if (r.game.phase === 'LOBBY') {
+        if (r.game.phase === 'LOBBY' || r.game.phase === 'DEAL') {
           if (a.value === true) r.locked = true
           r.past = []
         }
@@ -544,8 +547,14 @@ io.on('connection', (sock) => {
       } else if (a.type === 'undo' || a.type === 'redo') {
         check(me === 0)
         const undo = a.type === 'undo'
-        const state = (undo ? r.past : r.future).pop()
+        const stack = undo ? r.past : r.future
+        const state = stack.at(-1)
         check(state)
+        check(
+          ['LOBBY', 'DEAL'].includes(r.game.phase) || !['LOBBY', 'DEAL'].includes(state.game.phase),
+          'Роздачу вже підтверджено',
+        )
+        stack.pop()
         ;(undo ? r.future : r.past).push(snapshot(r))
         r.game = state.game
         Object.assign(r.settings, state.flags)
@@ -555,7 +564,9 @@ io.on('connection', (sock) => {
         const g = structuredClone(r.game),
           settings = { ...r.settings }
         apply(g, settings, me, a)
-        r.past.push(snapshot(r))
+        // Once dealt cards are shown, undo must not reopen the role draft.
+        if (r.game.phase === 'DEAL' && g.phase !== 'DEAL') r.past = []
+        else r.past.push(snapshot(r))
         if (r.past.length > 100) r.past.shift()
         r.future = []
         r.game = g

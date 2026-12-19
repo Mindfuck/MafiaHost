@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000'
 const headers = { 'x-mafia': 'setup', 'content-type': 'application/json' }
 const { settings } = await (await fetch(base + '/api/setup', { headers })).json()
+settings.seats = 4
+settings.roles = { don: 1, mafia: 0, sheriff: 1, doctor: 0, maniac: 0, escort: 0 }
 const links = await (
   await fetch(base + '/api/create', { headers, method: 'POST', body: JSON.stringify(settings) })
 ).json()
@@ -26,6 +28,22 @@ async function page(url, denied) {
   await p.addInitScript((deny) => {
     if (deny === 'audio')
       Object.defineProperty(navigator, 'userAgent', { value: navigator.userAgent + ' Android' })
+    if (deny === 'audio') {
+      const connection = new EventTarget()
+      Object.defineProperty(navigator, 'connection', { value: connection })
+    }
+    // Expose a second speaker in headless Chromium. Capture remains native.
+    const list = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices)
+    navigator.mediaDevices.enumerateDevices = async () => [
+      ...(await list()),
+      { kind: 'audiooutput', label: 'Навушники', deviceId: 'headphones' },
+    ]
+    HTMLMediaElement.prototype.setSinkId = async function (id) {
+      this.dataset.sink = id
+    }
+    AudioContext.prototype.setSinkId = async (id) => {
+      window.sink = id
+    }
     const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     window.inputs = { audio: 0, video: 0 }
     navigator.mediaDevices.getUserMedia = async (options) => {
@@ -53,17 +71,21 @@ try {
   await host.getByText('Камера · Немає дозволу', { exact: true }).waitFor()
   await host.getByText('Записати 3 с').waitFor()
   assert.deepEqual(await counts(host), { audio: 1, video: 1 })
-  await host.getByRole('button', { name: 'Закрити', exact: true }).click()
+  await host.getByLabel('Динаміки').selectOption('headphones')
+  await host.getByText('Застосувати').click()
   const player = await page(links.play, 'audio')
   await player.getByText('Мікрофон · Немає дозволу').waitFor()
   await player.waitForFunction(() => document.querySelector('.mirror video')?.videoWidth > 0)
   await shot(player, 'denied')
   await player.getByText('Повторити запит').click()
+  await player.getByLabel('Динаміки').selectOption('headphones')
   await player.getByText('Тест динаміків').click()
+  await player.waitForFunction(() => window.sink === 'headphones')
   await player.getByText('Чути звук').waitFor()
   await player.getByText('Записати 3 с').click()
   const clip = player.getByLabel('Прослухати запис')
   await clip.waitFor()
+  assert.equal(await clip.getAttribute('data-sink'), 'headphones')
   await clip.evaluate((el) => el.play())
   await player.waitForFunction(() => document.querySelector('audio')?.currentTime > 0.2)
   assert.deepEqual(await counts(player), { audio: 2, video: 1 })
@@ -71,6 +93,7 @@ try {
   await shot(player, 'device-test')
   await player.getByText('Сісти за стіл').click()
   await playing(host)
+  await host.locator('.table > audio[data-sink="headphones"]').first().waitFor({ state: 'attached' })
   await player.getByText('Пульт отримує відео').waitFor()
   assert.deepEqual(await counts(player), { audio: 2, video: 1 })
   assert.equal(await host.locator('[data-seat="0"] video').isHidden(), true)
@@ -97,14 +120,27 @@ try {
   const before = await player
     .locator('[data-seat="1"] video')
     .evaluate((el) => el.srcObject.getVideoTracks()[0].id)
-  await player.evaluate(() => window.dispatchEvent(new Event('online')))
-  await player.waitForFunction((old) => {
-    const el = document.querySelector('[data-seat="1"] video')
-    const id = el?.srcObject?.getVideoTracks()[0]?.id
-    return id && id !== old && el.videoWidth > 0
-  }, before)
+  await player.evaluate(() => {
+    navigator.connection.saveData = true
+    navigator.connection.dispatchEvent(new Event('change'))
+  })
+  await player.getByText(/якість відео тимчасово знижено/).waitFor()
+  await player.waitForFunction(
+    () =>
+      document.querySelector('[data-seat="1"] video')?.srcObject?.getVideoTracks()[0]?.getConstraints()
+        .frameRate?.ideal === 15,
+  )
+  await player.evaluate(() => {
+    navigator.connection.saveData = false
+    window.dispatchEvent(new Event('online'))
+  })
+  await player.waitForTimeout(2000)
+  assert.equal(
+    await player.locator('[data-seat="1"] video').evaluate((el) => el.srcObject.getVideoTracks()[0].id),
+    before,
+  )
   await playing(host)
-  console.log('Android network recovery path restored the outbound feed')
+  console.log('Android lowered camera frame rate in place, online event preserved the healthy feed')
   await host.locator('[data-seat="1"]').click()
   await host.getByRole('button', { name: 'Вимкнути мікрофон', exact: true }).click()
   await host.getByRole('button', { name: 'Вимкнути камеру', exact: true }).click()
@@ -156,19 +192,26 @@ try {
   ]) {
     await player.setViewportSize({ width, height })
     await player.waitForFunction(() => {
-      const tiles = [...document.querySelectorAll('.tile')]
-      const rects = tiles.map((t) => t.getBoundingClientRect())
+      const tiles = [...document.querySelectorAll('.tile:not(.vacant)')]
+      const rects = [...document.querySelectorAll('.tile')].map((t) => t.getBoundingClientRect())
+      const rowSizes = Array.from(
+        new Set(rects.map((r) => Math.round(r.top))),
+        (y) => rects.filter((r) => Math.round(r.top) === y).length,
+      )
       return (
-        rects.length === 4 &&
-        new Set(rects.map((r) => Math.round(r.left))).size === 2 &&
-        new Set(rects.map((r) => Math.round(r.top))).size === 2 &&
-        Math.max(...rects.map((r) => r.width)) - Math.min(...rects.map((r) => r.width)) < 2 &&
+        rects.length === 5 &&
+        tiles.length === 4 &&
+        Math.min(...rowSizes) >= 1 &&
+        Math.max(...rowSizes) - Math.min(...rowSizes) <= 1 &&
+        rects.every(
+          (r) => r.width > 0 && r.height > 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+        ) &&
         tiles.every((t) => getComputedStyle(t.querySelector('video')).objectFit === 'contain')
       )
     })
     await shot(player, 'grid-' + width)
   }
-  console.log('Four equal tiles, uncropped video in landscape and portrait OK')
+  console.log('Balanced lobby including a vacant seat, uncropped video in landscape and portrait OK')
   const obs = await page(links.broadcast)
   await obs.locator('.tile').first().waitFor()
   assert.deepEqual(await counts(obs), { audio: 0, video: 0 })

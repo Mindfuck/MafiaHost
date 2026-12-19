@@ -12,11 +12,12 @@ function Round({ v, round, details }: { v: View; round: Ballot; details: boolean
     .sort((a, b) => b.from.length - a.from.length)
   const absent = voters.filter((n) => !votes[n])
   const name = (n: number) => v.players.find((p) => p.seat === n)?.name
-  const seats = (list: number[]) =>
+  const seats = (list: number[], voters = false) =>
     list.map((n) => (
       <span key={n} className={n === v.me ? 'own-vote' : ''}>
         №{n}
         {details && <span data-private> {name(n)}</span>}
+        {voters && round.automatic?.includes(n) && <small>авто</small>}
       </span>
     ))
   return (
@@ -28,14 +29,19 @@ function Round({ v, round, details }: { v: View; round: Ballot; details: boolean
         ({ target, from }) =>
           (details || !!from.length) && (
             <div key={target} className="ballot-pair">
-              <div>{from.length ? seats(from) : '—'}</div>
+              <div>{from.length ? seats(from, true) : '—'}</div>
               <ArrowRight aria-label="за" />
               <div>{seats([target])}</div>
               <b>{from.length}</b>
             </div>
           ),
       )}
-      {!!absent.length && <div className="absent">Без голосу {seats(absent)}</div>}
+      {!!absent.length && (
+        <div className="absent">
+          Без голосу {seats(absent)}
+          {candidates.length > 0 && <span>→ авто за №{candidates.at(-1)}</span>}
+        </div>
+      )}
     </div>
   )
 }
@@ -46,7 +52,7 @@ function liveRound(v: View): Ballot {
     revote: !!v.duel.length,
     voters: v.actors,
     votes: v.votes,
-    candidates: v.nominees.length ? v.nominees : v.actors,
+    candidates: v.nominees,
   }
 }
 
@@ -65,7 +71,7 @@ export function BallotHistory({ v }: { v: View }) {
   if (live) rounds.push(liveRound(v))
   return (
     <div className="ballot-history">
-      <small>Виборці → кандидат · кількість голосів</small>
+      <small>Виборці → підозрюваний · кількість голосів</small>
       {rounds
         .map((round, i) => (
           <section key={i}>

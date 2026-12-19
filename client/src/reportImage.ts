@@ -43,13 +43,27 @@ export function copyTable(table: HTMLElement) {
   const copy = table.cloneNode(true) as HTMLElement
   copy
     .querySelectorAll(
-      'video,audio,canvas,iframe,.cover,.deal,.art,.vector,.note-strip,.visits,.role-scene,.my-role,.private-note,.mark-hint,.selected-mark,.claims,input,textarea',
+      'video,audio,canvas,iframe,.cover,.deal,.art,.vector,.visits,.role-scene,.my-role,.role-badge,.my-mark,.private-note,.turn-tag,.inspection,.announcement,.claims,.caption em[data-role],input,textarea',
     )
     .forEach((el) => el.remove())
+  copy.querySelectorAll('[data-role]').forEach((el) => el.removeAttribute('data-role'))
   copy.querySelectorAll('[data-private]').forEach((el) => {
+    el.removeAttribute('title')
     el.textContent = '••••'
   })
-  copy.querySelectorAll('.tile').forEach((tile) => tile.classList.remove('mob', 'clear', 'visited'))
+  copy
+    .querySelectorAll('.tile')
+    .forEach((tile) =>
+      tile.classList.remove(
+        'mob',
+        'clear',
+        'visited',
+        'active-turn',
+        'targeted',
+        'proposed',
+        'can-pick',
+      ),
+    )
   const selects = table.querySelectorAll('select')
   copy.querySelectorAll('select').forEach((el, i) => {
     el.selectedIndex = selects[i].selectedIndex

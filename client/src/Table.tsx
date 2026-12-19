@@ -45,11 +45,15 @@ import {
   mediaSeat,
   roles,
   statuses,
-  type Action,
+  type Act,
+  canAnnotate,
   type User,
   type View,
 } from '../../shared/model'
 import { BallotHistory, LiveVotes } from './Ballots'
+import { Composition, SwapRoles, Announcement, Finale } from './GameUI'
+import { useOutputDevice } from './output'
+import { useKeepAwake } from './connection'
 import { Brand, Modal } from './main'
 import { ReportDialog } from './Report'
 import { captureTable } from './reportImage'
@@ -72,7 +76,6 @@ const names = {
   DAWN: 'Почати день',
   GAME_OVER: 'Фінал',
 }
-type Act = (type: string, extra?: Omit<Action, 'type'>) => void
 const label = (n: number | undefined) => (n === 0 ? 'Без пострілу' : n ? '№' + n : '…')
 function Choice({
   v,
@@ -93,6 +96,7 @@ function Choice({
     ['DAY', 'SPEECH'].includes(v.phase) &&
     (host || (!!me && alive(me) && (v.phase === 'DAY' || v.speaker === v.me)))
   if (!nomination && (!v.actors.length || (!host && !v.actors.includes(v.me)))) return null
+  if (host && !nomination && !day && !v.targetsByActor) return null
   const proposed = v.pending[v.me]
   const showAgreement = !day && !nomination && v.phase === 'MAFIA' && v.actors.length > 1
   const overview = (
@@ -104,16 +108,15 @@ function Choice({
       ))}
     </div>
   )
-  if (!day && !nomination && host && mode === 'AUTO') return overview
-  if (!nomination && !host && mode !== 'AUTO')
+  if (!nomination && !host && (mode !== 'AUTO' || proposed !== undefined))
     return (
       <>
         {showAgreement && overview}
         {proposed !== undefined ? (
-          <div className="row" data-private>
-            Ціль · {label(proposed)}
-            <button onClick={() => act('accept')}>Підтвердити</button>
-            <button onClick={() => act('cancel')}>Скасувати</button>
+          <div className="row wrapline proposal" data-private>
+            Ведучий пропонує · {label(proposed)}
+            <button onClick={() => act('accept', { target: proposed })}>Підтвердити</button>
+            <button onClick={() => act('cancel', { target: proposed })}>Скасувати</button>
           </div>
         ) : (
           <small data-private>
@@ -133,7 +136,9 @@ function Choice({
     <>
       {showAgreement && overview}
       <div className="row wrapline options" data-private={(!nomination && !day) || undefined}>
-        <strong>{nomination ? 'Виставити' : day ? 'Голосувати' : 'Ціль'}</strong>
+        <strong>
+          {nomination ? 'Виставити' : day ? 'Голосувати' : host ? 'Запропонувати' : 'Ціль'}
+        </strong>
         {host && !nomination && (
           <Select aria-label="Хто діє" value={actor} onChange={(e) => select(+e.target.value)}>
             {v.actors.map((n) => (
@@ -178,6 +183,8 @@ function nextLabel(v: View) {
     if (!v.nominees.length) return 'Почати ніч'
     return v.phase === 'SPEECH' ? 'Почати самозахист' : 'Почати голосування'
   }
+  if (v.phase === 'CHECK') return v.nextNight ? 'Далі → ' + phases[v.nextNight] : 'Розбудити місто'
+  if (v.phase === 'DON' || v.phase === 'SHERIFF') return 'Підтвердити й показати результат'
   if (v.phase === 'WAKE') return 'Завершити ніч'
   if (v.phase === 'MAFIA' && v.settings.peaceful && v.intro) return 'Почати день'
   if (nights.includes(v.phase))
@@ -189,7 +196,13 @@ function Deal({ v, act }: { v: View; act: Act }) {
   const waiting = v.players.filter((p) => p.seat && !p.role)
   const [selected, choose] = useState(0)
   const current = waiting.find((p) => p.seat === selected) ?? waiting[0]
-  if (!current) return null
+  if (!current)
+    return v.draft?.length ? (
+      <div className="row wrapline dealing">
+        <small>Карти ще приховані. Перетягніть карту або відкрийте меню гравця для обміну.</small>
+        <button onClick={() => act('reshuffle')}>Перемішати</button>
+      </div>
+    ) : null
   return (
     <div className="row wrapline dealing" data-private>
       <Select aria-label="Кому роздати" value={current.seat} onChange={(e) => choose(+e.target.value)}>
@@ -245,7 +258,11 @@ function Edit({
         <strong>Виключити гравця «{p.name}» з кімнати?</strong>
         <small>
           З’єднання буде розірвано. Повернути доступ через скасування ходу неможливо.
-          {v.phase === 'LOBBY' ? ' Місце звільниться.' : ' Гравець вибуде без заміни.'}
+          {v.phase === 'LOBBY'
+            ? ' Місце звільниться.'
+            : v.phase === 'DEAL'
+              ? ' Роздачу буде скасовано, усі інші повернуться в лобі.'
+              : ' Гравець вибуде без заміни.'}
         </small>
         {v.phase === 'LOBBY' && !v.locked && (
           <>
@@ -338,7 +355,8 @@ function Edit({
         />
         Стрімер · залишити в OBS після вибуття
       </label>
-      {p.role && v.phase !== 'DEAL' && (
+      {v.phase === 'DEAL' && v.draft?.includes(seat) && <SwapRoles {...{ v, seat, act, close }} />}
+      {v.restored && p.role && v.phase !== 'DEAL' && (
         <label>
           Роль
           <Select value={p.role} onChange={(e) => act('role', { seat, value: e.target.value })}>
@@ -350,7 +368,7 @@ function Edit({
           </Select>
         </label>
       )}
-      {v.phase !== 'LOBBY' && (
+      {v.phase !== 'LOBBY' && v.phase !== 'DEAL' && (
         <>
           {' '}
           <label>
@@ -477,6 +495,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const previousDevices = useRef<Devices>({ cam: false, mic: false, video: '', audio: '' })
   const prejoin = user === 'play' && !v && !returning
   const checking = dialog === 'devices'
+  useKeepAwake(!!v && !obs)
+  const outputError = useOutputDevice(devices.output || '', () =>
+    edit((old) => ({ ...old, output: '' })),
+  )
   const inputs = useInputs(
     devices,
     !obs && (!!v || prejoin),
@@ -485,6 +507,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
   )
   useEffect(() => {
     toggleClaim(false)
+    if (v?.phase === 'GAME_OVER')
+      show((old) => (['edit', 'role', 'guide', 'ballots', 'notes'].includes(old) ? '' : old))
     showSummary(false)
   }, [v?.phase])
   useEffect(() => {
@@ -499,14 +523,16 @@ export default function Table({ id, user }: { id: string; user: User }) {
     return () => clearTimeout(handle)
   }, [ticket, checking, obs, devices])
   useEffect(() => {
+    if (dialog === 'notes' && (!v || !canAnnotate(v))) show('')
+    if (dialog === 'composition' && v?.phase !== 'LOBBY') show('')
     if (dialog === 'restore' && !v?.restore) show('')
-  }, [v?.restore, dialog])
+  }, [v, dialog])
   const deviceError = inputs.video.error
     ? 'Камера · ' + inputs.video.error
     : inputs.audio.error
       ? 'Мікрофон · ' + inputs.audio.error
       : ''
-  const { room, msg, retry, resume, receipt } = useMedia(
+  const { room, msg, retry, resume, receipt, reduced } = useMedia(
     v,
     checking ? undefined : inputs.video.track,
     checking ? undefined : inputs.audio.track,
@@ -555,7 +581,6 @@ export default function Table({ id, user }: { id: string; user: User }) {
     explain('')
     warn('')
     if (user !== 'play') return
-    localStorage.removeItem(key)
     for (const k of Object.keys(localStorage)) {
       if (k.startsWith('role-notes-' + id + '-') || k.startsWith('notebook-' + id + '-'))
         localStorage.removeItem(k)
@@ -622,7 +647,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
             inactive.current = true
             sock.disconnect()
             if (user === 'play') {
-              if (res.error === 'Збережене місце недійсне') clearGame()
+              if (res.error === 'Збережене місце недійсне') {
+                localStorage.removeItem(key)
+                clearGame()
+              }
               setReturning(false)
               set(undefined)
               rescue.current = ''
@@ -660,16 +688,6 @@ export default function Table({ id, user }: { id: string; user: User }) {
       })
       .on('freshLobby', (resetAt: number) => {
         clearGame(resetAt)
-        if (user !== 'play') return
-        inactive.current = true
-        sock.removeAllListeners().disconnect()
-        attempt.current = ''
-        lastName.current = ''
-        grant('')
-        setReportKey('')
-        set(undefined)
-        status(false)
-        setReturning(false)
       })
       .on('kicked', () => {
         localStorage.removeItem(key)
@@ -822,8 +840,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       else if (e.key === '?') show('help')
       else if (/^\d$/.test(e.key)) {
         const target = Number(e.key) + (e.altKey ? 10 : 0) || 10
-        if (who && (v?.phase === 'VOTE' || v?.settings.nightMode !== 'AUTO'))
-          act('pick', { seat: who, target })
+        if (who && v?.targetsByActor) act('pick', { seat: who, target })
         else if (v?.phase === 'SPEECH') act('speaker', { seat: target })
         else {
           choose(target)
@@ -853,11 +870,12 @@ export default function Table({ id, user }: { id: string; user: User }) {
         <Brand />
         {diagnosis || 'Повертаємося до столу…'}
         <button onClick={() => void diagnose()}>Перевірити з’єднання</button>
+        <button onClick={() => location.reload()}>Оновити сторінку</button>
       </div>
     )
   if (!v)
     return user === 'play' ? (
-      <DeviceCheck guest {...{ devices, edit, inputs, error }} confirm={join} />
+      <DeviceCheck guest {...{ devices, edit, inputs }} error={error || outputError} confirm={join} />
     ) : (
       <div className="center">
         <Brand />
@@ -945,6 +963,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
           <Voice
             key={p.seat}
             p={participant(room, mediaSeat(v, p.seat))}
+            output={devices.output}
             balance={balance}
             volume={((p.level ?? 100) * (volumes[mediaSeat(v, p.seat)] ?? 100)) / 100}
           />
@@ -1007,7 +1026,12 @@ export default function Table({ id, user }: { id: string; user: User }) {
               </button>
             )}
             {me?.role && (
-              <button className="role-badge" data-private onClick={() => show('role')}>
+              <button
+                className="role-badge"
+                data-role={me.role}
+                data-private
+                onClick={() => show('role')}
+              >
                 <Art role={me.role} seat={me.seat} theme={settings.theme} />
                 {roles[me.role]}
               </button>
@@ -1035,12 +1059,15 @@ export default function Table({ id, user }: { id: string; user: User }) {
           </div>
         </div>
       )}
+      {final && <Finale v={v} />}
+      <Announcement v={v} key={v.phase + '-' + v.speaker} />
       {v.phase === 'VOTE' && <LiveVotes v={v} />}
       {final && !obs && summary ? (
         <Summary v={v} award={(seat) => act('mvp', { seat })} />
       ) : (
         <Grid
-          {...{ v, room, bubbles }}
+          key={v.resetAt}
+          {...{ v, room, bubbles, act, who }}
           toggle={(type, seat, value) => act(type, { seat, value })}
           choose={(n) => {
             choose(n)
@@ -1066,14 +1093,19 @@ export default function Table({ id, user }: { id: string; user: User }) {
           )}
           {host && v.phase === 'DEAL' && <Deal v={v} act={act} />}
           {v.phase === 'DEAL' && !host && !me?.role && (
-            <small>Ведучий роздає карти… Камери й мікрофони гравців вимкнені.</small>
+            <small>Ведучий готує карти. Вашу ввімкнену камеру бачить ведучий.</small>
           )}
+          {v.phase === 'DEAL' && me?.role && <small>Вашу ввімкнену камеру бачить ведучий.</small>}
           {v.phase === 'DEAL' && me?.role && (
             <div className="deal">
               <Art seat={me.seat} role={me.role} theme={settings.theme} />
               <h2>{roles[me.role]}</h2>
             </div>
           )}
+          {reduced && (
+            <small role="status">Для стабільного зв’язку якість відео тимчасово знижено</small>
+          )}
+          {outputError && !checking && <small role="alert">{outputError}</small>}
           {v.saveError && (
             <small role="alert">
               Партія не збереглася. Перевірте вільне місце й права запису до теки даних.
@@ -1093,18 +1125,22 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     deviceError ||
                     (v.mediaError ? 'Немає зв’язку з LiveKit' : 'Браузер призупинив відтворення')}
                 {(msg || lost || v.mediaError) && (
-                  <button onClick={() => void diagnose()}>Відновити</button>
+                  <>
+                    <button onClick={() => void diagnose()}>Відновити</button>
+                    <button onClick={() => location.reload()}>Оновити сторінку</button>
+                  </>
                 )}
                 {deviceError && <button onClick={checkDevices}>Перевірити</button>}
                 {blocked && <button onClick={resume}>Відтворити</button>}
               </div>
             )}
-          {me?.seat !== 0 && v.intel.length > 0 && <small data-private>{v.intel.at(-1)}</small>}
+          {v.phase !== 'CHECK' && me?.seat !== 0 && v.intel.length > 0 && (
+            <small data-private>{v.intel.at(-1)}</small>
+          )}
           {me?.seat === v.streamer && (
             <small className="warn">
-              {sender
-                ? 'Ваші камера й голос доступні лише в OBS'
-                : 'Ви стрімер. Після вибуття ваші увімкнені пристрої лишаються в OBS.'}
+              Ви стрімер. Ваші ввімкнені камера й мікрофон доступні в OBS у всіх фазах, навіть уночі та
+              після вибуття.
             </small>
           )}
           {(me?.muted || me?.hidden) && (
@@ -1236,6 +1272,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     Відновити партію
                   </button>
                 )}
+                {v.phase === 'LOBBY' && (
+                  <button onClick={() => show('composition')}>
+                    Склад · {v.players.length - 1}/{settings.seats}
+                  </button>
+                )}
                 {v.phase === 'LOBBY' && !v.restore && (
                   <button onClick={() => act('manualDeal')}>Роздати ролі по черзі</button>
                 )}
@@ -1270,13 +1311,15 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 <strong>
                   №{v.me} · <span data-private>{me?.name}</span>
                 </strong>
-                <button
-                  title="Нотатник"
-                  className={dialog === 'notes' ? 'chosen' : ''}
-                  onClick={() => show('notes')}
-                >
-                  <NotebookPen />
-                </button>
+                {canAnnotate(v) && (
+                  <button
+                    title="Нотатник"
+                    className={dialog === 'notes' ? 'chosen' : ''}
+                    onClick={() => show('notes')}
+                  >
+                    <NotebookPen />
+                  </button>
+                )}
                 {!night && !final && v.phase !== 'DEAL' && me && alive(me) && (
                   <>
                     <button
@@ -1314,37 +1357,45 @@ export default function Table({ id, user }: { id: string; user: User }) {
         />
       ) : checking ? (
         <Modal title="Перевірка пристроїв" close={() => closeCheck(false)}>
-          <DeviceCheck {...{ devices, edit, inputs }} confirm={() => closeCheck(true)} />
+          <DeviceCheck
+            {...{ devices, edit, inputs }}
+            error={outputError}
+            confirm={() => closeCheck(true)}
+          />
         </Modal>
       ) : (
         dialog && (
           <Modal
             close={() => show('')}
             title={
-              dialog === 'newGame'
-                ? 'Почати нову гру?'
-                : dialog === 'ballots'
-                  ? 'Голосування за днями'
-                  : dialog === 'notes'
-                    ? 'Нотатник'
-                    : dialog === 'guide'
-                      ? 'Довідник ролей'
-                      : dialog === 'restore'
-                        ? 'Відновлення партії'
-                        : dialog === 'edit'
-                          ? '№' + seat + ' · ' + (current?.name || '')
-                          : dialog === 'help'
-                            ? 'Підказки'
-                            : dialog === 'role'
-                              ? 'Ваша роль'
-                              : 'Налаштування'
+              dialog === 'composition'
+                ? 'Місця та ролі'
+                : dialog === 'newGame'
+                  ? 'Почати нову гру?'
+                  : dialog === 'ballots'
+                    ? 'Голосування за днями'
+                    : dialog === 'notes'
+                      ? 'Нотатник'
+                      : dialog === 'guide'
+                        ? 'Довідник ролей'
+                        : dialog === 'restore'
+                          ? 'Відновлення партії'
+                          : dialog === 'edit'
+                            ? '№' + seat + ' · ' + (current?.name || '')
+                            : dialog === 'help'
+                              ? 'Підказки'
+                              : dialog === 'role'
+                                ? 'Ваша роль'
+                                : 'Налаштування'
             }
           >
-            {dialog === 'newGame' && host && final ? (
+            {dialog === 'composition' && host && v.phase === 'LOBBY' ? (
+              <Composition v={v} act={act} close={() => show('')} />
+            ) : dialog === 'newGame' && host && final ? (
               <>
                 <p>
-                  Усі гравці повернуться на екран входу. Місця, ролі, нотатки, голоси, журнал і обидві
-                  копії цієї партії буде видалено. Скасувати це неможливо.
+                  Усі учасники залишаться на своїх місцях. Старі ролі, статуси, нотатки, голоси й журнал
+                  буде видалено з обох збережень. Повернути партію вже не вийде.
                 </p>
                 <p>Посилання на стіл, пульт і OBS та налаштування кімнати залишаться.</p>
                 {error && <p role="alert">{error}</p>}
@@ -1359,7 +1410,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
               <BallotHistory v={v} />
             ) : dialog === 'guide' ? (
               <Handbook />
-            ) : dialog === 'notes' ? (
+            ) : dialog === 'notes' && canAnnotate(v) ? (
               <Notebook v={v} />
             ) : dialog === 'restore' && v.restore ? (
               <>
@@ -1381,8 +1432,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     Після ночі можна запустити хвилину балагану. Ви самі починаєте промови, коли готові.
                   </p>
                   <p>
-                    Натисніть картку, щоб змінити роль, фоли або статус. Почніть, коли за столом буде
-                    достатньо гравців для роздачі.
+                    Відкрийте меню картки, щоб змінити фоли або статус. Уночі натисніть картку, щоб
+                    запропонувати ціль. Меню гравця відкривається правою кнопкою або довгим дотиком.
+                    Почніть, коли за столом буде достатньо гравців для роздачі.
                   </p>
                   <p>
                     Space — таймер · N — далі · Ctrl + Z / Y — скасувати / повторити · 1–9, 0 та Alt +
@@ -1391,8 +1443,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 </>
               ) : (
                 <p>
-                  Позначте підозрювану роль маленькою іконкою на картці. Повторне натискання знімає
-                  приватну позначку. Кнопка «Роль» показує всім вашу заяву, навіть якщо ви блефуєте.
+                  Натисніть мітку на картці, щоб обрати приватну позначку. Для нічного вибору натисніть
+                  саму картку. Кнопка «Роль» показує всім вашу заяву, навіть якщо ви блефуєте.
                 </p>
               )
             ) : dialog === 'role' ? (
@@ -1469,18 +1521,21 @@ export default function Table({ id, user }: { id: string; user: User }) {
                         value={settings.nightMode}
                         onChange={(e) => act('nightMode', { value: e.target.value })}
                       >
-                        {Object.entries(modes).map(([k, title]) => (
-                          <option key={k} value={k}>
-                            {title}
-                          </option>
-                        ))}
+                        {Object.entries(modes)
+                          .filter(([k]) => k !== 'HOST_MANUAL')
+                          .map(([k, title]) => (
+                            <option key={k} value={k}>
+                              {title}
+                            </option>
+                          ))}
                       </Select>
                       <small>
-                        Якщо гравець утратив зв’язок, ведучий може внести узгоджену дію в ручному режимі.
+                        Гравець має підтвердити запропоновану ведучим ціль. Після цього ведучий завершує
+                        хід.
                       </small>
                     </label>
                     <label>
-                      Стрімер в OBS після вибуття
+                      Стрімер в OBS · усі фази
                       <Select
                         value={v.streamer || 0}
                         onChange={(e) => act('streamer', { seat: +e.target.value || undefined })}
@@ -1504,7 +1559,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                         {['Лише H.264', 'Показувати ролі в OBS', 'Анімації вибуття'][i]}
                       </button>
                     ))}
-                    {v.phase !== 'LOBBY' && (
+                    {v.phase !== 'LOBBY' && v.phase !== 'DEAL' && (
                       <Select
                         defaultValue=""
                         aria-label="Визначити переможця"

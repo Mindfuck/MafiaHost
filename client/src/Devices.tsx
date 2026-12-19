@@ -15,6 +15,7 @@ import type { CameraStyle } from '../../shared/model'
 import { useDeepVoice } from './voice'
 import { Brand } from './main'
 import { testSpeakers } from './sound'
+import { canSelectOutput, outputPicker, useSink } from './output'
 import { note } from './diagnostics'
 
 export const baseFrame: CameraStyle = { mirror: false, fill: false, zoom: 100, x: 50, y: 50 }
@@ -28,6 +29,7 @@ export function frameStyle(f = baseFrame) {
   }
 }
 export type Devices = {
+  output?: string
   frame?: CameraStyle
   deep?: boolean
   clean?: boolean
@@ -152,12 +154,14 @@ export function useInputs(d: Devices, active: boolean, allowMic: boolean, allowC
 }
 type Inputs = ReturnType<typeof useInputs>
 
-function MicTest({ track }: { track: MediaStreamTrack }) {
+function MicTest({ track, output }: { track: MediaStreamTrack; output?: string }) {
   const meter = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState('Скажіть щось…')
   const [context, setContext] = useState<AudioContext>()
   const [recording, record] = useState(false)
   const [clip, setClip] = useState('')
+  const preview = useRef<HTMLAudioElement>(null)
+  useSink(preview, output, clip)
   const [error, warn] = useState('')
   const stop = useRef<() => void>(undefined)
   useEffect(() => {
@@ -253,7 +257,7 @@ function MicTest({ track }: { track: MediaStreamTrack }) {
           Тест динаміків
         </button>
       </div>
-      {clip && <audio controls src={clip} aria-label="Прослухати запис" />}
+      {clip && <audio ref={preview} controls src={clip} aria-label="Прослухати запис" />}
       {error && <small>{error}</small>}
     </>
   )
@@ -275,6 +279,7 @@ export function DeviceCheck({
   guest?: boolean
 }) {
   const [name, set] = useState(localStorage.mafiaName || '')
+  const [pickerError, outputError] = useState('')
   const [devicesList, list] = useState<MediaDeviceInfo[]>([])
   const video = useRef<HTMLVideoElement>(null)
   const { video: camera, audio: mic } = inputs
@@ -300,7 +305,7 @@ export function DeviceCheck({
       cancelled = true
       navigator.mediaDevices?.removeEventListener?.('devicechange', refresh)
     }
-  }, [camera.track, mic.track])
+  }, [camera.track, mic.track, devices.output])
   const frame = devices.frame ?? baseFrame
   const frameEdit = (change: Partial<CameraStyle>) =>
     edit({ ...devices, frame: { ...frame, ...change } })
@@ -406,6 +411,41 @@ export function DeviceCheck({
           Скинути кадр
         </button>
       </details>
+      {canSelectOutput ? (
+        <label>
+          Динаміки
+          <Select
+            aria-label="Динаміки"
+            value={devices.output || ''}
+            onChange={async (e) => {
+              const output = e.target.value
+              outputError('')
+              if (output === '@choose' && outputPicker) {
+                try {
+                  const sink = await outputPicker()
+                  list((old) => [...old.filter((x) => x.deviceId !== sink.deviceId), sink])
+                  edit({ ...devices, output: sink.deviceId })
+                } catch {
+                  outputError('Пристрій не вибрано. Перевірте дозвіл на вибір динаміків.')
+                }
+              } else edit({ ...devices, output })
+            }}
+          >
+            <option value="">Системний вихід</option>
+            {devicesList
+              .filter((d) => d.kind === 'audiooutput' && d.deviceId !== 'default')
+              .map((d, i) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label || 'Динаміки ' + (i + 1)}
+                </option>
+              ))}
+            {outputPicker && <option value="@choose">Вибрати інший вихід…</option>}
+          </Select>
+          {pickerError && <small>{pickerError}</small>}
+        </label>
+      ) : (
+        <small>Динаміки можна вибрати в налаштуваннях системи.</small>
+      )}
       <label>
         Обробка голосу
         <Select
@@ -431,7 +471,7 @@ export function DeviceCheck({
         </small>
       )}
       {mic.track ? (
-        <MicTest key={mic.track.id} track={mic.track} />
+        <MicTest key={mic.track.id} track={mic.track} output={devices.output} />
       ) : (
         <div className="row between">
           <small>

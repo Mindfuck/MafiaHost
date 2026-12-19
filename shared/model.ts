@@ -25,12 +25,15 @@ export const phases = {
   DOCTOR: 'Хід лікаря',
   MANIAC: 'Хід маніяка',
   ESCORT: 'Хід спокусниці',
+  CHECK: 'Результат перевірки',
   WAKE: 'Місто прокидається',
   DAWN: 'Підсумки ночі',
   GAME_OVER: 'Фінал',
 }
 export type Phase = keyof typeof phases
-export const nights: Phase[] = ['MAFIA', 'DON', 'SHERIFF', 'DOCTOR', 'MANIAC', 'ESCORT']
+// Resolve a possible block before revealing a private inspection.
+export const nightTurns: Phase[] = ['MAFIA', 'ESCORT', 'DON', 'SHERIFF', 'DOCTOR', 'MANIAC']
+export const nights: Phase[] = [...nightTurns, 'CHECK']
 export const modes = {
   AUTO: 'Гравці обирають',
   HOST_ASSISTED: 'Підтвердження гравцем',
@@ -122,11 +125,14 @@ export interface Visit {
 export interface Ballot {
   day: number
   revote: boolean
+  automatic?: number[]
   voters: number[]
   candidates: number[]
   votes: Record<number, number>
 }
 export interface Game {
+  draft?: number[]
+  inspection?: Visit & { actor: number }
   ballots?: Ballot[]
   openFloor?: boolean
   interjection?: number
@@ -160,6 +166,7 @@ export interface View extends Omit<
   Game,
   'players' | 'night' | 'intel' | 'votes' | 'history' | 'lastHeal'
 > {
+  resetAt?: number
   id: string
   me: number
   user: User
@@ -200,21 +207,27 @@ export function floorControl(phase: Phase) {
 export function hasFloor(g: Pick<Game, 'phase' | 'speaker' | 'duel'>, seat: number) {
   return g.phase === 'DUEL' ? g.duel.includes(seat) : g.speaker === seat
 }
+export function canAnnotate(v: View) {
+  return (
+    v.user === 'play' &&
+    !['LOBBY', 'DEAL', 'GAME_OVER'].includes(v.phase) &&
+    v.players.some((p) => p.seat === v.me && alive(p))
+  )
+}
 export function talking(g: Game, seat: number, broadcast = false) {
   if (seat === 0) return true
   const p = g.players.find((x) => x.seat === seat)
-  if (!p || (p.muted && (!broadcast || !alive(p))) || g.phase === 'DEAL') return false
-  if (!alive(p)) return g.streamer === seat && p.status !== 'ELIMINATED_DISCONNECT'
+  if (!p) return false
+  if (broadcast && seat === g.streamer) return true
+  if (p.muted && (!broadcast || !alive(p))) return false
   if (g.phase === 'GAME_OVER') return true
+  if (!alive(p) || nights.includes(g.phase) || g.phase === 'DEAL') return false
   if (floorControl(g.phase)) return !!g.openFloor || g.interjection === seat || hasFloor(g, seat)
   switch (g.phase) {
     case 'LOBBY':
     case 'DAY':
     case 'BUZZ':
       return true
-    case 'MAFIA':
-    case 'DON':
-      return isMob(p.role)
     default:
       return false
   }
@@ -229,21 +242,17 @@ export function seatForMedia(g: Game, id: number) {
 export function cameraAllowed(g: Game, seat: number, broadcast = false) {
   if (seat === 0) return true
   const p = g.players.find((x) => x.seat === seat)
-  return (
-    !!p &&
-    (!p.hidden || (broadcast && alive(p))) &&
-    g.phase !== 'DEAL' &&
-    (alive(p) || (g.streamer === seat && p.status !== 'ELIMINATED_DISCONNECT'))
-  )
+  if (!p) return false
+  if (broadcast && seat === g.streamer) return true
+  return (!p.hidden || (broadcast && alive(p))) && (alive(p) || g.phase === 'GAME_OVER')
 }
 export function canSee(g: Game, viewer: number, seat: number) {
   if (seat === 0) return true
   const p = g.players.find((x) => x.seat === seat)
-  if (!p || g.phase === 'DEAL') return false
-  if (!alive(p))
-    return (
-      g.streamer === seat && p.status !== 'ELIMINATED_DISCONNECT' && (viewer === -1 || viewer === seat)
-    )
+  if (!p) return false
+  if (g.phase === 'GAME_OVER' || (viewer === -1 && g.streamer === seat)) return true
+  if (!alive(p)) return g.streamer === seat && viewer === seat
+  if (g.phase === 'DEAL') return viewer === 0
   if (viewer <= 0 || viewer === seat || !nights.includes(g.phase)) return true
   return (
     ['MAFIA', 'DON'].includes(g.phase) &&
@@ -251,12 +260,14 @@ export function canSee(g: Game, viewer: number, seat: number) {
   )
 }
 export type Action = {
+  roles?: Settings['roles']
   targets?: number[]
   type: string
   seat?: number
   target?: number
   value?: string | number | boolean
 }
+export type Act = (type: string, extra?: Omit<Action, 'type'>) => void
 export type Links = { id: string; play: string; host: string; broadcast: string }
 export type Network = { domain: string; token: string; turn: string; username: string; password: string }
 export type Health = {

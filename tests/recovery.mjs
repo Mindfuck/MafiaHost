@@ -143,29 +143,36 @@ try {
   const fresh = once(back.sock, 'freshLobby')
   act('newGame', { value: true })
   await fresh
-  await until(() => !back.sock.connected && h.state.phase === 'LOBBY' && obs.state.phase === 'LOBBY')
+  await until(
+    () =>
+      back.sock.connected &&
+      back.state.phase === 'LOBBY' &&
+      h.state.phase === 'LOBBY' &&
+      obs.state.phase === 'LOBBY',
+  )
   assert.equal(h.state.undo, false)
   assert.equal(h.state.redo, false)
   assert.equal(h.state.locked, false)
   assert.deepEqual(
     h.state.players.map((p) => p.seat),
-    [0],
+    [1, 2, 3, 0],
   )
   assert.equal(readFileSync(file, 'utf8'), readFileSync(file + '.backup', 'utf8'))
   const clean = JSON.parse(readFileSync(file, 'utf8'))
-  for (const field of ['players', 'log', 'nominees']) assert.deepEqual(clean.game[field], [])
+  for (const field of ['log', 'nominees']) assert.deepEqual(clean.game[field], [])
   for (const field of ['past', 'future']) assert.deepEqual(clean[field], [])
-  assert.deepEqual(clean.tokens, {})
+  assert.equal(clean.tokens[back.token], 2)
+  assert.ok(clean.game.players.every((p) => !p.role && p.status === 'ALIVE' && !p.fouls))
   assert.ok((await connect('play', '', '', expired)).error)
   await end()
   await boot()
   h = await host()
   assert.equal(h.state.phase, 'LOBBY')
   assert.equal(h.state.day, 1)
-  assert.ok((await connect('play', back.token)).error)
-  assert.ok((await connect('play', a.token)).error)
-  assert.equal((await connect('play', '', 'Лада')).state.me, 1)
-  console.log('Clean replay revokes seats and invitations, retains host and OBS, and survives a restart')
+  assert.equal((await connect('play', back.token)).state.me, 2)
+  assert.equal((await connect('play', a.token)).state.me, 1)
+  assert.equal((await connect('play', '', 'Новий')).state.me, 4)
+  console.log('Clean replay retains seats, host and OBS, expires invitations and survives a restart')
 } finally {
   await end()
   rmSync(data, { recursive: true, force: true })

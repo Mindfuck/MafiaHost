@@ -41,7 +41,7 @@ export function Modal({
       >
         <div className="row between">
           <h2>{title}</h2>
-          <button aria-label="Закрити" onClick={close}>
+          <button className="modal-close" aria-label="Закрити" onClick={close}>
             <X />
           </button>
         </div>
@@ -51,6 +51,8 @@ export function Modal({
   )
 }
 const [, mode, id] = location.pathname.split('/')
+const titles: Record<string, string> = { play: 'Гравець', host: 'Ведучий', broadcast: 'ОБС стрім' }
+document.title = (titles[mode] || 'Майстер запуску') + ' · Мафія'
 createRoot(document.getElementById('root')!).render(
   <Suspense
     fallback={

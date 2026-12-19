@@ -517,7 +517,7 @@ export default function Setup() {
   const questions = {
     peaceful: 'Перша ніч без убивств',
     reveal: 'Показувати ролі вибулих',
-    mustNominate: 'Перший промовець зобов’язаний висунути кандидата',
+    mustNominate: 'Перший промовець зобов’язаний висунути підозрюваного',
     allowPass: 'Мафія може відмовитися від пострілу',
     selfHeal: 'Лікар може врятувати себе',
     spoilers: 'Показувати всі ролі в OBS',
@@ -848,11 +848,13 @@ export default function Setup() {
                 <label key={f}>
                   {f === 'dayMode' ? 'Голосування вдень' : 'Дії вночі'}
                   <Select value={s[f]} onChange={(e) => update({ [f]: e.target.value })}>
-                    {Object.entries(modes).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
-                    ))}
+                    {Object.entries(modes)
+                      .filter(([k]) => f === 'dayMode' || k !== 'HOST_MANUAL')
+                      .map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
                   </Select>
                 </label>
               ))}

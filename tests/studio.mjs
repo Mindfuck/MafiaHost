@@ -79,6 +79,7 @@ try {
   await panel.getByText('Підтвердити відновлення').click()
   await panel.getByText('День 4').waitFor()
   await guest.locator('.departed .farewell').waitFor()
+  await guest.getByRole('button', { name: 'Мітка №2' }).click()
   await guest.getByRole('button', { name: 'Позначити №2 · Сірий гравець' }).click()
   await shot(guest, 'table-phone')
   await guest.getByTitle('Нотатник').click()
@@ -101,6 +102,15 @@ try {
       .getByText('№' + i, { exact: true })
       .click()
   await shot(guest, 'claims')
+  const centered = await guest.getByLabel('Закрити реакції').evaluate((button) => {
+    const box = button.getBoundingClientRect(),
+      icon = button.querySelector('svg').getBoundingClientRect()
+    return (
+      Math.abs(icon.x + icon.width / 2 - box.x - box.width / 2) < 1 &&
+      Math.abs(icon.y + icon.height / 2 - box.y - box.height / 2) < 1
+    )
+  })
+  assert.ok(centered)
   await guest.locator('.claim-items').getByText('Мафія', { exact: true }).click()
   await panel.locator('.bubble').filter({ hasText: '№2 №6' }).waitFor()
   await shot(panel, 'bluff')

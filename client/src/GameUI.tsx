@@ -1,0 +1,343 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointer } from 'react'
+import { Check, Plus, ScanEye, Trophy, X } from 'lucide-react'
+import {
+  marks,
+  roles,
+  phases,
+  nights,
+  type Mark,
+  type Act,
+  type View,
+  type Settings,
+} from '../../shared/model'
+import { SymbolForRole } from './Insignia'
+import { Modal } from './main'
+import { Select } from './Select'
+
+export function Composition({ v, act, close }: { v: View; act: Act; close: () => void }) {
+  const [counts, set] = useState(v.settings.roles)
+  const total = Object.values(counts).reduce((a, b) => a + b, 0)
+  const mob = counts.mafia + counts.don
+  const valid = total <= v.settings.seats && mob > 0 && mob * 2 < v.settings.seats
+  return (
+    <div className="editor">
+      <div className="row between">
+        <b>
+          За столом {v.players.length - 1} з {v.settings.seats}
+        </b>
+        <button disabled={v.settings.seats >= 15} onClick={() => act('addSeat')}>
+          <Plus />
+          Додати місце
+        </button>
+      </div>
+      <small>
+        Щоб прибрати вільне місце, натисніть мінус на його картці. Для зміни номера перетягніть гравця на
+        інше місце.
+      </small>
+      <div className="deck-counts">
+        {(Object.keys(counts) as (keyof Settings['roles'])[]).map((key) => (
+          <label key={key}>
+            <span>
+              <SymbolForRole role={key} />
+              {roles[key]}
+            </span>
+            <Select
+              aria-label={roles[key]}
+              value={counts[key]}
+              onChange={(e) => set({ ...counts, [key]: Number(e.target.value) })}
+            >
+              {Array.from({ length: key === 'mafia' ? 8 : 2 }, (_, n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </Select>
+          </label>
+        ))}
+      </div>
+      {valid ? (
+        <small>
+          Решта учасників отримають мирні ролі. Для цього складу потрібно щонайменше{' '}
+          {Math.max(4, total, 2 * mob + 1)} гравців.
+        </small>
+      ) : (
+        <small role="alert">
+          Перевірте кількість місць. Потрібен хоча б один мафіозі або Дон, а разом їх має бути менше
+          половини.
+        </small>
+      )}
+      <button
+        className="primary"
+        disabled={!valid}
+        onClick={() => {
+          act('composition', { roles: counts })
+          close()
+        }}
+      >
+        <Check />
+        Зберегти склад
+      </button>
+    </div>
+  )
+}
+
+export function SwapRoles({
+  v,
+  seat,
+  act,
+  close,
+}: {
+  v: View
+  seat: number
+  act: Act
+  close: () => void
+}) {
+  return (
+    <label>
+      Обміняти карти з гравцем
+      <Select
+        value=""
+        onChange={(e) => {
+          if (e.target.value) {
+            act('swapRoles', { seat, target: +e.target.value })
+            close()
+          }
+        }}
+      >
+        <option value="">Оберіть карту…</option>
+        {v.players
+          .filter((p) => v.draft?.includes(p.seat) && p.seat !== seat && p.role)
+          .map((p) => (
+            <option key={p.seat} value={p.seat}>
+              №{p.seat} · {p.name} · {roles[p.role!]}
+            </option>
+          ))}
+      </Select>
+    </label>
+  )
+}
+
+export function MarkPicker({
+  v,
+  seat,
+  mark,
+  save,
+  close,
+}: {
+  v: View
+  seat: number
+  mark?: Mark
+  save: (r: Mark) => void
+  close: () => void
+}) {
+  return (
+    <Modal title={'Моя позначка · №' + seat} close={close}>
+      <div className="mark-options" data-private>
+        {(Object.keys(marks) as Mark[])
+          .filter(
+            (r) =>
+              !(r in roles) ||
+              r === 'civil' ||
+              v.settings.roles[r as keyof Settings['roles']] > 0 ||
+              v.restored,
+          )
+          .map((r) => (
+            <button
+              key={r}
+              aria-label={'Позначити №' + seat + ' · ' + marks[r]}
+              aria-pressed={mark === r}
+              className={mark === r ? 'chosen' : ''}
+              onClick={() => {
+                save(r)
+                close()
+              }}
+            >
+              <SymbolForRole role={r} />
+              {marks[r]}
+            </button>
+          ))}
+      </div>
+      {mark && (
+        <button
+          className="clear-mark"
+          onClick={() => {
+            save(mark)
+            close()
+          }}
+        >
+          Зняти позначку
+        </button>
+      )}
+    </Modal>
+  )
+}
+
+// Use the same gesture for touch and mouse. Numbers move only in the lobby,
+// while an unconfirmed automatic deal swaps cards without moving people.
+export function useSeatDrag(v: View, act: Act) {
+  const drag = useRef<
+    { pointer: number; from: number; x: number; y: number; moving: boolean; phase: string } | undefined
+  >(undefined)
+  const suppress = useRef(false)
+  const [hover, set] = useState<{ from: number; to: number }>()
+  const valid = (seat: number) =>
+    v.user === 'host' &&
+    seat > 0 &&
+    (v.phase === 'LOBBY' || (v.phase === 'DEAL' && v.draft?.includes(seat)))
+  const at = (e: ReactPointer) =>
+    Number(
+      document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-seat]')?.dataset.seat,
+    )
+  function cancel() {
+    drag.current = undefined
+    set(undefined)
+  }
+  useEffect(cancel, [v.phase])
+  return {
+    hover,
+    gestures: {
+      onPointerDown(e: ReactPointer<HTMLDivElement>) {
+        suppress.current = false
+        const from = at(e)
+        if (
+          !e.isPrimary ||
+          e.button !== 0 ||
+          !valid(from) ||
+          !v.players.some((p) => p.seat === from) ||
+          (e.target as Element).closest('button,select,input,a')
+        )
+          return
+        drag.current = {
+          pointer: e.pointerId,
+          from,
+          x: e.clientX,
+          y: e.clientY,
+          moving: false,
+          phase: v.phase,
+        }
+      },
+      onPointerMove(e: ReactPointer<HTMLDivElement>) {
+        const d = drag.current
+        if (!d || e.pointerId !== d.pointer) return
+        if (!d.moving && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 9) return
+        if (!d.moving) {
+          d.moving = true
+          e.currentTarget.setPointerCapture(e.pointerId)
+          suppress.current = true
+        }
+        const to = at(e)
+        if (to !== hover?.to) set({ from: d.from, to: valid(to) ? to : 0 })
+      },
+      onPointerUp(e: ReactPointer<HTMLDivElement>) {
+        const d = drag.current
+        if (!d || e.pointerId !== d.pointer) return
+        cancel()
+        const to = at(e)
+        if (d.moving && d.phase === v.phase && valid(to) && d.from !== to)
+          act(v.phase === 'LOBBY' ? 'swap' : 'swapRoles', { seat: d.from, target: to })
+      },
+      onClickCapture(e: React.MouseEvent) {
+        if (suppress.current && e.detail) {
+          suppress.current = false
+          e.stopPropagation()
+        }
+      },
+      onPointerCancel: cancel,
+    },
+  }
+}
+
+export function Announcement({ v }: { v: View }) {
+  const night = nights.includes(v.phase)
+  const active = v.user === 'host' || v.actors.includes(v.me)
+  if (v.phase === 'CHECK' && v.inspection) {
+    const x = v.inspection
+    return (
+      <section
+        className={'inspection ' + (v.settings.effects ? 'animate' : '')}
+        role="status"
+        data-private
+      >
+        <ScanEye />
+        <span>
+          {phases[x.phase]} · №{x.target}
+        </span>
+        <strong>{x.result}</strong>
+      </section>
+    )
+  }
+  const role =
+    v.user === 'play' && v.intro && v.phase === 'MAFIA' && v.players.find((p) => p.seat === v.me)?.role
+  if (role && v.settings.effects)
+    return (
+      <div className="announcement reveal-role" data-private role="status">
+        <span data-role={role}>
+          <SymbolForRole role={role} />
+          Ваша роль · {roles[role]}
+        </span>
+      </div>
+    )
+  if (!v.settings.effects || v.phase === 'LOBBY' || v.phase === 'GAME_OVER' || (night && !active))
+    return null
+  return (
+    <div className="announcement" aria-hidden="true">
+      <span>
+        {phases[v.phase]}
+        {v.speaker ? ' · №' + v.speaker : ''}
+      </span>
+    </div>
+  )
+}
+
+export function Finale({ v }: { v: View }) {
+  const [open, set] = useState(true)
+  useEffect(() => {
+    if (!open) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') set(false)
+    }
+    window.addEventListener('keydown', key)
+    const timer = v.user === 'broadcast' ? setTimeout(() => set(false), 7000) : undefined
+    return () => {
+      window.removeEventListener('keydown', key)
+      clearTimeout(timer)
+    }
+  }, [open, v.user])
+  if (!open) return null
+  return (
+    <div className="cover finale" onClick={() => set(false)}>
+      <section
+        className={'box victor ' + (v.settings.effects ? 'animate' : '')}
+        role="dialog"
+        aria-label="Гру завершено"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <Trophy />
+        <h1>{v.winner}</h1>
+        {v.user !== 'broadcast' || v.settings.spoilers ? (
+          <div className="results" data-private>
+            {v.players
+              .filter((p) => p.seat && p.role)
+              .map((p) => (
+                <div key={p.seat} data-role={p.role}>
+                  <span>
+                    №{p.seat} · {p.name}
+                  </span>
+                  <b>
+                    <SymbolForRole role={p.role!} />
+                    {roles[p.role!]}
+                  </b>
+                </div>
+              ))}
+          </div>
+        ) : null}
+        {v.user !== 'broadcast' && (
+          <button autoFocus onClick={() => set(false)}>
+            <X />
+            До обговорення
+          </button>
+        )}
+      </section>
+    </div>
+  )
+}
