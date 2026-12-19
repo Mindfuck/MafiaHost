@@ -21,6 +21,11 @@ function tone(out: AudioNode, hz: number, time: number, volume: number, delay = 
   o.start(t)
   o.stop(t + time + 0.03)
 }
+export function testSpeakers() {
+  unlock()
+  tone(ctx!.destination, 523, 0.32, 0.14)
+  tone(ctx!.destination, 659, 0.4, 0.14, 0.3)
+}
 export function useSound(v: View | undefined, seconds: number, duck: boolean) {
   const [levels, change] = useState({ music: 17, sfx: 40 })
   const music = useRef<GainNode>(null),

@@ -1,0 +1,395 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowRight,
+  AudioLines,
+  Check,
+  Mic,
+  MicOff,
+  RefreshCw,
+  Video,
+  VideoOff,
+  Volume2,
+} from 'lucide-react'
+import { Brand } from './main'
+import { testSpeakers } from './sound'
+
+export type Devices = { cam: boolean; mic: boolean; audio: string; video: string }
+type Kind = 'audio' | 'video'
+const labels = { audio: 'Мікрофон', video: 'Камера' }
+const defaults = {
+  audio: { noiseSuppression: true, autoGainControl: true, echoCancellation: true },
+  video: { width: 1280, height: 720, frameRate: 30 },
+}
+
+function describe(error: unknown) {
+  if (!window.isSecureContext) return 'Відкрийте гру через HTTPS або localhost'
+  if (!navigator.mediaDevices?.getUserMedia) return 'Браузер не підтримує захоплення медіа'
+  switch ((error as DOMException)?.name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return 'Немає дозволу'
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return 'Пристрій не знайдено. Виберіть інший'
+    case 'NotReadableError':
+    case 'AbortError':
+      return 'Пристрій зайнятий або вимкнений у системі'
+    default:
+      return 'Не вдалося увімкнути пристрій'
+  }
+}
+
+// Each request owns one input. Never restart the working input to retry the other one.
+function useInput(kind: Kind, enabled: boolean, id: string) {
+  const [attempt, setAttempt] = useState(0)
+  const [result, set] = useState<{ id?: string; track?: MediaStreamTrack; error?: string }>({})
+  useEffect(() => {
+    set({})
+    if (!enabled) return
+    let closed = false
+    let stream: MediaStream | undefined
+    async function open() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          [kind]: { ...defaults[kind], deviceId: id ? { exact: id } : undefined },
+        })
+        if (closed) {
+          stream.getTracks().forEach((t) => t.stop())
+          return
+        }
+        const [track] = stream.getTracks()
+        track.onended = () => {
+          if (!closed) set({ error: 'Пристрій відключено або доступ відкликано' })
+        }
+        set({ track, id })
+      } catch (error) {
+        if (!closed) set({ error: describe(error) })
+      }
+    }
+    void open()
+    return () => {
+      closed = true
+      stream?.getTracks().forEach((t) => t.stop())
+    }
+  }, [kind, enabled, id, attempt])
+  const track =
+    enabled && result.id === id && result.track?.readyState === 'live' ? result.track : undefined
+  return {
+    enabled,
+    track,
+    error: enabled ? result.error : undefined,
+    waiting: enabled && !result.error && !track,
+    retry: () => setAttempt((n) => n + 1),
+  }
+}
+
+export function useInputs(d: Devices, active: boolean, allowMic: boolean) {
+  const video = useInput('video', active && d.cam, d.video)
+  const audio = useInput('audio', active && allowMic && d.mic, d.audio)
+  return { video, audio }
+}
+type Inputs = ReturnType<typeof useInputs>
+
+function MicTest({ track }: { track: MediaStreamTrack }) {
+  const meter = useRef<HTMLDivElement>(null)
+  const [status, setStatus] = useState('Скажіть щось…')
+  const [context, setContext] = useState<AudioContext>()
+  const [recording, record] = useState(false)
+  const [clip, setClip] = useState('')
+  const [error, warn] = useState('')
+  const stop = useRef<() => void>(undefined)
+  useEffect(() => {
+    const ctx = new AudioContext()
+    setContext(ctx)
+    const source = ctx.createMediaStreamSource(new MediaStream([track]))
+    const analyser = ctx.createAnalyser()
+    analyser.fftSize = 2048
+    source.connect(analyser)
+    const data = new Float32Array(analyser.fftSize)
+    let peak = 0,
+      lastSound = 0
+    const resume = () => {
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
+    }
+    window.addEventListener('pointerdown', resume)
+    const timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(data)
+      const rms = Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length)
+      peak = Math.max(peak * 0.84, Math.min(1, Math.sqrt(rms * 3)))
+      if (meter.current) meter.current.style.transform = 'scaleX(' + peak + ')'
+      if (rms > 0.008) lastSound = Date.now()
+      setStatus(
+        ctx.state !== 'running'
+          ? 'Увімкнути індикатор'
+          : Date.now() - lastSound < 1600
+            ? 'Чути звук'
+            : 'Скажіть щось…',
+      )
+    }, 60)
+    return () => {
+      stop.current?.()
+      clearInterval(timer)
+      window.removeEventListener('pointerdown', resume)
+      source.disconnect()
+      void ctx.close()
+    }
+  }, [track])
+  useEffect(() => {
+    if (clip) return () => URL.revokeObjectURL(clip)
+  }, [clip])
+  function sample() {
+    warn('')
+    setClip('')
+    try {
+      const recorder = new MediaRecorder(new MediaStream([track]))
+      const chunks: Blob[] = []
+      recorder.ondataavailable = (e) => {
+        if (e.data.size) chunks.push(e.data)
+      }
+      recorder.onstop = () => {
+        if (chunks.length) setClip(URL.createObjectURL(new Blob(chunks, { type: chunks[0].type })))
+        else warn('Запис недоступний. Перевірте індикатор звуку.')
+        record(false)
+      }
+      recorder.start()
+      record(true)
+      const timer = setTimeout(() => {
+        if (recorder.state !== 'inactive') recorder.stop()
+      }, 3000)
+      stop.current = () => {
+        clearTimeout(timer)
+        recorder.onstop = null
+        if (recorder.state !== 'inactive') recorder.stop()
+      }
+    } catch {
+      warn('Браузер не підтримує запис. Перевірте індикатор звуку.')
+    }
+  }
+  return (
+    <>
+      <div className="row between mic-level">
+        <div className="level" aria-label="Рівень мікрофона">
+          <div ref={meter} />
+        </div>
+        {status === 'Увімкнути індикатор' ? (
+          <button type="button" className="small" onClick={() => void context?.resume()}>
+            {status}
+          </button>
+        ) : (
+          <small>{status}</small>
+        )}
+      </div>
+      <div className="row test-buttons">
+        {typeof MediaRecorder !== 'undefined' && (
+          <button className="small" type="button" disabled={recording} onClick={sample}>
+            <AudioLines />
+            {recording ? 'Говоріть…' : clip ? 'Ще раз' : 'Записати 3 с'}
+          </button>
+        )}
+        <button className="small" type="button" disabled={recording} onClick={testSpeakers}>
+          <Volume2 />
+          Тест динаміків
+        </button>
+      </div>
+      {clip && <audio controls src={clip} aria-label="Прослухати запис" />}
+      {error && <small>{error}</small>}
+    </>
+  )
+}
+
+export function DeviceCheck({
+  inputs,
+  devices,
+  edit,
+  confirm,
+  error,
+  guest,
+}: {
+  inputs: Inputs
+  devices: Devices
+  edit: (d: Devices) => void
+  confirm: (name: string) => void
+  error?: string
+  guest?: boolean
+}) {
+  const [name, set] = useState(localStorage.mafiaName || '')
+  const [devicesList, list] = useState<MediaDeviceInfo[]>([])
+  const video = useRef<HTMLVideoElement>(null)
+  const { video: camera, audio: mic } = inputs
+  useEffect(() => {
+    const el = video.current!
+    el.srcObject = camera.track ? new MediaStream([camera.track]) : null
+    return () => {
+      el.srcObject = null
+    }
+  }, [camera.track])
+  useEffect(() => {
+    let cancelled = false
+    const refresh = () =>
+      navigator.mediaDevices
+        ?.enumerateDevices?.()
+        .then((items) => {
+          if (!cancelled) list(items.filter((d) => d.deviceId))
+        })
+        .catch(() => {})
+    void refresh()
+    navigator.mediaDevices?.addEventListener?.('devicechange', refresh)
+    return () => {
+      cancelled = true
+      navigator.mediaDevices?.removeEventListener?.('devicechange', refresh)
+    }
+  }, [camera.track, mic.track])
+  const failed = camera.error || mic.error
+  const waiting = camera.waiting || mic.waiting
+  const content = (
+    <form
+      className="device-check"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (waiting || (guest && !name.trim())) return
+        if (guest) localStorage.mafiaName = name.trim()
+        confirm(name.trim())
+      }}
+    >
+      {guest && (
+        <>
+          <Brand />
+          <h2>Приєднатися до гри</h2>
+        </>
+      )}
+      <div className="mirror">
+        <video muted autoPlay playsInline ref={video} hidden={!camera.track} />
+        {!camera.track && (
+          <div className="mirror-status">
+            <VideoOff />
+            {camera.waiting ? 'Дозвольте доступ до камери' : camera.error || 'Камеру вимкнено'}
+          </div>
+        )}
+        <div className="row">
+          <button
+            type="button"
+            aria-label="Мікрофон"
+            aria-pressed={devices.mic}
+            onClick={() => edit({ ...devices, mic: !devices.mic })}
+          >
+            {mic.enabled && !mic.error ? <Mic /> : <MicOff />}
+          </button>
+          <button
+            type="button"
+            aria-label="Камера"
+            aria-pressed={devices.cam}
+            onClick={() => edit({ ...devices, cam: !devices.cam })}
+          >
+            {camera.enabled && !camera.error ? <Video /> : <VideoOff />}
+          </button>
+        </div>
+      </div>
+      <div className="row">
+        {(['video', 'audio'] as const).map((kind) => (
+          <select
+            key={kind}
+            aria-label={labels[kind]}
+            value={devices[kind]}
+            onChange={(e) =>
+              edit({ ...devices, [kind]: e.target.value, [kind === 'audio' ? 'mic' : 'cam']: true })
+            }
+          >
+            <option value="">{labels[kind]} · типово</option>
+            {devicesList
+              .filter((x) => x.kind === kind + 'input')
+              .map((x, i) => (
+                <option key={x.deviceId} value={x.deviceId}>
+                  {x.label || labels[kind] + ' ' + (i + 1)}
+                </option>
+              ))}
+          </select>
+        ))}
+      </div>
+      {mic.track ? (
+        <MicTest key={mic.track.id} track={mic.track} />
+      ) : (
+        <div className="row between">
+          <small>
+            {mic.waiting
+              ? 'Дозвольте доступ до мікрофона'
+              : mic.error
+                ? 'Мікрофон недоступний'
+                : 'Мікрофон вимкнено'}
+          </small>
+          <button className="small" type="button" onClick={testSpeakers}>
+            <Volume2 />
+            Тест динаміків
+          </button>
+        </div>
+      )}
+      {failed && (
+        <div className="input-failure" role="alert">
+          {(['video', 'audio'] as const).map(
+            (kind) =>
+              inputs[kind].error && (
+                <strong key={kind}>
+                  {labels[kind]} · {inputs[kind].error}
+                </strong>
+              ),
+          )}
+          {[mic.error, camera.error].includes('Немає дозволу') && (
+            <small>
+              Якщо запит не з’являється, відкрийте дозволи сайту біля адреси, дозвольте потрібний
+              пристрій і повторіть. Перевірте також доступ браузера в налаштуваннях системи.
+            </small>
+          )}
+          <button
+            type="button"
+            className="small"
+            onClick={() => {
+              if (mic.error) mic.retry()
+              if (camera.error) camera.retry()
+            }}
+          >
+            <RefreshCw />
+            Повторити запит
+          </button>
+        </div>
+      )}
+      <small>
+        {waiting
+          ? 'Дайте дозвіл у браузері або вимкніть непотрібний пристрій під відео.'
+          : 'Під час перевірки вас ніхто не бачить і не чує. Тестовий запис лишається на цьому пристрої.'}
+      </small>
+      {guest && (
+        <label>
+          Ваш нікнейм
+          <input
+            autoFocus
+            required
+            maxLength={24}
+            value={name}
+            onChange={(e) => set(e.target.value)}
+            placeholder="Введіть ім’я"
+          />
+        </label>
+      )}
+      {error && <p className="alert">{error}</p>}
+      <button className="primary" disabled={waiting || (guest && !name.trim())}>
+        {guest ? (
+          <>
+            Сісти за стіл
+            <ArrowRight />
+          </>
+        ) : (
+          <>
+            <Check />
+            Застосувати
+          </>
+        )}
+      </button>
+    </form>
+  )
+  return guest ? (
+    <div className="center prejoin">
+      <div className="box pad">{content}</div>
+    </div>
+  ) : (
+    content
+  )
+}

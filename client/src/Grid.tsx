@@ -116,35 +116,46 @@ function Matrix({
   render: (p: Person, span: number) => ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null),
-    [cols, set] = useState(1),
+    [rowCount, setRows] = useState(1),
     n = people.length
   useEffect(() => {
+    if (!n) return
     const ob = new ResizeObserver(([entry]) => {
-      const { width: w, height: h } = entry.contentRect
-      let best = Infinity
-      for (let i = 1; i <= n; i++) {
-        const rows = Math.ceil(n / i)
-        const score = Math.abs(Math.log(w / i / (h / rows) / 1.54)) + ((i * rows - n) * 0.45) / n
+      const { width, height } = entry.contentRect
+      if (!width || !height) return
+      let best = Infinity,
+        choice = 1
+      for (let rows = 1; rows <= n; rows++) {
+        const avg = n / rows
+        const ratio = width / avg / (height / rows)
+        const uneven = Math.log(Math.ceil(avg) / Math.floor(avg))
+        const score = Math.abs(Math.log(ratio / 1.5)) + uneven * 0.65
         if (score < best) {
           best = score
-          set(i)
+          choice = rows
         }
       }
+      setRows(choice)
     })
     ob.observe(ref.current!)
     return () => ob.disconnect()
   }, [n])
-  const remaining = n % cols || cols
+  // Distribute extra seats one per row, so 4 becomes 2+2 and 7 becomes
+  // 4+3 or 3+2+2. Use a common grid to keep stable keys during resize.
+  const rows = Math.max(1, Math.min(rowCount, n))
+  const wide = Math.max(1, Math.ceil(n / rows)),
+    narrow = Math.max(1, Math.floor(n / rows))
+  const full = (n % rows) * wide
   return (
     <div
       ref={ref}
       className="matrix"
       style={{
-        gridTemplateColumns: 'repeat(' + cols * remaining + ',minmax(0,1fr))',
-        gridTemplateRows: 'repeat(' + Math.max(1, Math.ceil(n / cols)) + ',minmax(0,1fr))',
+        gridTemplateColumns: 'repeat(' + wide * narrow + ',minmax(0,1fr))',
+        gridTemplateRows: 'repeat(' + rows + ',minmax(0,1fr))',
       }}
     >
-      {people.map((p, i) => render(p, i < n - remaining ? remaining : cols))}
+      {people.map((p, i) => render(p, i < full ? narrow : wide))}
     </div>
   )
 }

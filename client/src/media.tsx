@@ -5,20 +5,11 @@ import {
   Track,
   VideoPreset,
   VideoQuality,
-  ConnectionState,
-  ParticipantEvent,
+  RemoteVideoTrack,
   type Participant,
 } from 'livekit-client'
-import { Mic, MicOff, Video, VideoOff, ArrowRight } from 'lucide-react'
-import { Brand } from './main'
+import type { Socket } from 'socket.io-client'
 import type { Codec, View } from '../../shared/model'
-export interface Devices {
-  mic: boolean
-  cam: boolean
-  audio: string
-  video: string
-}
-export const audioDefaults = { noiseSuppression: true, autoGainControl: true, echoCancellation: true }
 export async function capabilities() {
   const codecs: Codec[] = ['h264']
   for (const c of ['vp9', 'av1'] as const) {
@@ -41,129 +32,110 @@ export async function capabilities() {
   }
   return codecs
 }
-export function CheckIn({ join, error }: { join: (name: string, d: Devices) => void; error: string }) {
-  const [name, set] = useState(localStorage.mafiaName || ''),
-    [d, edit] = useState<Devices>({ mic: true, cam: true, video: '', audio: '' }),
-    [devices, list] = useState<MediaDeviceInfo[]>([]),
-    [msg, warn] = useState('')
-  const video = useRef<HTMLVideoElement>(null),
-    meter = useRef<HTMLMeterElement>(null)
+
+// LiveKit owns only a clone. A reconnect or unpublish must not destroy the
+// preview, and checking a microphone must never send it to the room.
+function usePublication(
+  room: Room | undefined,
+  input: MediaStreamTrack | undefined,
+  source: Track.Source.Camera | Track.Source.Microphone,
+) {
+  const [error, warn] = useState('')
   useEffect(() => {
-    let dead = false,
-      stream: MediaStream | undefined,
-      ctx: AudioContext | undefined,
-      raf = 0
     warn('')
-    async function open() {
-      if (!d.cam && !d.mic) return
-      try {
-        if (!navigator.mediaDevices) throw Error()
-        const res = await navigator.mediaDevices.getUserMedia({
-          video: d.cam && { deviceId: d.video || undefined },
-          audio: d.mic && { ...audioDefaults, deviceId: d.audio || undefined },
-        })
-        if (dead) {
-          res.getTracks().forEach((t) => t.stop())
-          return
-        }
-        stream = res
-        if (video.current) video.current.srcObject = res
-        list(await navigator.mediaDevices.enumerateDevices())
-        if (!dead && d.mic) {
-          ctx = new AudioContext()
-          const a = ctx.createAnalyser()
-          a.fftSize = 512
-          ctx.createMediaStreamSource(res).connect(a)
-          const bytes = new Uint8Array(a.frequencyBinCount)
-          function level() {
-            a.getByteFrequencyData(bytes)
-            if (meter.current) meter.current.value = Math.max(...bytes)
-            raf = requestAnimationFrame(level)
-          }
-          level()
-        }
-      } catch {
-        if (!dead)
-          warn(
-            'Немає доступу до пристрою. Дозвольте камеру й мікрофон у браузері або вимкніть їх для входу.',
-          )
-      }
-    }
-    void open()
+    if (!room || !input || input.readyState !== 'live') return
+    const me = room.localParticipant
+    const outgoing = input.clone()
+    if (source === Track.Source.Camera) outgoing.contentHint = 'motion'
+    const publication = me.publishTrack(outgoing, { source })
+    let cancelled = false
+    void publication.catch(() => {
+      outgoing.stop()
+      if (!cancelled)
+        warn(
+          source === Track.Source.Camera
+            ? 'Камера працює, але відео не передається'
+            : 'Не вдалося передати звук у кімнату',
+        )
+    })
     return () => {
-      dead = true
-      stream?.getTracks().forEach((t) => t.stop())
-      cancelAnimationFrame(raf)
-      void ctx?.close()
+      cancelled = true
+      outgoing.stop()
+      void publication
+        .then((pub) => {
+          if (pub.track && me.trackPublications.has(pub.trackSid)) return me.unpublishTrack(pub.track)
+        })
+        .catch(() => {})
     }
-  }, [d])
-  return (
-    <div className="center prejoin">
-      <form
-        className="box pad"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (name.trim()) {
-            localStorage.mafiaName = name.trim()
-            join(name.trim(), d)
-          }
-        }}
-      >
-        <Brand />
-        <h2>Приєднатися до гри</h2>
-        <div className="mirror">
-          <video muted autoPlay playsInline ref={video} hidden={!d.cam} />
-          <div className="row">
-            <button type="button" aria-label="Мікрофон" onClick={() => edit({ ...d, mic: !d.mic })}>
-              {d.mic ? <Mic /> : <MicOff />}
-            </button>
-            <button type="button" aria-label="Камера" onClick={() => edit({ ...d, cam: !d.cam })}>
-              {d.cam ? <Video /> : <VideoOff />}
-            </button>
-          </div>
-        </div>
-        <meter min="0" max="255" ref={meter} hidden={!d.mic} />
-        <div className="row">
-          {(['video', 'audio'] as const).map((k, i) => (
-            <select
-              aria-label={i ? 'Мікрофон' : 'Камера'}
-              key={k}
-              value={d[k]}
-              onChange={(e) => edit({ ...d, [k]: e.target.value })}
-            >
-              <option value="">{i ? 'Мікрофон' : 'Камера'}</option>
-              {devices
-                .filter((x) => x.kind === k + 'input')
-                .map((x, j) => (
-                  <option key={j} value={x.deviceId}>
-                    {x.label || '№' + (j + 1)}
-                  </option>
-                ))}
-            </select>
-          ))}
-        </div>
-        <label>
-          Ваш нікнейм
-          <input
-            autoFocus
-            required
-            maxLength={24}
-            value={name}
-            onChange={(e) => set(e.target.value)}
-            placeholder="Введіть ім’я"
-          />
-        </label>
-        {(error || msg) && <p className="alert">{error || msg}</p>}
-        <button className="primary">
-          Сісти за стіл <ArrowRight />
-        </button>
-      </form>
-    </div>
-  )
+  }, [room, input, source])
+  return error
 }
+
+// Report actual decoded frames from the control panel, never a local preview.
+// Forward only the relevant publication ID back to each camera's owner.
+function useVideoReceipt(v: View | undefined, room: Room | undefined, socket: Socket | null) {
+  const [receipt, seen] = useState({ sid: '', at: 0 })
+  const [slow, setSlow] = useState(false)
+  const me = v?.me
+  const hostOnline = v?.players.some((p) => p.seat === 0 && p.online)
+  const sid = room?.localParticipant.getTrackPublication(Track.Source.Camera)?.trackSid
+  useEffect(() => {
+    if (!room || !socket || me !== 0) return
+    let closed = false
+    const counts = new WeakMap<RemoteVideoTrack, number>()
+    async function check() {
+      const frames: { seat: number; sid: string }[] = []
+      await Promise.all(
+        Array.from(room!.remoteParticipants.values(), async (p) => {
+          const pub = p.getTrackPublication(Track.Source.Camera)
+          const track = pub?.videoTrack
+          if (!(track instanceof RemoteVideoTrack) || !pub || pub.isMuted) return
+          const stats = await track.getReceiverStats().catch(() => undefined)
+          if (!stats?.framesDecoded || stats.framesDecoded === counts.get(track)) return
+          counts.set(track, stats.framesDecoded)
+          frames.push({ seat: Number(p.identity), sid: pub.trackSid })
+        }),
+      )
+      if (!closed && frames.length) socket!.volatile.emit('videoFrames', frames)
+    }
+    const timer = setInterval(() => void check(), 2500)
+    return () => {
+      closed = true
+      clearInterval(timer)
+    }
+  }, [room, socket, me])
+  useEffect(() => {
+    if (!socket || !sid || !me || me < 0 || !hostOnline) return
+    const confirm = (id: string) => {
+      if (id === sid) seen({ sid, at: Date.now() })
+    }
+    socket.on('videoReceived', confirm)
+    return () => {
+      socket.off('videoReceived', confirm)
+    }
+  }, [sid, me, hostOnline, socket])
+  useEffect(() => {
+    setSlow(false)
+    if (!socket || !sid || !me || me < 0 || !hostOnline) return
+    const t = setTimeout(() => {
+      setSlow(true)
+      socket.volatile.emit('refreshMedia')
+    }, 12000)
+    return () => clearTimeout(t)
+  }, [sid, me, hostOnline, socket, receipt])
+  if (!sid || !me || me < 0) return
+  if (!hostOnline) return 'Пульт офлайн'
+  if (slow) return 'Немає підтвердження від пульта'
+  return receipt.sid === sid && Date.now() - receipt.at < 12000
+    ? 'Пульт отримує відео'
+    : 'Перевіряємо відео…'
+}
+
 export function useMedia(
   v: View | undefined,
-  d: Devices,
+  camera: MediaStreamTrack | undefined,
+  mic: MediaStreamTrack | undefined,
+  socket: Socket | null,
   ticket: string,
   ice: RTCIceServer | undefined,
 ) {
@@ -187,11 +159,6 @@ export function useMedia(
       singlePeerConnection: false,
       dynacast: true,
       adaptiveStream: false,
-      audioCaptureDefaults: { ...audioDefaults, deviceId: d.audio || undefined },
-      videoCaptureDefaults: {
-        deviceId: d.video || undefined,
-        resolution: { width: 1280, height: 720, frameRate: 30 },
-      },
       publishDefaults: {
         dtx: true,
         red: true,
@@ -223,9 +190,19 @@ export function useMedia(
       RoomEvent.ActiveSpeakersChanged,
       RoomEvent.Reconnected,
       RoomEvent.AudioPlaybackStatusChanged,
+      RoomEvent.VideoPlaybackStatusChanged,
+      RoomEvent.ConnectionStateChanged,
     ])
       r.on(event, tick)
     r.on(RoomEvent.Disconnected, failed)
+    r.on(RoomEvent.TrackSubscriptionFailed, () => {
+      if (dead) return
+      socket?.volatile.emit('refreshMedia')
+      warn('Не вдалося отримати медіа. Перевірте з’єднання.')
+    })
+    r.on(RoomEvent.TrackSubscribed, () => {
+      if (!dead) warn('')
+    })
     r.connect(location.origin.replace(/^http/, 'ws'), ticket, {
       autoSubscribe: true,
       rtcConfig: ice ? { iceServers: [ice] } : undefined,
@@ -248,30 +225,13 @@ export function useMedia(
       void r.disconnect()
     }
   }, [ticket, codec, quality, tries])
-  useEffect(() => {
-    if (!room || seat === -1 || room.state !== ConnectionState.Connected) return
-    const me = room.localParticipant
-    let active = true
-    const failed = () => {
-      if (active) warn('Перевірте доступ браузера до камери та мікрофона')
-    }
-    void me
-      .setCameraEnabled(d.cam)
-      .then((pub) => {
-        if (pub?.track) pub.track.mediaStreamTrack.contentHint = 'motion'
-      })
-      .catch(failed)
-    const audio = () =>
-      void me
-        .setMicrophoneEnabled(!!allowed && d.mic && !!me.permissions?.canPublishSources.includes(2))
-        .catch(failed)
-    audio()
-    me.on(ParticipantEvent.ParticipantPermissionsChanged, audio)
-    return () => {
-      active = false
-      me.off(ParticipantEvent.ParticipantPermissionsChanged, audio)
-    }
-  }, [room, d.cam, d.mic, allowed, seat])
+  const videoError = usePublication(room, camera, Track.Source.Camera)
+  const audioError = usePublication(
+    room,
+    allowed && room?.localParticipant.permissions?.canPublishSources.includes(2) ? mic : undefined,
+    Track.Source.Microphone,
+  )
+  const receipt = useVideoReceipt(v, room, socket)
   useEffect(() => {
     if (!room) return
     function update() {
@@ -279,7 +239,7 @@ export function useMedia(
         const high = quality === 'high' || focus === +p.identity || duel.split(',').includes(p.identity)
         for (const t of p.videoTrackPublications.values()) {
           if (!t.isSubscribed) continue
-          t.setEnabled(!document.hidden || seat === -1)
+          t.setEnabled(!document.hidden || seat === -1 || seat === 0)
           t.setVideoQuality(
             high ? VideoQuality.HIGH : quality === 'low' ? VideoQuality.LOW : VideoQuality.MEDIUM,
           )
@@ -292,9 +252,15 @@ export function useMedia(
   }, [room, focus, duel, quality, rev, seat])
   return {
     room,
-    msg,
+    msg: msg || videoError || audioError,
+    receipt,
+    resume: () => {
+      void room?.startAudio().catch(() => {})
+      void room?.startVideo().catch(() => {})
+    },
     retry: () => {
       warn('')
+      socket?.volatile.emit('refreshMedia')
       retry((n) => n + 1)
     },
   }

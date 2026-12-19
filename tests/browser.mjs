@@ -56,8 +56,7 @@ try {
   await setup.getByText('Для гостей').waitFor()
   const [play, host, obs] = await setup.locator('.service a').evaluateAll((el) => el.map((a) => a.href))
   const panel = await page(host, 'host')
-  await panel.getByTitle('Камера').click()
-  await panel.getByTitle('Мікрофон').click()
+  await panel.getByRole('button', { name: 'Застосувати' }).click()
   const clients = []
   for (const name of ['Аліса', 'Олег', 'Марта', 'Василь']) {
     const guest = await page(play, name)

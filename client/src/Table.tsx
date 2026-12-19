@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import {
   Check,
+  AudioLines,
   CircleHelp,
   Copy,
   Mic,
@@ -31,7 +32,8 @@ import {
 } from '../../shared/model'
 import { Brand, Modal } from './main'
 import { Art, Grid, Summary } from './Grid'
-import { capabilities, CheckIn, participant, useMedia, Voice, type Devices } from './media'
+import { capabilities, participant, useMedia, Voice } from './media'
+import { DeviceCheck, useInputs, type Devices } from './Devices'
 import { unlock, useSound } from './sound'
 
 const names = {
@@ -184,25 +186,55 @@ export default function Table({ id, user }: { id: string; user: User }) {
     [ice, turn] = useState<RTCIceServer>(),
     [error, warn] = useState(''),
     [lost, status] = useState(false)
-  const [devices, edit] = useState<Devices>({ cam: false, mic: false, audio: '', video: '' }),
-    [dialog, show] = useState(''),
+  // A join acknowledgement can save the token before the first state arrives.
+  // Keep the preview tracks alive throughout that gap, even across renders.
+  const [returning, setReturning] = useState(() => user === 'play' && !!localStorage.getItem(key))
+  const [devices, edit] = useState<Devices>({ cam: true, mic: true, audio: '', video: '' }),
+    [dialog, show] = useState(host || returning ? 'devices' : ''),
     [actor, select] = useState(0),
     [seat, choose] = useState(0),
     [bubbles, pop] = useState<Record<number, string>>({}),
     [balance, normalize] = useState(false)
   const socket = useRef<Socket>(null),
     guest = useRef('')
-  const { room, msg, retry } = useMedia(v, devices, ticket, ice)
+  const me = v?.players.find((p) => p.seat === v.me)
+  const previousDevices = useRef<Devices>({ cam: false, mic: false, video: '', audio: '' })
+  const prejoin = user === 'play' && !v && !returning
+  const checking = dialog === 'devices'
+  const inputs = useInputs(devices, !obs && (!!v || prejoin), prejoin || checking || !!me?.mic)
+  const deviceError = inputs.video.error
+    ? 'Камера · ' + inputs.video.error
+    : inputs.audio.error
+      ? 'Мікрофон · ' + inputs.audio.error
+      : ''
+  const { room, msg, retry, resume, receipt } = useMedia(
+    v,
+    checking ? undefined : inputs.video.track,
+    checking ? undefined : inputs.audio.track,
+    socket.current,
+    ticket,
+    ice,
+  )
+  const blocked = room?.canPlaybackAudio === false || room?.canPlaybackVideo === false
+  function checkDevices() {
+    previousDevices.current = devices
+    show('devices')
+  }
+  function closeCheck(apply: boolean) {
+    if (!apply) edit(previousDevices.current)
+    show('')
+    unlock()
+    resume()
+  }
   const seconds = useClock(v),
     { levels, volume } = useSound(v, seconds, !!participant(room, 0)?.isSpeaking)
-  const me = v?.players.find((p) => p.seat === v.me)
   const who = host ? (v?.actors.includes(actor) ? actor : v?.actors[0] || 0) : v?.me || 0
   const act: Act = (type, extra) => {
     if (socket.current?.connected) socket.current.emit('act', { type, ...extra })
   }
-  function join(name = '', d?: Devices) {
-    if (d) {
-      edit(d)
+  function join(name = '') {
+    if (name) {
+      show('')
       unlock()
     }
     const sock = socket.current ?? io({ transports: ['websocket'], autoConnect: false })
@@ -222,7 +254,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
         }) => {
           if (res.error) {
             sock.disconnect()
-            if (user === 'play' && token) localStorage.removeItem(key)
+            if (user === 'play' && token) {
+              localStorage.removeItem(key)
+              setReturning(false)
+            }
             warn(res.error)
             return
           }
@@ -248,6 +283,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       })
       .on('state', (state: View) => {
         set(state)
+        if (user === 'play') setReturning(true)
       })
       .on('warning', warn)
       .on('reaction', ({ seat, value }) => {
@@ -301,7 +337,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     const t = setTimeout(() => warn(''), 4500)
     return () => clearTimeout(t)
   }, [error, v])
-  if (!v && user === 'play' && localStorage.getItem(key) && !error)
+  if (!v && returning && !error)
     return (
       <div className="center">
         <Brand />
@@ -310,7 +346,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     )
   if (!v)
     return user === 'play' ? (
-      <CheckIn join={join} error={error} />
+      <DeviceCheck guest {...{ devices, edit, inputs, error }} confirm={join} />
     ) : (
       <div className="center">
         <Brand />
@@ -411,15 +447,17 @@ export default function Table({ id, user }: { id: string; user: User }) {
               <h2>{roles[me.role]}</h2>
             </div>
           )}
-          {(lost || error || msg || v.mediaError || room?.canPlaybackAudio === false) && (
+          {!checking && (lost || error || msg || deviceError || v.mediaError || blocked) && (
             <div className="row toast">
               {lost
                 ? 'Перепідключення…'
-                : error || msg || (v.mediaError ? 'Немає зв’язку з LiveKit' : 'Браузер призупинив звук')}
+                : error ||
+                  msg ||
+                  deviceError ||
+                  (v.mediaError ? 'Немає зв’язку з LiveKit' : 'Браузер призупинив відтворення')}
               {msg && <button onClick={retry}>Повторити</button>}
-              {room?.canPlaybackAudio === false && (
-                <button onClick={() => room.startAudio()}>Увімкнути звук</button>
-              )}
+              {deviceError && <button onClick={checkDevices}>Перевірити</button>}
+              {blocked && <button onClick={resume}>Відтворити</button>}
             </div>
           )}
           {me?.seat !== 0 && v.intel.length > 0 && <small>{v.intel.at(-1)}</small>}
@@ -428,13 +466,28 @@ export default function Table({ id, user }: { id: string; user: User }) {
             <button
               title="Мікрофон"
               disabled={!me?.mic}
-              onClick={() => edit({ ...devices, mic: !devices.mic })}
+              onClick={() =>
+                inputs.audio.error ? inputs.audio.retry() : edit({ ...devices, mic: !devices.mic })
+              }
             >
-              {me?.mic && devices.mic ? <Mic /> : <MicOff />}
+              {me?.mic && inputs.audio.track ? <Mic /> : <MicOff />}
             </button>
-            <button title="Камера" onClick={() => edit({ ...devices, cam: !devices.cam })}>
-              {devices.cam ? <Video /> : <VideoOff />}
+            <button
+              title="Камера"
+              onClick={() =>
+                inputs.video.error ? inputs.video.retry() : edit({ ...devices, cam: !devices.cam })
+              }
+            >
+              {inputs.video.track ? <Video /> : <VideoOff />}
             </button>
+            <button title="Перевірка пристроїв" onClick={checkDevices}>
+              <AudioLines />
+            </button>
+            {receipt && !final && (
+              <small className="receipt" role="status">
+                {receipt}
+              </small>
+            )}
             {host ? (
               <>
                 <button title="Скасувати" disabled={!v.undo} onClick={() => act('undo')}>
@@ -498,83 +551,103 @@ export default function Table({ id, user }: { id: string; user: User }) {
           {sound}
         </Modal>
       )}
-      {dialog && (
-        <Modal
-          close={() => show('')}
-          title={
-            dialog === 'edit'
-              ? '№' + seat + ' · ' + (current?.name || '')
-              : dialog === 'help'
-                ? 'Підказки'
-                : dialog === 'role'
-                  ? 'Ваша роль'
-                  : 'Налаштування'
-          }
-        >
-          {dialog === 'edit' ? (
-            <Edit {...{ v, seat, act }} />
-          ) : dialog === 'help' ? (
-            host ? (
+      {checking ? (
+        <Modal title="Перевірка пристроїв" close={() => closeCheck(false)}>
+          <DeviceCheck {...{ devices, edit, inputs }} confirm={() => closeCheck(true)} />
+        </Modal>
+      ) : (
+        dialog && (
+          <Modal
+            close={() => show('')}
+            title={
+              dialog === 'edit'
+                ? '№' + seat + ' · ' + (current?.name || '')
+                : dialog === 'help'
+                  ? 'Підказки'
+                  : dialog === 'role'
+                    ? 'Ваша роль'
+                    : 'Налаштування'
+            }
+          >
+            {dialog === 'edit' ? (
+              <Edit {...{ v, seat, act }} />
+            ) : dialog === 'help' ? (
+              host ? (
+                <>
+                  <p>
+                    Натисніть картку, щоб змінити роль, фоли або статус. Почніть, коли за столом буде
+                    достатньо гравців для роздачі.
+                  </p>
+                  <p>
+                    Space — таймер · N — далі · Ctrl + Z / Y — скасувати / повторити · 1–9, 0 та Alt +
+                    1–5 — місця 1–15. Під час голосування виберіть спочатку автора голосу.
+                  </p>
+                </>
+              ) : (
+                <p>
+                  Натискайте чужу картку, щоб змінити приватну позначку. Зелена — мирний, червона —
+                  підозрюваний, жовта — шериф. Четвертий клік знімає її.
+                </p>
+              )
+            ) : dialog === 'role' ? (
               <>
-                <p>
-                  Натисніть картку, щоб змінити роль, фоли або статус. Почніть, коли за столом буде
-                  достатньо гравців для роздачі.
-                </p>
-                <p>
-                  Space — таймер · N — далі · Ctrl + Z / Y — скасувати / повторити · 1–9, 0 та Alt + 1–5
-                  — місця 1–15. Під час голосування виберіть спочатку автора голосу.
-                </p>
+                <Art seat={v.me} role={me?.role} theme={settings.theme} />
+                <h2>{me?.role && roles[me.role]}</h2>
+                {v.intel.map((x) => (
+                  <p key={x}>{x}</p>
+                ))}
               </>
             ) : (
-              <p>
-                Натискайте чужу картку, щоб змінити приватну позначку. Зелена — мирний, червона —
-                підозрюваний, жовта — шериф. Четвертий клік знімає її.
-              </p>
-            )
-          ) : dialog === 'role' ? (
-            <>
-              <Art seat={v.me} role={me?.role} theme={settings.theme} />
-              <h2>{me?.role && roles[me.role]}</h2>
-              {v.intel.map((x) => (
-                <p key={x}>{x}</p>
-              ))}
-            </>
-          ) : (
-            <>
-              {sound}
-              <p>Відео · {v.codec.toUpperCase()}</p>
-              {host && (
-                <div className="editor">
-                  <button onClick={() => normalize(!balance)}>
-                    {balance && <Check />} Вирівняти гучність усіх
+              <>
+                {sound}
+                <div className="row wrapline device-actions">
+                  <button onClick={checkDevices}>
+                    <AudioLines />
+                    Перевірка пристроїв
                   </button>
-                  {(['compat', 'spoilers', 'effects'] as const).map((k, i) => (
-                    <button key={k} onClick={() => act(k)}>
-                      {settings[k] && <Check />}
-                      {['Лише H.264', 'Показувати ролі в OBS', 'Анімації вибуття'][i]}
-                    </button>
-                  ))}
-                  {v.phase !== 'LOBBY' && (
-                    <select
-                      defaultValue=""
-                      aria-label="Визначити переможця"
-                      onChange={(e) => {
-                        if (e.target.value) act('winner', { value: e.target.value })
-                        show('')
-                      }}
-                    >
-                      <option value="">Визначити переможця…</option>
-                      {['Перемога міста', 'Перемога мафії', 'Перемога маніяка', 'Нічия'].map((w) => (
-                        <option key={w}>{w}</option>
-                      ))}
-                    </select>
-                  )}
-                  <a href="/setup">Повернутися до майстра</a>
+                  <button
+                    onClick={() => {
+                      retry()
+                      show('')
+                    }}
+                  >
+                    Перепідключити медіа
+                  </button>
                 </div>
-              )}
-            </>
-          )}
-        </Modal>
+                <p>Відео · {v.codec.toUpperCase()}</p>
+                {host && (
+                  <div className="editor">
+                    <button onClick={() => normalize(!balance)}>
+                      {balance && <Check />} Вирівняти гучність усіх
+                    </button>
+                    {(['compat', 'spoilers', 'effects'] as const).map((k, i) => (
+                      <button key={k} onClick={() => act(k)}>
+                        {settings[k] && <Check />}
+                        {['Лише H.264', 'Показувати ролі в OBS', 'Анімації вибуття'][i]}
+                      </button>
+                    ))}
+                    {v.phase !== 'LOBBY' && (
+                      <select
+                        defaultValue=""
+                        aria-label="Визначити переможця"
+                        onChange={(e) => {
+                          if (e.target.value) act('winner', { value: e.target.value })
+                          show('')
+                        }}
+                      >
+                        <option value="">Визначити переможця…</option>
+                        {['Перемога міста', 'Перемога мафії', 'Перемога маніяка', 'Нічия'].map((w) => (
+                          <option key={w}>{w}</option>
+                        ))}
+                      </select>
+                    )}
+                    <a href="/setup">Повернутися до майстра</a>
+                  </div>
+                )}
+              </>
+            )}
+          </Modal>
+        )
       )}
     </div>
   )

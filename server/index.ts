@@ -46,7 +46,12 @@ type RecordData = {
   locked: boolean
 }
 type Connection = { seat: number; user: User; codecs: Codec[]; ticket: string }
-type Room = RecordData & { clients: Map<Socket, Connection>; notify: () => void; error: boolean }
+type Room = RecordData & {
+  lastRefresh?: number
+  clients: Map<Socket, Connection>
+  notify: () => void
+  error: boolean
+}
 const app = Fastify({ bodyLimit: 400000 })
 const rooms = new Map<string, Room>()
 const port = Number(process.env.PORT || 3000),
@@ -188,6 +193,32 @@ io.on('connection', (sock) => {
     } catch (e) {
       ack({ error: e instanceof z.ZodError ? 'Перевірте дані для входу' : (e as Error).message })
     }
+  })
+  let lastReport = 0
+  sock.on('videoFrames', (frames) => {
+    if (!current || current.clients.get(sock)?.user !== 'host' || Date.now() - lastReport < 1000) return
+    lastReport = Date.now()
+    const result = z
+      .array(
+        z.object({
+          seat: z.int().min(1).max(15),
+          sid: z.string().regex(/^TR_[a-zA-Z0-9_-]{1,64}$/),
+        }),
+      )
+      .max(15)
+      .safeParse(frames)
+    if (!result.success) return
+    for (const [client, participant] of current.clients) {
+      const frame = result.data.find((f) => f.seat === participant.seat)
+      if (frame) client.volatile.emit('videoReceived', frame.sid)
+    }
+  })
+  sock.on('refreshMedia', () => {
+    if (!current || !current.clients.has(sock)) return
+    const now = Date.now()
+    if (now - (current.lastRefresh || 0) < 5000) return
+    current.lastRefresh = now
+    void lk.sync(current, true)
   })
   sock.on('act', (payload) => {
     if (!current) return
