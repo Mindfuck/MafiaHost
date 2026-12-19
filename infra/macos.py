@@ -43,7 +43,8 @@ def build_app(root, release, download, fetch, copy_resources):
     name = 'arm64' if arch == 'arm64' else 'x64'
     archive = release / f'MafiaHost-macos-{name}.zip'
     version = json.loads((root / 'package.json').read_text())['version']
-    env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET='13.0', GOARCH=goarch)
+    # Both the AppKit menu and LiveKit's go-osstat CPU monitor require CGo on Darwin.
+    env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET='13.0', GOARCH=goarch, CGO_ENABLED='1')
     source = download(f'https://codeload.github.com/livekit/livekit/tar.gz/{LIVEKIT_COMMIT}',
                       f'livekit-{LIVEKIT_COMMIT}.tar.gz', LIVEKIT_SHA)
     cloud = fetch('cloudflare/cloudflared', '2026.12.2',
@@ -79,9 +80,9 @@ def build_app(root, release, download, fetch, copy_resources):
             shutil.copyfileobj(tar.extractfile('cloudflared'), fh)
         (helpers / 'cloudflared').chmod(0o755)
         run('go', 'build', '-trimpath', '-ldflags=-s -w', '-o', helpers / 'livekit-server',
-            './cmd/server', cwd=tmp / f'livekit-{LIVEKIT_COMMIT}', env=dict(env, CGO_ENABLED='0'))
+            './cmd/server', cwd=tmp / f'livekit-{LIVEKIT_COMMIT}', env=env)
         run('go', 'build', '-trimpath', '-ldflags=-s -w', '-o', executable, '.',
-            cwd=root / 'launcher', env=dict(env, CGO_ENABLED='1'))
+            cwd=root / 'launcher', env=env)
         run('node_modules/.bin/bun', 'build', 'server/index.ts', '--compile',
             '--target=bun-darwin-' + name, '--outfile', helpers / 'mafia-server')
 
