@@ -159,7 +159,7 @@ function Tile({
           <div className="seal">
             <Icon />
           </div>
-          <strong>{statuses[p.status]}</strong>
+          {!obs && <strong>{statuses[p.status]}</strong>}
         </div>
       ) : !p.visible ? (
         <Moon className="placeholder" />
@@ -243,7 +243,7 @@ function Tile({
       {stamp && (
         <div className={'stamp ' + p.status + ' variant' + (p.seat % 2)}>
           <Icon />
-          {statuses[p.status]}
+          {!obs && statuses[p.status]}
         </div>
       )}
     </motion.div>

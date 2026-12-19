@@ -885,7 +885,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                       aria-expanded={claim}
                       title="Заявити роль"
                     >
-                      <Drama /> Роль
+                      <Drama /> <span>Роль</span>
                     </button>
                     {claim && (
                       <div className="claims box">
