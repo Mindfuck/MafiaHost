@@ -42,7 +42,7 @@ func prepare() {
 func run() {
 	systray.Run(func() {
 		systray.SetIcon(icon)
-		systray.SetTooltip("MafiaHost")
+		systray.SetTooltip("Мафія")
 		systray.SetOnClick(func(menu systray.IMenu) { openPanel() })
 		systray.SetOnRClick(func(menu systray.IMenu) { menu.ShowMenu() })
 		systray.CreateMenu()

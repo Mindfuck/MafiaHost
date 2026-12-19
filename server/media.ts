@@ -2,21 +2,23 @@ import type { Server } from 'node:http'
 import { WebSocketServer, WebSocket } from 'ws'
 import { AccessToken, RoomServiceClient, TrackSource, TrackType } from 'livekit-server-sdk'
 import { SignalRequest, SignalResponse } from '@livekit/protocol'
-import { canSee, talking, type Game } from '../shared/model'
+import { canSee, cameraAllowed, seatForMedia, talking, type Game } from '../shared/model'
 
 type MediaRoom = { id: string; game: Game; error: boolean; notify: () => void }
-const sources = (g: Game, seat: number) =>
-  talking(g, seat) ? [TrackSource.CAMERA, TrackSource.MICROPHONE] : [TrackSource.CAMERA]
+const sources = (g: Game, seat: number) => [
+  ...(cameraAllowed(g, seat) ? [TrackSource.CAMERA] : []),
+  ...(talking(g, seat) ? [TrackSource.MICROPHONE] : []),
+]
 
 // Only the server can request subscriptions. Re-encode known protobuf fields,
 // including on ICE resume, so the SFU never receives client subscription lists.
-export function filterSignal(data: Uint8Array, mic: boolean) {
+export function filterSignal(data: Uint8Array, mic: boolean, camera = true) {
   const msg = SignalRequest.fromBinary(data, { readUnknownFields: false })
   const { message: m } = msg
   if (m.case === 'syncState') m.value.subscription = undefined
   else if (m.case === 'addTrack') {
     if (m.value.type === TrackType.AUDIO && (!mic || m.value.source !== TrackSource.MICROPHONE)) return
-    if (m.value.type === TrackType.VIDEO && m.value.source !== TrackSource.CAMERA) return
+    if (m.value.type === TrackType.VIDEO && (!camera || m.value.source !== TrackSource.CAMERA)) return
   } else if (
     !m.case ||
     ![
@@ -58,31 +60,38 @@ export function media(server: Server, url: string, key: string, secret: string) 
         const grants: Array<() => Promise<unknown>> = []
         const revoke: Array<Promise<unknown>> = []
         for (const p of participants) {
-          const n = Number(p.identity)
-          if (n >= 0) {
-            const audio = talking(g, n)
-            if (audio !== p.permission?.canPublishSources.includes(TrackSource.MICROPHONE)) {
+          const n = seatForMedia(g, Number(p.identity))
+          if (+p.identity >= 0) {
+            const allowed = sources(g, n)
+            const published = p.permission?.canPublishSources || []
+            if (
+              !!allowed.length !== p.permission?.canPublish ||
+              allowed.length !== published.length ||
+              allowed.some((x) => !published.includes(x))
+            ) {
               const update = () =>
                 api.updateParticipant(r.id, p.identity, {
                   permission: {
-                    canPublish: true,
-                    canPublishSources: sources(g, n),
+                    canPublish: !!allowed.length,
+                    canPublishSources: allowed,
                     canSubscribe: true,
                     canPublishData: false,
                   },
                 })
-              if (audio) grants.push(update)
+              if (published.every((x) => allowed.includes(x))) grants.push(update)
               else revoke.push(update())
             }
           }
           const all = participants
             .filter((x) => x !== p)
-            .flatMap((x) => x.tracks.map((t) => ({ owner: Number(x.identity), t })))
+            .flatMap((x) => x.tracks.map((t) => ({ owner: seatForMedia(g, Number(x.identity)), t })))
           const wanted = new Set(
             all
               .filter(
                 ({ owner, t }) =>
-                  canSee(g, n, owner) && (t.type !== TrackType.AUDIO || talking(g, owner)),
+                  n !== -2 &&
+                  canSee(g, n, owner) &&
+                  (t.type === TrackType.AUDIO ? talking(g, owner) : cameraAllowed(g, owner)),
               )
               .map((x) => x.t.sid),
           )
@@ -129,11 +138,12 @@ export function media(server: Server, url: string, key: string, secret: string) 
     }
     const { room, seat } = t
     const access = new AccessToken(key, secret, { identity: String(seat), ttl: 90 })
+    const allowed = sources(room.game, seatForMedia(room.game, seat))
     access.addGrant({
       roomJoin: true,
       room: room.id,
-      canPublish: seat >= 0,
-      canPublishSources: seat >= 0 ? sources(room.game, seat) : [],
+      canPublish: !!allowed.length,
+      canPublishSources: allowed,
       canPublishData: false,
       canSubscribe: true,
     })
@@ -174,7 +184,12 @@ export function media(server: Server, url: string, key: string, secret: string) 
           client.on('message', (data, binary) => {
             if (!binary || lk.readyState !== WebSocket.OPEN) return
             try {
-              const safe = filterSignal(data as Buffer, talking(room.game, seat))
+              const n = seatForMedia(room.game, seat)
+              const safe = filterSignal(
+                data as Buffer,
+                talking(room.game, n),
+                cameraAllowed(room.game, n),
+              )
               if (safe) lk.send(safe)
             } catch {
               close()

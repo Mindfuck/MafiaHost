@@ -15,6 +15,7 @@ export const phases = {
   DEAL: 'Роздача ролей',
   DAY: 'Обговорення',
   SPEECH: 'Промови',
+  DEFENSE: 'Самозахист',
   VOTE: 'Голосування',
   DUEL: 'Перестрілка',
   MAFIA: 'Хід мафії',
@@ -23,7 +24,8 @@ export const phases = {
   DOCTOR: 'Хід лікаря',
   MANIAC: 'Хід маніяка',
   ESCORT: 'Хід спокусниці',
-  DAWN: 'Світанок',
+  WAKE: 'Місто прокидається',
+  DAWN: 'Підсумки ночі',
   GAME_OVER: 'Фінал',
 }
 export type Phase = keyof typeof phases
@@ -45,6 +47,16 @@ export const statuses = {
 export type Status = keyof typeof statuses
 export const qualities = { balance: 'Баланс', low: 'Економ', high: 'Максимум' }
 export const reactions = ['👍', '🤨', '🔎', '👏']
+export const roleIcons: Record<Role, string> = {
+  civil: '🕊️',
+  mafia: '🔫',
+  don: '🎩',
+  sheriff: '⭐',
+  doctor: '🩺',
+  maniac: '🔪',
+  escort: '🌹',
+}
+export const claims = Object.entries(roles).map(([r, label]) => roleIcons[r as Role] + ' ' + label)
 export type Codec = 'av1' | 'vp9' | 'h264'
 export function preset(i = 0) {
   const { title, description, ...p } = presets[i]
@@ -55,7 +67,9 @@ export function preset(i = 0) {
     dayMode: 'AUTO' as Mode,
     nightMode: 'AUTO' as Mode,
     fouls: 4,
-    repeatHeal: false,
+    mustNominate: true,
+    allowPass: true,
+    selfHealLimit: 0,
     selfHeal: true,
     theme: 'noir',
     accent: '#f0444d',
@@ -74,13 +88,30 @@ export interface Player {
   status: Status
   fouls: number
   role?: Role
+  mediaSeat?: number
+  muted?: boolean
+  hidden?: boolean
+  level?: number
 }
 export interface Entry {
   day: number
   phase: Phase
   text: string
 }
+export interface Visit {
+  night: number
+  phase: Phase
+  target: number
+  result: string
+}
 export interface Game {
+  streamer?: number
+  first?: number
+  firstNomination?: number
+  queue?: number[]
+  intro?: boolean
+  nightNumber?: number
+  history?: Record<number, Visit[]>
   players: Player[]
   phase: Phase
   day: number
@@ -98,15 +129,24 @@ export interface Game {
   winner?: string
 }
 export type User = 'host' | 'play' | 'broadcast'
-export interface View extends Omit<Game, 'players' | 'night' | 'intel' | 'votes'> {
+export interface View extends Omit<
+  Game,
+  'players' | 'night' | 'intel' | 'votes' | 'history' | 'lastHeal'
+> {
   id: string
   me: number
   user: User
   settings: Settings
   codec: Codec
   serverTime: number
-  players: (Player & { online: boolean; visible: boolean; mic: boolean })[]
+  players: (Player & { online: boolean; visible: boolean; mic: boolean; camera: boolean })[]
   intel: string[]
+  history: Visit[]
+  targetsByActor?: Record<number, number[]>
+  dealOptions?: Role[]
+  nextIssue?: string
+  nextNight?: Phase
+  nightSummary?: string[]
   votes: Record<number, number>
   actions: Record<number, number>
   actors: number[]
@@ -123,13 +163,14 @@ export const alive = (p: Player) => p.status === 'ALIVE'
 export function talking(g: Game, seat: number) {
   if (seat === 0) return true
   const p = g.players.find((x) => x.seat === seat)
-  if (!p) return false
+  if (!p || p.muted || g.phase === 'DEAL') return false
+  if (!alive(p)) return g.streamer === seat && p.status !== 'ELIMINATED_DISCONNECT'
   if (g.phase === 'GAME_OVER') return true
-  if (!alive(p)) return false
   switch (g.phase) {
     case 'LOBBY':
     case 'DAY':
       return true
+    case 'DEFENSE':
     case 'SPEECH':
       return seat === g.speaker
     case 'DUEL':
@@ -141,8 +182,32 @@ export function talking(g: Game, seat: number) {
       return false
   }
 }
+// Keep the SFU identity stable when a host swaps seat numbers in the lobby.
+export function mediaSeat(g: Pick<Game, 'players'>, seat: number) {
+  return g.players.find((p) => p.seat === seat)?.mediaSeat ?? seat
+}
+export function seatForMedia(g: Game, id: number) {
+  return id <= 0 ? id : (g.players.find((p) => (p.mediaSeat ?? p.seat) === id)?.seat ?? -2)
+}
+export function cameraAllowed(g: Game, seat: number) {
+  if (seat === 0) return true
+  const p = g.players.find((x) => x.seat === seat)
+  return (
+    !!p &&
+    !p.hidden &&
+    g.phase !== 'DEAL' &&
+    (alive(p) || (g.streamer === seat && p.status !== 'ELIMINATED_DISCONNECT'))
+  )
+}
 export function canSee(g: Game, viewer: number, seat: number) {
-  if (viewer <= 0 || seat === 0 || viewer === seat || !nights.includes(g.phase)) return true
+  if (seat === 0) return true
+  const p = g.players.find((x) => x.seat === seat)
+  if (!p || g.phase === 'DEAL') return false
+  if (!alive(p))
+    return (
+      g.streamer === seat && p.status !== 'ELIMINATED_DISCONNECT' && (viewer === -1 || viewer === seat)
+    )
+  if (viewer <= 0 || viewer === seat || !nights.includes(g.phase)) return true
   return (
     ['MAFIA', 'DON'].includes(g.phase) &&
     [seat, viewer].every((n) => g.players.some((p) => p.seat === n && alive(p) && isMob(p.role)))
@@ -159,6 +224,7 @@ export type Health = {
   local: boolean
   localOnly: boolean
   tunnel: boolean
+  tunnelState: 'local' | 'ready' | 'starting' | 'checking' | 'late' | 'stopped'
   settings: Settings
   network: Network
   issues: string[]

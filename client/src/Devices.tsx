@@ -14,7 +14,7 @@ import { Brand } from './main'
 import { testSpeakers } from './sound'
 import { note } from './diagnostics'
 
-export type Devices = { cam: boolean; mic: boolean; audio: string; video: string }
+export type Devices = { clean?: boolean; cam: boolean; mic: boolean; audio: string; video: string }
 type Kind = 'audio' | 'video'
 const labels = { audio: 'Мікрофон', video: 'Камера' }
 const defaults = {
@@ -41,7 +41,7 @@ function describe(error: unknown) {
 }
 
 // Each request owns one input. Never restart the working input to retry the other one.
-function useInput(kind: Kind, enabled: boolean, id: string) {
+function useInput(kind: Kind, enabled: boolean, id: string, clean = true) {
   const device = kind === 'video' ? 'camera' : 'mic'
   const [attempt, setAttempt] = useState(0)
   const [result, set] = useState<{ id?: string; track?: MediaStreamTrack; error?: string }>({})
@@ -53,7 +53,11 @@ function useInput(kind: Kind, enabled: boolean, id: string) {
     async function open() {
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          [kind]: { ...defaults[kind], deviceId: id ? { exact: id } : undefined },
+          [kind]: {
+            ...defaults[kind],
+            ...(kind === 'audio' ? { noiseSuppression: clean, autoGainControl: clean } : {}),
+            deviceId: id ? { exact: id } : undefined,
+          },
         })
         if (closed) {
           stream.getTracks().forEach((t) => t.stop())
@@ -75,13 +79,29 @@ function useInput(kind: Kind, enabled: boolean, id: string) {
         }
       }
     }
+    // Mobile browsers may end or permanently mute the capture while suspended.
+    let timer = 0
+    function recover() {
+      clearTimeout(timer)
+      if (document.hidden) return
+      timer = window.setTimeout(() => {
+        const track = stream?.getTracks()[0]
+        if (!closed && !document.hidden && track && (track.readyState === 'ended' || track.muted))
+          setAttempt((n) => n + 1)
+      }, 1600)
+    }
+    document.addEventListener('visibilitychange', recover)
+    window.addEventListener('pageshow', recover)
     void open()
     return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', recover)
+      window.removeEventListener('pageshow', recover)
       closed = true
       if (stream) note(`${device}.off`)
       stream?.getTracks().forEach((t) => t.stop())
     }
-  }, [kind, enabled, id, attempt])
+  }, [kind, enabled, id, attempt, clean])
   const track =
     enabled && result.id === id && result.track?.readyState === 'live' ? result.track : undefined
   return {
@@ -93,9 +113,9 @@ function useInput(kind: Kind, enabled: boolean, id: string) {
   }
 }
 
-export function useInputs(d: Devices, active: boolean, allowMic: boolean) {
-  const video = useInput('video', active && d.cam, d.video)
-  const audio = useInput('audio', active && allowMic && d.mic, d.audio)
+export function useInputs(d: Devices, active: boolean, allowMic: boolean, allowCamera = true) {
+  const video = useInput('video', active && allowCamera && d.cam, d.video)
+  const audio = useInput('audio', active && allowMic && d.mic, d.audio, d.clean)
   return { video, audio }
 }
 type Inputs = ReturnType<typeof useInputs>
@@ -315,6 +335,14 @@ export function DeviceCheck({
           </select>
         ))}
       </div>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={devices.clean !== false}
+          onChange={(e) => edit({ ...devices, clean: e.target.checked })}
+        />
+        Шумозаглушення й автогучність голосу
+      </label>
       {mic.track ? (
         <MicTest key={mic.track.id} track={mic.track} />
       ) : (

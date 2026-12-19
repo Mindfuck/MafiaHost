@@ -1,0 +1,60 @@
+name: Portable apps
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, win]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: launcher/go.mod
+          cache-dependency-path: launcher/go.sum
+      - run: npm ci
+      - run: npm run build
+      - run: python3 infra/package.py ${{ matrix.platform }}
+      - run: unzip -tq release/MafiaHost-${{ matrix.platform }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MafiaHost-${{ matrix.platform }}
+          path: release/MafiaHost-${{ matrix.platform }}.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - if: matrix.platform == 'linux'
+        run: npx playwright install --with-deps --only-shell chromium
+      - if: matrix.platform == 'linux'
+        name: Test the packaged server and clients
+        env:
+          LOCAL_ONLY: 1
+          NO_BROWSER: 1
+          BASE_URL: http://127.0.0.1:3000
+        run: |
+          unzip -q release/MafiaHost-linux.zip -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/MafiaHost/MafiaHost" &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for attempt in {1..45}; do
+            if curl -fsS -H "x-mafia: setup" "$BASE_URL/api/setup" | grep -q '"live":true'; then break; fi
+            sleep 1
+          done
+          node tests/lobby.mjs
+          node tests/browser.mjs
+          node tests/devices.mjs
+          node tests/annotations.mjs
+          curl -fsS -H "x-mafia: setup" -H "Content-Type: application/json" -d '{}' "$BASE_URL/api/stop"
+          wait "$pid"
+          trap - EXIT

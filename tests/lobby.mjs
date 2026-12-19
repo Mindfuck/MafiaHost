@@ -5,6 +5,7 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3000'
 const headers = { 'x-mafia': 'setup', 'content-type': 'application/json' }
 const { settings } = await (await fetch(base + '/api/setup', { headers })).json()
 settings.seats = 4
+settings.peaceful = true
 settings.roles = { ...settings.roles, mafia: 0, don: 1, sheriff: 1, doctor: 0, escort: 0, maniac: 0 }
 const links = await (
   await fetch(base + '/api/create', { headers, method: 'POST', body: JSON.stringify(settings) })
@@ -72,18 +73,26 @@ try {
   assert.notEqual(replacement.token, first.token)
   await join('Чарлі')
   await join('Дана')
+  const swapped = await act({ type: 'swap', seat: 1, target: 2 }, (v) =>
+    v.players.some((p) => p.seat === 1 && p.name === 'Олег'),
+  )
+  assert.equal(swapped.players.at(-1).seat, 0)
+  assert.equal(swapped.players[0].mediaSeat, 2)
+  await act({ type: 'swap', seat: 1, target: 2 }, (v) =>
+    v.players.some((p) => p.seat === 2 && p.name === 'Олег'),
+  )
   const dealt = await act({ type: 'next' }, (v) => v.phase === 'DEAL')
   assert.ok(dealt.locked)
   const refused = event(host, 'warning')
   host.emit('act', { type: 'lock', value: false })
   assert.ok(await refused)
-  await act({ type: 'phase', value: 'SPEECH' }, (v) => v.phase === 'SPEECH')
+  for (const phase of ['MAFIA', 'DAY', 'SPEECH']) await act({ type: 'next' }, (v) => v.phase === phase)
   const out = event(back.socket, 'kicked')
   const after = await act({ type: 'remove', seat: 2 }, (v) => v.kicked?.includes(2))
   await out
   assert.equal(after.players.length, 5)
-  assert.equal(after.players[2].status, 'ELIMINATED_DISCONNECT')
-  assert.equal(after.players[2].online, false)
+  assert.equal(after.players.find((p) => p.seat === 2).status, 'ELIMINATED_DISCONNECT')
+  assert.equal(after.players.find((p) => p.seat === 2).online, false)
   assert.match((await join('Пізній гість')).error, /вже почалася/)
   await act({ type: 'undo' }, (v) => v.redo && v.kicked?.includes(2))
   assert.match((await join('', second.token)).error, /недійсне/)

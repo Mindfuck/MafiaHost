@@ -25,7 +25,7 @@ func run() {
 	stopped := make(chan struct{})
 	systray.Run(func() {
 		systray.SetTemplateIcon(icon, icon)
-		systray.SetTooltip("MafiaHost")
+		systray.SetTooltip("Мафія")
 		systray.CreateMenu()
 		systray.AddMenuItem("Відкрити панель", "").Click(func() { go openPanel() })
 		systray.AddMenuItem("Вийти", "").Click(systray.Quit)

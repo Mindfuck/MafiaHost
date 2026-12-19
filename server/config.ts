@@ -42,7 +42,9 @@ export const settingsSchema = z
     nightMode: z.enum(Object.keys(modes) as [keyof typeof modes]),
     peaceful: flag,
     reveal: flag,
-    repeatHeal: flag,
+    mustNominate: flag.default(true),
+    allowPass: flag.default(true),
+    selfHealLimit: z.int().min(0).max(99).default(0),
     selfHeal: flag,
     spoilers: flag,
     effects: flag,
@@ -82,6 +84,7 @@ export const config = read('host-config', {
   settings: preset() as Settings,
   network: blank,
 })
+config.settings = { ...preset(), ...config.settings }
 save('host-config', config)
 export const portable = process.env.MAFIA_PORTABLE === '1'
 const bin = (name: string) =>
@@ -105,8 +108,18 @@ export function stop() {
   tunnel?.kill()
   live?.kill()
 }
+let tunnelSince = Date.now()
+let tunnelFailed = false
+export function tunnelStatus() {
+  if (!hasTunnel && !publicUrl) return 'local'
+  if (tunnelFailed) return 'stopped'
+  if (Date.now() - tunnelSince > 90000) return 'late'
+  return publicUrl ? 'checking' : 'starting'
+}
 export function openTunnel(port: number, quick = false) {
   if (!hasTunnel) return
+  tunnelSince = Date.now()
+  tunnelFailed = false
   const { domain, token } = config.network
   const named = !quick && domain && token
   tunnel?.kill()
@@ -124,7 +137,10 @@ export function openTunnel(port: number, quick = false) {
   proc.stderr.on('data', parse)
   proc.stdout.on('data', parse)
   const gone = () => {
-    if (tunnel === proc) publicUrl = ''
+    if (tunnel === proc) {
+      publicUrl = ''
+      tunnelFailed = true
+    }
   }
   proc.on('exit', gone).on('error', gone)
 }

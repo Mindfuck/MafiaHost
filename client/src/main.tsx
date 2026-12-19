@@ -11,7 +11,7 @@ export function Brand() {
   return (
     <div className="brand">
       <img src="/hat.svg" alt="" />
-      MAFIA<span>HOST</span>
+      Мафія
     </div>
   )
 }

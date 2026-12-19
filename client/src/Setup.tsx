@@ -63,7 +63,7 @@ function Updates({ lock }: { lock: (v: boolean) => void }) {
       if (install && info?.tag === next.tag && next.available && next.status === 'idle') {
         if (
           window.confirm(
-            'Оновити MafiaHost до ' +
+            'Оновити «Мафію» до ' +
               next.tag +
               '?\nАктивних підключень — ' +
               next.connected +
@@ -109,10 +109,10 @@ function Updates({ lock }: { lock: (v: boolean) => void }) {
   }
   const note = error || info?.message
   return (
-    <section className="box updates" aria-label="Оновлення MafiaHost">
+    <section className="box updates" aria-label="Оновлення гри">
       <div className="row between wrapline">
         <div aria-live="polite">
-          <strong>MafiaHost {info && 'v' + info.current}</strong>
+          <strong>Мафія {info && 'v' + info.current}</strong>
           {active ? (
             <small>{labels[info.status]}</small>
           ) : info?.available ? (
@@ -145,7 +145,7 @@ function Updates({ lock }: { lock: (v: boolean) => void }) {
       )}
       {active && retry > 35 && (
         <p className="warn">
-          Немає зв’язку. Відкрийте майстер із меню MafiaHost або запустіть програму повторно.
+          Немає зв’язку. Відкрийте майстер із меню «Мафія» або запустіть програму повторно.
         </p>
       )}
       {note && (
@@ -330,7 +330,48 @@ const checklist = [
   'OBS показує сцену без пульта',
   'Музика тихіша за голоси',
 ]
-function Help() {
+function TunnelGuide({ port = 3000 }: { port?: number }) {
+  return (
+    <div className="tunnel-guide">
+      <ol>
+        <li>Додайте власний домен у Cloudflare й дочекайтеся активації DNS.</li>
+        <li>
+          У{' '}
+          <a href="https://dash.cloudflare.com/" target="_blank" rel="noreferrer">
+            панелі Cloudflare
+          </a>{' '}
+          перейдіть у Networking → Tunnels. Натисніть Create a tunnel, дайте тунелю назву й виберіть
+          систему.
+        </li>
+        <li>
+          Із команди встановлення скопіюйте лише токен після <code>--token</code> або{' '}
+          <code>service install</code>. Програма вже містить cloudflared. Збережіть токен у таємниці.
+        </li>
+        <li>
+          У майстрі вкажіть майбутнє ім’я сайту, наприклад <code>game.example.org</code>, і токен.
+          Натисніть «Зберегти та перевірити». Зачекайте підключення у Cloudflare.
+        </li>
+        <li>
+          Виберіть тунель, далі Routes → Add route → Published application. Укажіть піддомен{' '}
+          <code>game</code>, свій домен і сервіс HTTP з адресою <code>127.0.0.1:{port}</code>. Збережіть
+          маршрут.
+        </li>
+        <li>
+          Дочекайтеся зеленого статусу HTTPS. Якщо порт майстра змінився, виправте його в маршруті. Для
+          медіа окремо потрібен доступ до LiveKit або TURN.
+        </li>
+      </ol>
+      <a
+        href="https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/"
+        target="_blank"
+        rel="noreferrer"
+      >
+        Інструкція Cloudflare
+      </a>
+    </div>
+  )
+}
+function Help({ port }: { port?: number }) {
   return (
     <article>
       <h3>1. Запуск</h3>
@@ -339,16 +380,8 @@ function Help() {
         брандмауері. Дочекайтеся зелених індикаторів і перевірте камеру з іншої мережі. Для прямого
         зв’язку потрібен доступ до UDP 7882 або TCP 7881. HTTPS-тунель передає сайт і сигналізацію.
       </p>
-      <h3>2. Власний домен</h3>
-      <p>
-        У{' '}
-        <a href="https://one.dash.cloudflare.com/" target="_blank">
-          Cloudflare One
-        </a>{' '}
-        створіть Cloudflared Tunnel і публічний маршрут до HTTP 127.0.0.1 на порту майстра. Скопіюйте
-        значення після --token, вставте його й домен у мережеві налаштування. Для випадкової адреси
-        залиште обидва поля порожніми.
-      </p>
+      <h3>2. Постійна адреса гри</h3>
+      <TunnelGuide port={port} />
       <h3>3. TURN</h3>
       <p>
         Якщо гостям заважає NAT, додайте URL, логін і пароль від coturn або провайдера. Використовуйте
@@ -404,6 +437,9 @@ export default function Setup() {
     [copied, copy] = useState(''),
     [done, mark] = useState<number[]>([]),
     [turn, test] = useState(''),
+    [turnOK, setTurnOK] = useState(false),
+    [started, begin] = useState(Date.now()),
+    [now, tick] = useState(Date.now()),
     [expanded, expand] = useState(false)
   const busy = running || installing
   const update = (v: Partial<Settings>) => set({ ...s, ...v })
@@ -426,22 +462,37 @@ export default function Setup() {
       set(value.settings)
     }
     if (value.network.turn) {
-      test('Перевіряємо TURN…')
+      setTurnOK(false)
+      test('Перевіряємо підключення до TURN…')
+      const ok = await probeTurn(value.network).catch(() => false)
+      setTurnOK(ok)
       test(
-        (await probeTurn(value.network).catch(() => false))
-          ? 'TURN виділив адресу для ретрансляції'
-          : 'TURN не відповідає. Перевірте адресу й пароль.',
+        ok
+          ? 'TURN готовий до ретрансляції'
+          : 'TURN недоступний. Перевірте адресу й пароль або приберіть необов’язкові параметри TURN.',
       )
-    } else test('')
+    } else {
+      test('')
+      setTurnOK(true)
+    }
   }
+  const local = h?.tunnelState === 'local'
+  const ready = !!h?.live && (local || h.public) && turnOK && !err
+  const elapsed = Math.max(0, Math.floor((now - started) / 1000))
+  const delayed = h?.tunnelState === 'late' || h?.tunnelState === 'stopped'
   useEffect(() => {
     void run(() => refresh(true))
   }, [])
   useEffect(() => {
-    if (!h || step || busy || (h.live && (!h.tunnel || h.public))) return
-    const t = setTimeout(() => void run(() => refresh()), 8000)
+    if (step || ready) return
+    const id = setInterval(() => tick(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [step, ready])
+  useEffect(() => {
+    if (step || busy || ready) return
+    const t = setTimeout(() => void run(() => refresh(!h)), delayed ? 8000 : 3500)
     return () => clearTimeout(t)
-  }, [h, busy, step])
+  }, [h, busy, step, ready, delayed])
   const settings = Object.keys(s.roles) as (keyof Settings['roles'])[]
   const civilians = s.seats - Object.values(s.roles).reduce((a, b) => a + b, 0)
   const valid =
@@ -463,7 +514,8 @@ export default function Setup() {
   const questions = {
     peaceful: 'Перша ніч без убивств',
     reveal: 'Показувати ролі вибулих',
-    repeatHeal: 'Лікувати того самого двічі поспіль',
+    mustNominate: 'Перший промовець зобов’язаний висунути кандидата',
+    allowPass: 'Мафія може відмовитися від пострілу',
     selfHeal: 'Лікар може врятувати себе',
     spoilers: 'Показувати всі ролі в OBS',
     effects: 'Анімації вибуття',
@@ -472,7 +524,12 @@ export default function Setup() {
     compat: 'Лише H.264',
   }
   const fields = Object.keys(questions) as (keyof typeof questions)[]
-  const numberInput = (field: 'seats' | 'fouls' | 'speech', label: string, min: number, max: number) => (
+  const numberInput = (
+    field: 'seats' | 'fouls' | 'speech' | 'selfHealLimit',
+    label: string,
+    min: number,
+    max: number,
+  ) => (
     <label>
       {label}
       <input
@@ -491,7 +548,7 @@ export default function Setup() {
       sub: h ? 'Локальний порт ' + h.port : 'Локальне підключення',
       ok: !!h,
       status: 'Працює',
-      bad: 'Немає зв’язку',
+      bad: err ? 'Недоступний' : 'Підключаємося…',
     },
     {
       icon: Video,
@@ -499,15 +556,22 @@ export default function Setup() {
       sub: 'Відео та звук у реальному часі',
       ok: h?.live,
       status: 'Підключено',
-      bad: 'Недоступний',
+      bad: elapsed < 90 ? 'Запускається…' : 'Перевірте LiveKit',
     },
     {
       icon: Globe,
       title: 'Публічний HTTPS-тунель',
-      sub: h?.url || 'Cloudflare Tunnel',
-      ok: h?.public,
-      status: 'Активний',
-      bad: h?.url ? 'Немає відповіді' : h?.tunnel ? 'Очікування' : 'Локально',
+      sub: local ? 'Публічне посилання не потрібне' : h?.url || 'Cloudflare Tunnel',
+      ok: local || h?.public,
+      status: local ? 'Локальна гра' : 'Активний',
+      bad:
+        h?.tunnelState === 'stopped'
+          ? 'Зупинено'
+          : delayed
+            ? 'Триває довше'
+            : h?.url
+              ? 'Перевіряємо HTTPS…'
+              : 'Створюємо тунель…',
     },
   ]
   if (dialog === 'stopped')
@@ -543,7 +607,7 @@ export default function Setup() {
       <main className="wrap">
         <section className="hero">
           <div className="eyebrow">
-            <span /> MAFIAHOST STUDIO
+            <span /> СТУДІЯ ВЕДУЧОГО
           </div>
           <h1>Майстер запуску</h1>
           <p>Підготуйте кімнату для гри в Мафію наживо</p>
@@ -582,11 +646,19 @@ export default function Setup() {
                     <small>{sub}</small>
                   </div>
                   <span className={'status ' + (ok ? 'good' : 'warn')}>
-                    <i />
-                    {!h && busy ? 'Перевірка' : ok ? status : bad}
+                    {!ok && !delayed && !err ? <RefreshCw className="spin" /> : <i />}
+                    {ok ? status : bad}
                   </span>
                 </div>
               ))}
+              {!ready && (
+                <p className="check-wait" role="status">
+                  {elapsed} с ·{' '}
+                  {h && !local && !h.public
+                    ? 'Створення тунелю та перевірка HTTPS можуть зайняти кілька хвилин. Зачекайте, перевірка повторюється автоматично.'
+                    : 'Перевіряємо служби. Перехід відкриється, коли вони будуть готові.'}
+                </p>
+              )}
             </section>
             <details open={expanded} onToggle={(e) => expand(e.currentTarget.open)} className="box net">
               <summary>
@@ -594,6 +666,12 @@ export default function Setup() {
                 Власний домен і TURN<span className="optional">Опційно</span>
                 <ChevronDown className="end" />
               </summary>
+              {h?.tunnel && (
+                <details className="pad">
+                  <summary>Як створити постійний тунель і підключити домен</summary>
+                  <TunnelGuide port={h.port} />
+                </details>
+              )}
               {n && (
                 <div className="pad">
                   <p>
@@ -629,6 +707,7 @@ export default function Setup() {
                       disabled={busy}
                       onClick={() =>
                         run(async () => {
+                          begin(Date.now())
                           await api('network', n)
                           await refresh()
                         })
@@ -640,6 +719,7 @@ export default function Setup() {
                       <button
                         onClick={() =>
                           run(async () => {
+                            begin(Date.now())
                             await api('network', 'quick')
                             await refresh()
                           })
@@ -653,6 +733,7 @@ export default function Setup() {
                       onClick={() =>
                         confirm('Скинути мережу та налаштування гри?') &&
                         run(async () => {
+                          begin(Date.now())
                           await api('network', 'reset')
                           await refresh(true)
                         })
@@ -665,9 +746,9 @@ export default function Setup() {
               )}
             </details>
             {h?.reports && <ReportSettings config={h.reports} refresh={() => refresh()} />}
-            {h?.url && !h.public && (
+            {delayed && !h?.public && (
               <p className="alert">
-                Домен не відповів на перевірку. Перевірте токен і маршрут.{' '}
+                Тунель ще не готовий. Перевірте мережу, токен і маршрут або запустіть тимчасовий тунель.{' '}
                 <button className="small" onClick={() => expand(true)}>
                   Редагувати
                 </button>{' '}
@@ -676,6 +757,7 @@ export default function Setup() {
                     className="small"
                     onClick={() =>
                       run(async () => {
+                        begin(Date.now())
                         await api('network', 'quick')
                         await refresh()
                       })
@@ -693,6 +775,7 @@ export default function Setup() {
             {h?.recent && (
               <button
                 className="resume"
+                disabled={busy || !ready}
                 onClick={() => {
                   link(h.recent)
                   go(2)
@@ -784,6 +867,8 @@ export default function Setup() {
                 <ChevronDown className="end" />
               </summary>
               <div className="fields">
+                {s.selfHeal &&
+                  numberInput('selfHealLimit', 'Самолікування за гру · 0 без обмежень', 0, 99)}
                 {fields.map((k) => (
                   <label className="row" key={k}>
                     <input type="checkbox" checked={s[k]} onChange={() => update({ [k]: !s[k] })} />
@@ -910,7 +995,11 @@ export default function Setup() {
               Якщо Windows запитає про доступ до мережі, натисніть «Дозволити».
             </div>
           )}
-          <button className="primary" disabled={busy || !h || (step === 1 && !valid)} onClick={next}>
+          <button
+            className="primary"
+            disabled={busy || !h || (step === 0 && !ready) || (step === 1 && !valid)}
+            onClick={next}
+          >
             {['Далі', 'Створити кімнату', 'Далі', 'Перейти в пульт ведучого'][step]}
             <ArrowRight />
           </button>
@@ -937,7 +1026,7 @@ export default function Setup() {
               </button>
             </>
           ) : dialog === 'help' ? (
-            <Help />
+            <Help port={h?.port} />
           ) : (
             <div className="center">
               <QRCodeSVG value={dialog} marginSize={4} size={256} />

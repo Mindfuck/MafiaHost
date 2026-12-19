@@ -1410,3 +1410,377 @@ time {
     flex: 1;
   }
 }
+
+/* The role vignette belongs to the local player. It is not part of the OBS scene. */
+.table {
+  position: relative;
+  isolation: isolate;
+}
+.role-scene {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at right, #49292b, #101013 74%);
+  pointer-events: none;
+}
+.role-scene .art {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: min(95vh, 85vw);
+  transform: translateY(-50%);
+  opacity: 0.48;
+  mask-image: linear-gradient(to right, transparent, #000 88%);
+}
+.table .role-badge {
+  gap: 8px;
+  padding: 4px 12px 4px 4px;
+  border-color: #947047;
+  background: #241b17;
+  color: #ffdea0;
+}
+.role-badge .art {
+  height: 100%;
+  border-radius: 5px;
+}
+.tile {
+  cursor: default;
+}
+.tile.editable {
+  cursor: pointer;
+}
+.tile.presenter {
+  --mark: #e8bb76;
+}
+.tile.mob {
+  --mark: #fa4751;
+}
+.tile.clear {
+  --mark: #59d4b2;
+}
+.tile.visited {
+  --mark: #8faae9;
+}
+.tile.streamer {
+  --mark: #d7b17a;
+}
+.tile:is(.presenter, .mob, .clear, .visited, .streamer):before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  pointer-events: none;
+  z-index: 1;
+  border-radius: 7px;
+  background:
+    linear-gradient(var(--mark), var(--mark)) left top/11% 1px,
+    linear-gradient(var(--mark), var(--mark)) right top/11% 1px,
+    linear-gradient(var(--mark), var(--mark)) left bottom/11% 1px,
+    linear-gradient(var(--mark), var(--mark)) right bottom/11% 1px;
+  background-repeat: no-repeat;
+}
+.tile.presenter .topline span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #ffdc9c;
+  background: #21170eea;
+  box-shadow: 0 0 0 1px #d4ad6c88;
+}
+.tile.presenter .topline span svg {
+  color: #ffd18c;
+  width: 1em;
+  height: 1em;
+  background: transparent;
+  padding: 0;
+}
+.farewell {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5cqmin;
+  color: #f2d4a0;
+  background:
+    linear-gradient(#0d0c0b88, #1f131053 45%, #0b0909df),
+    url('/assets/themes/noir/city.png') 82% 50% / cover;
+  box-shadow: inset 0 0 40cqmin #080607ad;
+}
+.farewell:before {
+  content: '';
+  inset: 4cqmin;
+  position: absolute;
+  border: 1px solid #e8c58374;
+  border-radius: 4px;
+}
+.seal {
+  display: grid;
+  place-items: center;
+  width: 27cqmin;
+  height: 27cqmin;
+  border: 1px solid #dda866;
+  outline: 1px solid #cda572;
+  outline-offset: 3px;
+  background: #160f0ee3;
+  transform: rotate(45deg);
+  box-shadow: 0 0 20px #070607;
+}
+.seal svg {
+  width: 19cqmin;
+  height: 19cqmin;
+  transform: rotate(-45deg);
+  stroke-width: 1.4;
+}
+.farewell strong,
+.on-air {
+  padding: 2px 10px;
+  background: #120f0eea;
+  color: #f2d4a0;
+  font: 600 clamp(10px, 8cqmin, 30px) Oswald;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+  text-align: center;
+}
+.on-air {
+  position: absolute;
+  bottom: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 100%;
+}
+.departed .caption em {
+  background: #5e3b31;
+  color: #ffdcb2;
+}
+.note-strip,
+.visits {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  gap: 3px;
+  bottom: calc(7% + clamp(14px, 8cqmin, 24px));
+  right: 3%;
+  max-width: 94%;
+  overflow: auto;
+  scrollbar-width: thin;
+  border-radius: 8px;
+  background: #0c0b0ed6;
+  padding: 3px;
+}
+.table .note-strip button {
+  font-size: clamp(12px, 7cqmin, 18px);
+  line-height: 1;
+  height: clamp(22px, 12cqmin, 32px);
+  min-width: 0;
+  width: clamp(22px, 12cqmin, 32px);
+  flex: none;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+}
+.table .note-strip button:hover,
+.table .note-strip button[aria-pressed='true'] {
+  border-color: #ffda9a;
+  background: #754e22;
+}
+.visits {
+  top: calc(5% + clamp(22px, 9cqmin, 36px));
+  bottom: auto;
+  left: 3%;
+  right: auto;
+  color: #f7d6a6;
+  font-size: clamp(10px, 6cqmin, 15px);
+  white-space: nowrap;
+}
+.visits span {
+  padding: 0 5px;
+  border-left: 2px solid var(--mark);
+}
+@container (max-height:140px) {
+  .note-strip {
+    bottom: 3%;
+    right: 3%;
+    max-width: 50%;
+    gap: 0;
+  }
+  .tile:has(.note-strip) .caption {
+    right: 55%;
+  }
+  .tile:has(.note-strip) .caption em {
+    display: none;
+  }
+  .visits {
+    top: 32%;
+  }
+  .farewell strong {
+    font-size: 9px;
+  }
+  .tile .topline {
+    flex-wrap: nowrap;
+  }
+  .tile.presenter .topline span svg {
+    display: none;
+  }
+}
+.bubble.claim {
+  left: 50%;
+  top: 43%;
+  text-shadow: 0 1px #000;
+  font-size: clamp(11px, 10cqmin, 32px);
+  border: 1px solid #d6b374;
+  background: #1d1713f5;
+  color: #ffe2ad;
+  border-radius: 10px;
+  white-space: nowrap;
+  padding: 5px 9px;
+}
+.claims {
+  position: absolute;
+  bottom: 16%;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 10px;
+  box-shadow: 0 10px 45px #0009;
+}
+.table .options button {
+  min-width: 34px;
+  width: auto;
+  padding: 0 8px;
+}
+.next-hint,
+.table > small {
+  text-align: center;
+}
+.dealing,
+.decision-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.decision-list span {
+  border: 1px solid #524637;
+  background: #201b17;
+  color: #ebc68e;
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 0.9rem;
+}
+.dealing select {
+  width: auto;
+  max-width: 46%;
+}
+.sound-mixer {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+}
+.sound-mixer .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(75px, 1.2fr) 62px;
+  overflow-wrap: anywhere;
+}
+.sound-mixer .row button {
+  padding: 0 4px;
+  height: 34px;
+}
+.sound-mixer input {
+  width: 100%;
+  min-width: 0;
+}
+.game-links .row {
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.game-links a {
+  color: #ecddd1;
+}
+.tunnel-guide {
+  font-size: 0.94rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.tunnel-guide li {
+  margin-bottom: 8px;
+}
+.tunnel-guide ol {
+  padding-left: 1.4rem;
+}
+.tunnel-guide code {
+  color: #ffc58c;
+}
+.check-wait {
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: #28251f;
+  color: #efc98d;
+}
+.obs .stage {
+  height: 100%;
+}
+.obs .tile:after {
+  background: none;
+}
+@media (max-width: 700px) {
+  .table .controls,
+  .table .options {
+    gap: 5px;
+  }
+  .table .role-badge {
+    padding: 3px 7px;
+    height: 34px;
+  }
+  .table .bar {
+    justify-content: center;
+    padding: 0;
+    gap: 4px 12px;
+  }
+  .table .phase {
+    font-size: 12px;
+  }
+  .table .phase time {
+    font-size: 17px;
+  }
+  .table .receipt {
+    display: none;
+  }
+  .table .controls button.primary {
+    max-width: 100%;
+    font-size: 0.92rem;
+  }
+  .table .decision-list {
+    max-height: 11vh;
+    overflow: auto;
+  }
+  .table .stage {
+    min-height: 110px;
+  }
+  .table {
+    overflow-y: auto;
+  }
+}
+
+.my-role {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #100f12;
+  overflow: hidden;
+}
+.my-role .art {
+  width: min(100cqw, 100cqh);
+  max-height: 100%;
+  mask-image: linear-gradient(to right, transparent, black 15% 85%, transparent);
+}
+.final-line {
+  padding: 0 8px;
+  color: #ffdc9c;
+}

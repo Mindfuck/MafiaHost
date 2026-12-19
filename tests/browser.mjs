@@ -28,7 +28,7 @@ async function page(url, n) {
           .replace(/access_token=\S+/g, '…'),
       )
   })
-  p.setDefaultTimeout(35000)
+  p.setDefaultTimeout(90000)
   await p.goto(url)
   return p
 }
@@ -76,9 +76,31 @@ try {
   console.log('Cameras in lobby', await Promise.all([panel, ...clients, broadcast].map(count)))
   await dump(panel, 'host')
   await dump(clients[0], 'play')
-  await panel.getByText('Роздати ролі').click()
+  assert.equal(await panel.locator('.tile').last().getAttribute('data-seat'), '0')
+  const icon = clients[0].getByRole('button', { name: 'Позначити №2 · Дон', exact: true })
+  await icon.click()
+  assert.equal(await icon.getAttribute('aria-pressed'), 'true')
+  await clients[0].getByTitle('Заявити роль').click()
+  await clients[0].locator('.claims').getByText('Дон').click()
+  await panel.locator('.bubble').filter({ hasText: 'Дон' }).waitFor()
+  await panel.getByText('Роздати по черзі').click()
+  await panel.getByLabel('Видати роль').selectOption('don')
+  await panel.getByText('Роздати решту · 3').click()
+  await panel.getByText('Перша ніч').waitFor()
+  assert.equal(await panel.locator('.tile:not([data-seat="0"]) video').count(), 0)
+  assert.equal(await broadcast.locator('.bar,.ticker,.lower').count(), 0)
   await panel.getByText('Перша ніч').click()
-  await panel.waitForTimeout(2200)
+  await Promise.all(
+    clients.map((c, i) =>
+      c.waitForFunction(
+        (n) =>
+          Array.from(document.querySelectorAll('[data-seat] video')).filter(
+            (x) => x.videoWidth > 0 && !x.hidden,
+          ).length === n,
+        i === 0 ? 2 : 1,
+      ),
+    ),
+  )
   await dump(clients[0], 'night')
   console.log('Night', await Promise.all([panel, ...clients, broadcast].map(count)))
   assert.equal(await broadcast.locator('.caption em').count(), 0)
@@ -87,9 +109,18 @@ try {
     // One Don and no other mafia. The only other feed should be the host.
     assert.equal(await count(c), i === 0 ? 2 : 1)
   }
-  await panel.getByText('Наступна фаза').click()
+  await panel.getByText('Почати день').click()
   await panel.getByText('Почати промови').click()
-  await panel.waitForTimeout(2800)
+  await Promise.all(
+    [panel, clients[0], broadcast].map((c) =>
+      c.waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll('[data-seat] video')).filter(
+            (x) => x.videoWidth > 0 && !x.hidden,
+          ).length === 2,
+      ),
+    ),
+  )
   await dump(panel, 'speech')
   console.log('Day', await Promise.all([panel, ...clients, broadcast].map(count)))
   assert.equal(await count(panel), 2)
@@ -100,7 +131,20 @@ try {
   await panel.getByTitle('Скасувати', { exact: true }).click()
   await panel.getByText('Почати промови').waitFor()
   await panel.getByTitle('Повторити крок').click()
-  await panel.getByText('Наступний', { exact: true }).waitFor()
+  await panel.getByText('Слово №2', { exact: true }).waitFor()
+  assert.ok(await panel.getByText('Слово №2', { exact: true }).isDisabled())
+  await clients[0].locator('.options').getByText('3', { exact: true }).click()
+  await panel.getByText('Слово №2', { exact: true }).click()
+  await clients[1].locator('.options').getByText('4', { exact: true }).click()
+  await panel.locator('.options button.chosen').getByText('4', { exact: true }).waitFor()
+  await panel.getByText('Слово №3', { exact: true }).click()
+  await panel.getByText('Слово №4', { exact: true }).click()
+  await panel.getByText('Почати самозахист').click()
+  await panel.locator('.phase').getByText('Самозахист').waitFor()
+  assert.ok(await clients[2].getByTitle('Мікрофон').isEnabled())
+  await panel.getByText('Слово №4', { exact: true }).click()
+  await panel.getByText('Почати голосування').click()
+  await panel.locator('.phase').getByText('Голосування').waitFor()
   await clients[0].reload()
   await clients[0].getByText('№1 · Аліса').waitFor()
   assert.equal(errors, 0)

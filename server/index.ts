@@ -13,6 +13,7 @@ import {
   config,
   localOnly,
   hasTunnel,
+  tunnelStatus,
   networkSchema,
   openTunnel,
   portable,
@@ -26,6 +27,8 @@ import {
 } from './config'
 import {
   alive,
+  claims,
+  mediaSeat,
   nights,
   preset,
   reactions,
@@ -35,7 +38,7 @@ import {
   type User,
 } from '../shared/model'
 
-type Snapshot = { game: Game; flags: Pick<Settings, 'compat' | 'effects' | 'spoilers'> }
+type Snapshot = { game: Game; flags: Pick<Settings, 'compat' | 'effects' | 'spoilers' | 'nightMode'> }
 type RecordData = {
   id: string
   settings: Settings
@@ -99,6 +102,7 @@ function room(id: string, init?: RecordData) {
   if (existing) return existing
   const stored = init || read<RecordData | null>('game-' + id, null)
   check(stored, 'Кімнату не знайдено')
+  stored.settings = { ...preset(), ...stored.settings }
   const r: Room = {
     ...stored,
     clients: new Map(),
@@ -136,7 +140,12 @@ function revokedSeats(r: Room) {
 
 const snapshot = (r: Room): Snapshot => ({
   game: r.game,
-  flags: { spoilers: r.settings.spoilers, effects: r.settings.effects, compat: r.settings.compat },
+  flags: {
+    nightMode: r.settings.nightMode,
+    spoilers: r.settings.spoilers,
+    effects: r.settings.effects,
+    compat: r.settings.compat,
+  },
 })
 const join = z.object({
   id: z.string(),
@@ -151,7 +160,7 @@ const join = z.object({
 const command = z.object({
   type: z.string().max(32),
   seat: z.int().min(1).max(15).optional(),
-  target: z.int().min(1).max(15).optional(),
+  target: z.int().min(0).max(15).optional(),
   value: z.union([z.int(), z.string().max(60), z.boolean()]).optional(),
 })
 io.on('connection', (sock) => {
@@ -182,10 +191,12 @@ io.on('connection', (sock) => {
         )
         seat = 1
         while (r.game.players.some((p) => p.seat === seat)) seat++
-        check(!r.removing.has(seat), 'Місце звільняється. Спробуйте ще раз за кілька секунд.')
+        let identity = 1
+        while (r.game.players.some((p) => (p.mediaSeat ?? p.seat) === identity)) identity++
+        check(!r.removing.has(identity), 'Місце звільняється. Спробуйте ще раз за кілька секунд.')
         reconnect = secret()
         r.tokens[reconnect] = seat
-        r.game.players.push({ seat, name, status: 'ALIVE', fouls: 0 })
+        r.game.players.push({ seat, mediaSeat: identity, name, status: 'ALIVE', fouls: 0 })
         r.game.players.sort((a, b) => a.seat - b.seat)
         r.past = []
         r.future = []
@@ -196,13 +207,14 @@ io.on('connection', (sock) => {
       current = r
       const reportKey = reports.grant(id, seat)
       r.clients.set(sock, { seat, user, codecs, ticket, reportKey })
-      lk.tickets.set(ticket, { room: r, seat })
+      lk.tickets.set(ticket, { room: r, seat: mediaSeat(r.game, seat) })
       const { turn, username, password } = config.network
       ack({
         reportKey,
         token: reconnect,
         ticket,
         ice: turn ? { urls: turn, username, credential: password } : undefined,
+        obsPath: user === 'host' ? '/broadcast/' + r.id + '#' + r.broadcast : undefined,
         guestUrl: (publicUrl || '') + '/play/' + id,
       })
       r.notify()
@@ -225,7 +237,7 @@ io.on('connection', (sock) => {
       .safeParse(frames)
     if (!result.success) return
     for (const [client, participant] of current.clients) {
-      const frame = result.data.find((f) => f.seat === participant.seat)
+      const frame = result.data.find((f) => f.seat === mediaSeat(current!.game, participant.seat))
       if (frame) client.volatile.emit('videoReceived', frame.sid)
     }
   })
@@ -252,7 +264,8 @@ io.on('connection', (sock) => {
         check(
           me > 0 &&
             Date.now() - reactAt > 2000 &&
-            reactions.includes(String(a.value)) &&
+            (reactions.includes(String(a.value)) || claims.includes(String(a.value))) &&
+            r.game.phase !== 'DEAL' &&
             !nights.includes(r.game.phase) &&
             r.game.players.some((p) => p.seat === me && alive(p)),
         )
@@ -260,7 +273,36 @@ io.on('connection', (sock) => {
         for (const client of r.clients.keys()) client.emit('reaction', { seat: me, value: a.value })
         return
       }
-      if (a.type === 'lock') {
+      if (a.type === 'swap') {
+        const { seat, target } = a
+        check(
+          me === 0 &&
+            r.game.phase === 'LOBBY' &&
+            seat &&
+            target &&
+            target !== seat &&
+            target <= r.settings.seats,
+        )
+        const p = r.game.players.find((p) => p.seat === seat)
+        check(p)
+        const flip = (n: number) => (n === seat ? target : n === target ? seat : n)
+        for (const pl of r.game.players) {
+          pl.mediaSeat ??= pl.seat
+          pl.seat = flip(pl.seat)
+        }
+        r.game.players.sort((a, b) => a.seat - b.seat)
+        for (const [key, n] of Object.entries(r.tokens)) r.tokens[key] = flip(n)
+        for (const [client, member] of r.clients) {
+          if (member.seat !== seat && member.seat !== target) continue
+          member.seat = flip(member.seat)
+          reports.revoke(member.reportKey)
+          member.reportKey = reports.grant(r.id, member.seat)
+          client.emit('reportAccess', member.reportKey)
+        }
+        if (r.game.streamer) r.game.streamer = flip(r.game.streamer)
+        r.past = []
+        r.future = []
+      } else if (a.type === 'lock') {
         check(me === 0 && r.game.phase === 'LOBBY' && typeof a.value === 'boolean')
         r.locked = a.value
       } else if (a.type === 'remove') {
@@ -271,6 +313,7 @@ io.on('connection', (sock) => {
           r.past = []
         }
         r.future = []
+        const identity = mediaSeat(r.game, seat)
         const g = structuredClone(r.game)
         exclude(g, r.settings, seat)
         r.game = g
@@ -281,8 +324,8 @@ io.on('connection', (sock) => {
             c.disconnect(true)
           }
         // Don't let a late SFU removal disconnect the next occupant.
-        r.removing.add(seat)
-        void lk.remove(r.id, seat).finally(() => r.removing.delete(seat))
+        r.removing.add(identity)
+        void lk.remove(r.id, identity).finally(() => r.removing.delete(identity))
       } else if (a.type === 'undo' || a.type === 'redo') {
         check(me === 0)
         const undo = a.type === 'undo'
@@ -393,6 +436,7 @@ app.get('/api/setup', async (req) => {
     public: pub,
     local: !publicUrl,
     tunnel: hasTunnel,
+    tunnelState: pub ? 'ready' : tunnelStatus(),
     localOnly,
     settings,
     network: config.network,
@@ -421,6 +465,10 @@ app.post('/api/network', async (req, reply) => {
 app.post('/api/create', async (req, reply) => {
   const parsed = settingsSchema.safeParse(req.body)
   if (!parsed.success) return reply.code(400).send({ error: 'Перевірте склад ролей і параметри гри.' })
+  if (!(await lk.health()))
+    return reply.code(409).send({ error: 'Дочекайтеся запуску LiveKit у розділі «Система».' })
+  if (tunnelStatus() !== 'local' && !(await external()))
+    return reply.code(409).send({ error: 'HTTPS ще не готовий. Поверніться до перевірки тунелю.' })
   const settings = parsed.data
   const id = Buffer.from(secret(), 'base64url').subarray(0, 6).toString('hex')
   const r = room(id, {

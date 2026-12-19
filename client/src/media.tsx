@@ -9,10 +9,12 @@ import {
   type Participant,
 } from 'livekit-client'
 import type { Socket } from 'socket.io-client'
+import { unlock } from './sound'
 import { note } from './diagnostics'
-import type { Codec, View } from '../../shared/model'
+import { mediaSeat, type Codec, type View } from '../../shared/model'
 export async function capabilities() {
   const codecs: Codec[] = ['h264']
+  if (/Android/i.test(navigator.userAgent)) return codecs
   for (const c of ['vp9', 'av1'] as const) {
     try {
       const contentType = 'video/' + c
@@ -42,6 +44,7 @@ function usePublication(
   source: Track.Source.Camera | Track.Source.Microphone,
 ) {
   const [error, warn] = useState('')
+  const [attempt, republish] = useState(0)
   useEffect(() => {
     warn('')
     if (!room || !input || input.readyState !== 'live') return
@@ -61,7 +64,13 @@ function usePublication(
             : 'Не вдалося передати звук у кімнату',
         )
     })
+    const check = window.setInterval(() => {
+      if (document.hidden || room.state !== 'connected' || cancelled) return
+      const published = me.getTrackPublication(source)?.track?.mediaStreamTrack
+      if (!published || published.readyState === 'ended') republish((i) => i + 1)
+    }, 10000)
     return () => {
+      clearInterval(check)
       cancelled = true
       outgoing.stop()
       void publication
@@ -70,7 +79,7 @@ function usePublication(
         })
         .catch(() => {})
     }
-  }, [room, input, source])
+  }, [room, input, source, attempt])
   return error
 }
 
@@ -134,6 +143,36 @@ function useVideoReceipt(v: View | undefined, room: Room | undefined, socket: So
     : 'Перевіряємо відео…'
 }
 
+// Only route the microphone through Web Audio when a gain adjustment was requested.
+function useGain(input: MediaStreamTrack | undefined, level: number) {
+  const [output, setOutput] = useState<{
+    source: MediaStreamTrack
+    track: MediaStreamTrack
+    gain: GainNode
+  }>()
+  const adjust = level !== 100
+  useEffect(() => {
+    if (!input || !adjust) return
+    const ctx = unlock()
+    const source = ctx.createMediaStreamSource(new MediaStream([input]))
+    const gain = ctx.createGain()
+    const sink = ctx.createMediaStreamDestination()
+    gain.gain.value = level / 100
+    source.connect(gain).connect(sink)
+    const [track] = sink.stream.getAudioTracks()
+    setOutput({ source: input, track, gain })
+    return () => {
+      track.stop()
+      source.disconnect()
+      gain.disconnect()
+      setOutput(undefined)
+    }
+  }, [input, adjust])
+  useEffect(() => {
+    if (output) output.gain.gain.setTargetAtTime(level / 100, output.gain.context.currentTime, 0.02)
+  }, [level, output])
+  return adjust ? (output?.source === input ? output?.track : undefined) : input
+}
 export function useMedia(
   v: View | undefined,
   camera: MediaStreamTrack | undefined,
@@ -141,6 +180,7 @@ export function useMedia(
   socket: Socket | null,
   ticket: string,
   ice: RTCIceServer | undefined,
+  micLevel = 100,
 ) {
   const [room, set] = useState<Room>(),
     [rev, bump] = useState(0),
@@ -149,9 +189,11 @@ export function useMedia(
   const codec = v?.codec,
     quality = v?.settings.quality,
     seat = v?.me
-  const allowed = v?.players.find((p) => p.seat === seat)?.mic
-  const focus = v?.speaker || 0,
-    duel = v?.phase === 'DUEL' ? v.duel.join(',') : ''
+  const self = v?.players.find((p) => p.seat === seat)
+  const audio = useGain(self?.mic ? mic : undefined, micLevel)
+  const allowed = self?.mic
+  const focus = v ? mediaSeat(v, v.speaker) : 0,
+    duel = v?.phase === 'DUEL' ? v.duel.map((n) => mediaSeat(v, n)).join(',') : ''
   useEffect(() => {
     if (!ticket || !codec) return
     let dead = false,
@@ -199,6 +241,74 @@ export function useMedia(
     ])
       r.on(event, tick)
     r.on(RoomEvent.Disconnected, failed)
+    function resync() {
+      if (dead || document.hidden) return
+      socket?.volatile.emit('refreshMedia')
+      void r.startAudio().catch(() => {})
+      void r.startVideo().catch(() => {})
+      tick()
+    }
+    r.on(RoomEvent.Reconnected, resync)
+    let suspendedAt = 0,
+      check = 0
+    const mobile = /Android/i.test(navigator.userAgent)
+    function wake(e: Event) {
+      clearTimeout(check)
+      if (document.hidden) {
+        suspendedAt = Date.now()
+        return
+      }
+      resync()
+      const resume =
+        mobile &&
+        (e.type === 'online' ||
+          e.type === 'pageshow' ||
+          (suspendedAt && Date.now() - suspendedAt > 8000))
+      suspendedAt = 0
+      check = window.setTimeout(
+        () => {
+          if (!dead && !document.hidden && (resume || r.state !== 'connected')) {
+            note('media.retry')
+            retry((n) => n + 1)
+          }
+        },
+        resume ? 400 : 7000,
+      )
+    }
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('online', wake)
+    window.addEventListener('pageshow', wake)
+    // Re-request subscriptions after a stalled decode. Rebuild the peer
+    // connection only if all expected remote video remains frozen.
+    const counts = new WeakMap<RemoteVideoTrack, number>()
+    let stalled = 0,
+      inspecting = false
+    const watchdog = window.setInterval(async () => {
+      if (dead || inspecting || document.hidden || r.state !== 'connected' || !r.canPlaybackVideo) return
+      inspecting = true
+      try {
+        let moving = false,
+          expected = false
+        for (const peer of r.remoteParticipants.values()) {
+          const track = peer.getTrackPublication(Track.Source.Camera)?.videoTrack
+          if (!(track instanceof RemoteVideoTrack) || track.isMuted) continue
+          const stats = await track.getReceiverStats().catch(() => undefined)
+          if (stats?.framesDecoded === undefined) continue
+          expected = true
+          if (stats.framesDecoded !== (counts.get(track) ?? 0)) moving = true
+          counts.set(track, stats.framesDecoded)
+        }
+        if (dead || document.hidden) return
+        stalled = expected && !moving ? stalled + 1 : 0
+        if (stalled === 2) resync()
+        if (stalled >= 4) {
+          note('media.retry')
+          retry((n) => n + 1)
+        }
+      } finally {
+        inspecting = false
+      }
+    }, 6000)
     r.on(RoomEvent.TrackSubscriptionFailed, () => {
       if (dead) return
       socket?.volatile.emit('refreshMedia')
@@ -228,14 +338,25 @@ export function useMedia(
     return () => {
       dead = true
       clearTimeout(timer)
+      clearTimeout(check)
+      clearInterval(watchdog)
+      window.removeEventListener('online', wake)
+      window.removeEventListener('pageshow', wake)
+      document.removeEventListener('visibilitychange', wake)
       set(undefined)
       void r.disconnect()
     }
   }, [ticket, codec, quality, tries])
-  const videoError = usePublication(room, camera, Track.Source.Camera)
+  const videoError = usePublication(
+    room,
+    self?.camera && room?.localParticipant.permissions?.canPublishSources.includes(1)
+      ? camera
+      : undefined,
+    Track.Source.Camera,
+  )
   const audioError = usePublication(
     room,
-    allowed && room?.localParticipant.permissions?.canPublishSources.includes(2) ? mic : undefined,
+    allowed && room?.localParticipant.permissions?.canPublishSources.includes(2) ? audio : undefined,
     Track.Source.Microphone,
   )
   const receipt = useVideoReceipt(v, room, socket)
@@ -300,7 +421,7 @@ export function Camera({ p }: { p?: Participant }) {
     />
   )
 }
-export function Voice({ p, balance }: { p?: Participant; balance: boolean }) {
+export function Voice({ p, balance, volume }: { p?: Participant; balance: boolean; volume: number }) {
   const audio = p?.getTrackPublication(Track.Source.Microphone)?.audioTrack
   const ref = useRef<HTMLAudioElement>(null)
   useEffect(() => {
@@ -308,13 +429,18 @@ export function Voice({ p, balance }: { p?: Participant; balance: boolean }) {
     if (!audio || !el || p?.isLocal) return
     audio.attach(el)
     // Reduce loud peers locally while preserving the remote media.
-    const id = setInterval(() => {
-      el.volume = balance ? Math.min(1, 0.22 / Math.max(0.01, p?.audioLevel || 0)) : 1
-    }, 180)
+    const update = () => {
+      el.volume = Math.min(
+        1,
+        (volume / 100) * (balance ? Math.min(1, 0.22 / Math.max(0.01, p?.audioLevel || 0)) : 1),
+      )
+    }
+    update()
+    const id = setInterval(update, 180)
     return () => {
       clearInterval(id)
       audio.detach(el)
     }
-  }, [audio, balance, p])
+  }, [audio, balance, p, volume])
   return <audio autoPlay ref={ref} />
 }

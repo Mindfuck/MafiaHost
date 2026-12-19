@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { nights, phases, type View } from '../../shared/model'
+import { nights, type View } from '../../shared/model'
 
 let ctx: AudioContext | undefined
 export function unlock() {
   if (!ctx) ctx = new AudioContext()
-  if (ctx.state === 'suspended') void ctx.resume()
+  if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
+  return ctx
 }
 function tone(out: AudioNode, hz: number, time: number, volume: number, delay = 0) {
   const c = ctx!,
@@ -31,6 +32,7 @@ export function useSound(v: View | undefined, seconds: number, duck: boolean) {
   const music = useRef<GainNode>(null),
     fx = useRef<GainNode>(null),
     files = useRef<Record<string, AudioBuffer>>({})
+  const [customFiles, setCustom] = useState<Record<string, string>>({})
   const phase = v?.phase,
     id = v?.id
   const key = 'mafia-audio-' + v?.user
@@ -53,14 +55,23 @@ export function useSound(v: View | undefined, seconds: number, duck: boolean) {
     window.addEventListener('pointerdown', resume)
     fetch('/sounds.json')
       .then((r) => r.json())
-      .then((names: string[]) =>
-        Promise.all(
-          names.map(async (name) => {
-            const buffer = await (await fetch('/assets/' + name)).arrayBuffer()
-            files.current[name.split('.')[0]] = await ctx!.decodeAudioData(buffer)
-          }),
-        ),
-      )
+      .then((names: string[]) => {
+        setCustom(
+          Object.fromEntries(
+            names
+              .filter((n) => n.startsWith('music/'))
+              .map((n) => [n.slice(6).split('.')[0], '/assets/' + n]),
+          ),
+        )
+        return Promise.all(
+          names
+            .filter((n) => n.startsWith('sfx/'))
+            .map(async (name) => {
+              const buffer = await (await fetch('/assets/' + name)).arrayBuffer()
+              files.current[name.split('.')[0]] = await ctx!.decodeAudioData(buffer)
+            }),
+        )
+      })
       .catch(() => {})
     return () => {
       window.removeEventListener('pointerdown', resume)
@@ -86,50 +97,41 @@ export function useSound(v: View | undefined, seconds: number, duck: boolean) {
     tone(fx.current, hz, duration, 0.23)
     tone(fx.current, hz * 1.506, duration * 0.8, 0.11, 0.04)
   }
+  const dark = phase && (nights.includes(phase) || phase === 'WAKE')
+  const score = phase && (customFiles[phase] || '/assets/score/' + (dark ? 'midnight' : 'tram') + '.mp3')
   useEffect(() => {
-    if (!phase || !music.current) return
-    const c = ctx!,
-      track = c.createGain()
-    track.connect(music.current)
-    track.gain.value = 0
-    track.gain.linearRampToValueAtTime(1, c.currentTime + 1.5)
-    const night = nights.includes(phase)
-    if (phase !== 'LOBBY')
-      effect(
-        phase === 'GAME_OVER' ? 'final' : night ? 'night' : 'day',
-        phase === 'GAME_OVER' ? 440 : night ? 123 : 246,
-        2.4,
-      )
-    const root = 82.41 * Math.pow(2, (Object.keys(phases).indexOf(phase) % 7) / 12)
-    let count = 0,
-      custom: AudioBufferSourceNode | undefined
-    const bar = () => {
-      const file = files.current['music/' + phase]
-      if (file && !custom) {
-        custom = c.createBufferSource()
-        custom.buffer = file
-        custom.loop = true
-        custom.connect(track)
-        custom.start()
-      }
-      if (custom) return
-      const bass = root * [1, 0.75, 0.89, 0.667][count++ % 4]
-      tone(track, bass, 5, 0.34)
-      tone(track, bass * 2, 3, 0.09)
-      tone(track, bass * (night ? 2.378 : 2.52), 2.4, 0.12, 1.25)
-      tone(track, bass * 3, 2, 0.09, 2.25)
-    }
-    bar()
-    const interval = setInterval(bar, 4200)
-    return () => {
-      clearInterval(interval)
-      track.gain.setTargetAtTime(0, c.currentTime, 0.38)
-      setTimeout(() => {
-        custom?.stop()
-        track.disconnect()
-      }, 1700)
-    }
+    if (!phase || phase === 'LOBBY') return
+    const name = phase === 'GAME_OVER' ? 'final' : dark ? 'night' : 'day'
+    if (files.current['sfx/' + name]) effect(name, 0, 0)
   }, [phase])
+  useEffect(() => {
+    if (!score || !music.current || !ctx) return
+    const c = ctx,
+      track = c.createGain(),
+      audio = new Audio(score)
+    const source = c.createMediaElementSource(audio)
+    audio.loop = true
+    source.connect(track).connect(music.current)
+    track.gain.value = 0
+    track.gain.linearRampToValueAtTime(1, c.currentTime + 1.2)
+    const play = () => {
+      if (audio.paused) void audio.play().catch(() => {})
+    }
+    play()
+    window.addEventListener('pointerdown', play)
+    return () => {
+      window.removeEventListener('pointerdown', play)
+      track.gain.cancelScheduledValues(c.currentTime)
+      track.gain.setTargetAtTime(0, c.currentTime, 0.21)
+      setTimeout(() => {
+        audio.pause()
+        audio.removeAttribute('src')
+        audio.load()
+        source.disconnect()
+        track.disconnect()
+      }, 980)
+    }
+  }, [score, id])
   const fouls = v?.players.reduce((n, p) => n + p.fouls, 0) || 0,
     prior = useRef(0)
   useEffect(() => {

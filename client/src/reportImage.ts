@@ -42,12 +42,14 @@ export async function prepare(file: File) {
 export function copyTable(table: HTMLElement) {
   const copy = table.cloneNode(true) as HTMLElement
   copy
-    .querySelectorAll('video,audio,canvas,iframe,.cover,.deal,.art,.vector,input,textarea')
+    .querySelectorAll(
+      'video,audio,canvas,iframe,.cover,.deal,.art,.vector,.note-strip,.visits,.role-scene,.my-role,.private-note,input,textarea',
+    )
     .forEach((el) => el.remove())
   copy.querySelectorAll('[data-private]').forEach((el) => {
     el.textContent = '••••'
   })
-  copy.querySelectorAll('.tile').forEach((tile) => tile.classList.remove('mark1', 'mark2', 'mark3'))
+  copy.querySelectorAll('.tile').forEach((tile) => tile.classList.remove('mob', 'clear', 'visited'))
   const selects = table.querySelectorAll('select')
   copy.querySelectorAll('select').forEach((el, i) => {
     el.selectedIndex = selects[i].selectedIndex

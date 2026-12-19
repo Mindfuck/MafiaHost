@@ -67,7 +67,8 @@ def build_app(root, release, download, copy_resources):
         copy_resources(resources)
         make_icon(resources, tmp)
         info = {
-            'CFBundleName': 'MafiaHost',
+            'CFBundleName': 'Мафія',
+            'CFBundleDisplayName': 'Мафія',
             'CFBundleExecutable': 'MafiaHost',
             'CFBundleIdentifier': 'com.github.mindfuck.mafiahost',
             'CFBundlePackageType': 'APPL',
@@ -76,7 +77,7 @@ def build_app(root, release, download, copy_resources):
             'CFBundleVersion': version,
             'LSMinimumSystemVersion': env['MACOSX_DEPLOYMENT_TARGET'],
             'LSUIElement': True,
-            'NSLocalNetworkUsageDescription': 'MafiaHost підключає камери й мікрофони учасників гри.',
+            'NSLocalNetworkUsageDescription': 'Мафія підключає камери й мікрофони учасників гри.',
         }
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
         build_helper('livekit/livekit', LIVEKIT_COMMIT, LIVEKIT_SHA,

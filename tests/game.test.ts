@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { apply, exclude, lobby, project, winners } from '../server/game'
-import { canSee, preset, talking, type Action, type Role } from '../shared/model'
+import { cameraAllowed, canSee, preset, talking, type Action, type Role } from '../shared/model'
 import { SignalRequest, TrackSource, TrackType } from '@livekit/protocol'
 import { filterSignal } from '../server/media'
 
@@ -53,6 +53,11 @@ test('night subscriptions and per-socket private state do not reveal checks', ()
   assert.deepEqual(project(g, s, 'broadcast', -1, []).actors, [])
   assert.equal(project(g, s, 'play', 3, []).players.filter((x) => x.role).length, 1)
   assert.equal(project(g, s, 'broadcast', -1, []).players.filter((x) => x.role).length, 0)
+  assert.throws(() => act('next'), /вибір/)
+  act('pick', { target: 6 }, 2)
+  assert.throws(() => act('next'), /однакову/)
+  assert.deepEqual(project(g, s, 'play', 1, []).actions, { 1: 5, 2: 6 })
+  act('pick', { target: 5 }, 2)
   s.spoilers = true
   assert.equal(project(g, s, 'broadcast', -1, []).players.filter((x) => x.role).length, 8)
   assert.throws(() => act('role', { seat: 1, value: 'civil' }, 3))
@@ -65,6 +70,10 @@ test('night subscriptions and per-socket private state do not reveal checks', ()
   act('pick', { target: 5 }, 4)
   act('next')
   act('pick', { target: 1 }, 5)
+  act('next')
+  assert.equal(g.phase, 'WAKE')
+  assert.equal(g.intel[3], undefined)
+  assert.equal(project(g, s, 'play', 3, []).nightSummary, undefined)
   act('next')
   assert.equal(g.phase, 'DAWN')
   assert.equal(g.players[4].status, 'ALIVE')
@@ -100,6 +109,8 @@ test('speech, fouls, disconnect, resurrection and game over', () => {
   g.phase = 'DAY'
   act('next')
   assert.ok(talking(g, 1) && !talking(g, 2))
+  assert.throws(() => act('next'), /промовець/)
+  act('nominate', { target: 2 }, 1)
   act('next')
   assert.ok(!talking(g, 1) && talking(g, 2))
   act('fouls', { value: 4, seat: 2 })
@@ -154,4 +165,97 @@ test('exclusion removes an undealt guest but keeps a dealt seat and skips their 
   g.phase = 'LOBBY'
   exclude(g, s, 3)
   assert.ok(!g.players.some((p) => p.seat === 3))
+})
+test('next living player opens each round and nominees defend for 30s in order', () => {
+  const { s, g, act } = table()
+  g.phase = 'DAY'
+  act('next')
+  assert.throws(() => act('nominate', { target: 1 }, 1))
+  assert.throws(() => act('nominate', { target: 6 }, 3))
+  act('nominate', { target: 7 }, 1)
+  act('next')
+  act('nominate', { target: 3 }, 2)
+  for (let i = 2; i <= 8; i++) act('next')
+  assert.equal(g.phase, 'DEFENSE')
+  assert.equal(g.speaker, 7)
+  assert.equal(g.timer.seconds, 30)
+  assert.ok(talking(g, 7) && !talking(g, 3))
+  g.timer.end = Date.now() - 1000
+  assert.equal(g.speaker, 7)
+  act('next')
+  assert.equal(g.speaker, 3)
+  act('next')
+  assert.equal(g.phase, 'VOTE')
+  assert.deepEqual(project(g, s, 'play', 2, []).targets, [3, 7])
+  g.phase = 'DAY'
+  g.players[1].status = 'DEAD'
+  act('next')
+  assert.deepEqual(g.queue, [3, 4, 5, 6, 7, 8, 1])
+  s.mustNominate = false
+  act('next')
+  assert.equal(g.speaker, 4)
+})
+
+test('partial deal, private roles, host blocks, observer-only streamer and permissions', () => {
+  const { g, s, act } = table()
+  g.phase = 'LOBBY'
+  act('manualDeal')
+  assert.ok(g.players.every((p) => !p.role && !talking(g, p.seat) && !cameraAllowed(g, p.seat)))
+  assert.ok(cameraAllowed(g, 0) && talking(g, 0))
+  act('give', { seat: 3, value: 'doctor' })
+  assert.throws(() => act('give', { seat: 2, value: 'doctor' }))
+  assert.throws(() => act('next'))
+  act('dealRest')
+  assert.equal(g.players.filter((p) => p.role === 'doctor').length, 1)
+  g.phase = 'DAY'
+  assert.throws(() => act('muted', { seat: 2, value: true }, 1))
+  act('muted', { seat: 2, value: true })
+  assert.ok(!talking(g, 2) && cameraAllowed(g, 2))
+  act('hidden', { seat: 2, value: true })
+  assert.equal(cameraAllowed(g, 2), false)
+  act('streamer', { seat: 3 })
+  act('status', { seat: 3, value: 'DEAD' })
+  assert.ok(project(g, s, 'broadcast', -1, []).players.find((p) => p.seat === 3)?.mic)
+  assert.ok(!canSee(g, 2, 3) && !canSee(g, 0, 3))
+  assert.throws(() => act('nominate', { target: 4 }, 3))
+  exclude(g, s, 3)
+  assert.ok(!cameraAllowed(g, 3) && !talking(g, 3))
+})
+
+test('night stays pending until the host resolves it, self-heal quota and no repeat', () => {
+  const { s, g, act } = table()
+  s.selfHealLimit = 1
+  assert.throws(() => act('timer'))
+  assert.throws(() => act('pick', { seat: 1, target: 4 }))
+  act('pick', { target: 0 }, 1)
+  act('pick', { target: 0 }, 2)
+  assert.deepEqual(project(g, s, 'play', 1, []).actions, { 1: 0, 2: 0 })
+  act('next')
+  act('pick', { target: 3 }, 1)
+  act('next')
+  act('pick', { target: 1 }, 3)
+  act('next')
+  act('pick', { target: 4 }, 4)
+  act('next')
+  act('pick', { target: 8 }, 5)
+  act('next')
+  assert.equal(g.phase, 'WAKE')
+  act('next')
+  assert.ok(g.players.every((p) => p.status === 'ALIVE'))
+  assert.equal(project(g, s, 'play', 4, []).history[0].target, 4)
+  assert.equal(project(g, s, 'play', 6, []).history.length, 0)
+  g.phase = 'DOCTOR'
+  g.lastHeal = 5
+  assert.throws(() => act('pick', { target: 4 }, 4))
+  assert.throws(() => act('pick', { target: 5 }, 4))
+  s.selfHealLimit = 0
+  act('pick', { target: 4 }, 4)
+  g.phase = 'MAFIA'
+  s.allowPass = false
+  assert.throws(() => act('pick', { target: 0 }, 1))
+  g.night = { MAFIA: { 1: 6, 2: 6 } }
+  g.phase = 'WAKE'
+  assert.equal(g.players[5].status, 'ALIVE')
+  act('next')
+  assert.equal(g.players[5].status, 'ELIMINATED_NIGHT')
 })
