@@ -111,21 +111,22 @@ try {
   }
   await panel.getByText('Почати день').click()
   await panel.getByText('Почати промови').click()
+  // The day grid can already have two cameras when we click. Wait for the
+  // speaker to move to the focus grid and decode there on every client.
+  const viewers = [panel, ...clients, broadcast]
   await Promise.all(
-    [panel, clients[0], broadcast].map((c) =>
-      c.waitForFunction(
-        () =>
-          Array.from(document.querySelectorAll('[data-seat] video')).filter(
-            (x) => x.videoWidth > 0 && !x.hidden,
-          ).length === 2,
-      ),
+    viewers.map((c) =>
+      c.waitForFunction(() => {
+        const video = document.querySelector('.stage.focus .matrix:first-child [data-seat="1"] video')
+        const host = document.querySelector('.stage.focus [data-seat="0"] video')
+        return [video, host].every((v) => v && !v.hidden && v.videoWidth && v.readyState >= 2)
+      }),
     ),
   )
   await dump(panel, 'speech')
-  console.log('Day', await Promise.all([panel, ...clients, broadcast].map(count)))
-  assert.equal(await count(panel), 2)
-  assert.equal(await count(clients[0]), 2)
-  assert.equal(await count(broadcast), 2)
+  const day = await Promise.all(viewers.map(count))
+  console.log('Day', day)
+  assert.deepEqual(day, viewers.map(() => 2))
   assert.equal(await clients[0].getByTitle('Мікрофон').isEnabled(), true)
   assert.equal(await clients[1].getByTitle('Мікрофон').isEnabled(), false)
   await panel.getByTitle('Скасувати', { exact: true }).click()
