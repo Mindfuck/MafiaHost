@@ -1,0 +1,46 @@
+name: macOS apps
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  package:
+    name: Build and test macOS (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+          - runner: macos-26-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: launcher/go.mod
+          cache-dependency-path: |
+            launcher/go.sum
+            infra/macos.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run build
+      - run: python3 infra/package.py macos
+      - run: python3 tests/macos.py "release/MafiaHost-macos-${{ matrix.arch }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MafiaHost-macos-${{ matrix.arch }}
+          path: release/MafiaHost-macos-${{ matrix.arch }}.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

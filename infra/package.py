@@ -1,4 +1,4 @@
-"""Build x64 portable zip files on Linux. Run npm ci and npm run build first."""
+"""Build Windows/Linux ZIPs on Linux or a native application archive on macOS. Run npm ci and npm run build first."""
 import hashlib
 import os
 import shutil
@@ -18,14 +18,32 @@ RELEASE.mkdir(exist_ok=True)
 def checksum(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
-def fetch(repo, version, filename, sha):
+def download(url, filename, sha):
     target = CACHE / filename
     if not target.exists():
-        url = f'https://github.com/{repo}/releases/download/{version}/{filename}'
         subprocess.run(['curl', '-fsSL', '--retry', '3', '-o', target, url], check=True)
     if checksum(target) != sha:
         raise ValueError(f'Checksum mismatch for {filename}')
     return target
+
+def fetch(repo, version, filename, sha):
+    url = f'https://github.com/{repo}/releases/download/{version}/{filename}'
+    return download(url, filename, sha)
+
+def copy_resources(out):
+    shutil.copytree('client/dist',out/'client/dist')
+    for filename in ['README.md','LICENSE','THIRD_PARTY.md']:
+        shutil.copy(filename, out)
+    notices = out/'licenses'
+    notices.mkdir()
+    for pkg in Path('node_modules').glob('**/package.json'):
+        if 'node_modules' not in pkg.parts or pkg.parent.name in ['dist','lib','src']:
+            continue
+        for lic in pkg.parent.glob('LICEN[SC]E*'):
+            if lic.is_file():
+                shutil.copy(lic,notices/('-'.join(lic.parts[1:])))
+    for filename in ['launcher/go-LICENSE','infra/Bun-LICENSE.md','infra/Apache-2.0.txt','launcher/systray-LICENSE','launcher/sys-LICENSE']:
+        shutil.copy(filename,notices)
 
 def build(platform):
     win = platform == 'win'
@@ -57,19 +75,7 @@ def build(platform):
                     env={**os.environ,'GOOS':osname,'GOARCH':'amd64','CGO_ENABLED':'0'})
     subprocess.run(['node_modules/.bin/bun','build','server/index.ts','--compile',
                     '--target=bun-'+osname+'-x64','--outfile',binaries/('mafia-server'+ext)],check=True)
-    shutil.copytree('client/dist',out/'client/dist')
-    for filename in ['README.md','LICENSE','THIRD_PARTY.md']:
-        shutil.copy(filename, out)
-    notices = out/'licenses'
-    notices.mkdir()
-    for pkg in Path('node_modules').glob('**/package.json'):
-        if 'node_modules' not in pkg.parts or pkg.parent.name in ['dist','lib','src']:
-            continue
-        for lic in pkg.parent.glob('LICEN[SC]E*'):
-            if lic.is_file():
-                shutil.copy(lic,notices/('-'.join(lic.parts[1:])))
-    for filename in ['launcher/go-LICENSE','infra/Bun-LICENSE.md','infra/Apache-2.0.txt','launcher/systray-LICENSE','launcher/sys-LICENSE']:
-        shutil.copy(filename,notices)
+    copy_resources(out)
     name = RELEASE / ('MafiaHost-'+platform+'.zip')
     with zipfile.ZipFile(name,'w',zipfile.ZIP_DEFLATED,compresslevel=5) as f:
         for item in sorted(out.rglob('*')):
@@ -77,7 +83,12 @@ def build(platform):
     print(name,checksum(name))
 
 if __name__=='__main__':
-    for arg in sys.argv[1:] or ['linux','win']:
+    defaults = ['macos'] if sys.platform == 'darwin' else ['linux', 'win']
+    for arg in sys.argv[1:] or defaults:
+        if arg == 'macos':
+            from macos import build_app
+            build_app(ROOT, RELEASE, download, fetch, copy_resources)
+            continue
         if arg not in ['win','linux']:
             raise ValueError(arg)
         build(arg)

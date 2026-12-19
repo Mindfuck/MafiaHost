@@ -9,4 +9,5 @@ release/
 .tmp/
 test-results/
 .DS_Store
+__pycache__/
 bin/

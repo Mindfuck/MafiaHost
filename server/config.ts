@@ -84,7 +84,8 @@ export const config = read('host-config', {
 })
 save('host-config', config)
 export const portable = process.env.MAFIA_PORTABLE === '1'
-const bin = (name: string) => resolve('bin', name + (process.platform === 'win32' ? '.exe' : ''))
+const bin = (name: string) =>
+  resolve(process.env.MAFIA_BIN_DIR || 'bin', name + (process.platform === 'win32' ? '.exe' : ''))
 export async function free(port: number, udp = false): Promise<number> {
   return new Promise((res, rej) => {
     const sock = udp ? createSocket('udp4') : createServer()
@@ -150,7 +151,10 @@ export async function startLive(port: number) {
       udp_port: udp,
       use_external_ip: !localOnly,
       enable_loopback_candidate: true,
-      interfaces: localOnly && process.platform === 'linux' ? { includes: ['lo'] } : { excludes },
+      interfaces:
+        localOnly && process.platform !== 'win32'
+          ? { includes: [process.platform === 'darwin' ? 'lo0' : 'lo'] }
+          : { excludes },
     },
   }
   save('livekit', spec)

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"time"
 )
@@ -38,13 +39,32 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err = os.Chdir(filepath.Dir(file)); err != nil {
+	root := filepath.Dir(file)
+	binDir := filepath.Join(root, "bin")
+	dataDir := os.Getenv("DATA_DIR")
+	if runtime.GOOS == "darwin" {
+		// Keep the signed .app read-only, even when launched from Downloads.
+		contents := filepath.Dir(root)
+		root = filepath.Join(contents, "Resources")
+		binDir = filepath.Join(contents, "Helpers")
+		if dataDir == "" {
+			configDir, err := os.UserConfigDir()
+			if err != nil {
+				log.Fatal(err)
+			}
+			dataDir = filepath.Join(configDir, "MafiaHost")
+		}
+	}
+	if dataDir == "" {
+		dataDir = filepath.Join(root, "data")
+	}
+	if err = os.Chdir(root); err != nil {
 		log.Fatal(err)
 	}
-	if err = os.MkdirAll("data", 0700); err != nil {
+	if err = os.MkdirAll(dataDir, 0700); err != nil {
 		log.Fatal(err)
 	}
-	output, err := os.OpenFile("data/launcher.log", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	output, err := os.OpenFile(filepath.Join(dataDir, "launcher.log"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -52,8 +72,9 @@ func main() {
 	log.SetOutput(output)
 	port := freePort(3000)
 	addr = "http://127.0.0.1:" + port
-	child = exec.Command(filepath.Join("bin", "mafia-server"+suffix))
-	child.Env = append(os.Environ(), "PORT="+port, "LIVEKIT_PORT="+freePort(7880), "MAFIA_PORTABLE=1")
+	child = exec.Command(filepath.Join(binDir, "mafia-server"+suffix))
+	child.Env = append(os.Environ(), "PORT="+port, "LIVEKIT_PORT="+freePort(7880),
+		"MAFIA_PORTABLE=1", "MAFIA_BIN_DIR="+binDir, "DATA_DIR="+dataDir)
 	child.Stdout = output
 	child.Stderr = output
 	prepare()
