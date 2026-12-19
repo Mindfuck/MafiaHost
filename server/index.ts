@@ -6,6 +6,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { apply, check, exclude, lobby, project } from './game'
 import { media } from './media'
+import { registerReports } from './reportRoutes'
 import {
   blank,
   config,
@@ -45,7 +46,7 @@ type RecordData = {
   future: Snapshot[]
   locked: boolean
 }
-type Connection = { seat: number; user: User; codecs: Codec[]; ticket: string }
+type Connection = { reportKey?: string; seat: number; user: User; codecs: Codec[]; ticket: string }
 type Room = RecordData & {
   lastRefresh?: number
   removing: Set<number>
@@ -117,6 +118,7 @@ function room(id: string, init?: RecordData) {
           undo: seat === 0 && !!r.past.length,
           redo: seat === 0 && !!r.future.length,
           mediaError: r.error,
+          reports: seat >= 0 ? reports.config() : undefined,
           locked: r.locked,
           kicked: seat === 0 ? revokedSeats(r) : undefined,
         })
@@ -191,10 +193,12 @@ io.on('connection', (sock) => {
       for (const [old, m] of r.clients) if (m.seat === seat) old.disconnect(true)
       const ticket = secret()
       current = r
-      r.clients.set(sock, { seat, user, codecs, ticket })
+      const reportKey = reports.grant(id, seat)
+      r.clients.set(sock, { seat, user, codecs, ticket, reportKey })
       lk.tickets.set(ticket, { room: r, seat })
       const { turn, username, password } = config.network
       ack({
+        reportKey,
         token: reconnect,
         ticket,
         ice: turn ? { urls: turn, username, credential: password } : undefined,
@@ -310,6 +314,7 @@ io.on('connection', (sock) => {
     if (!current) return
     const m = current.clients.get(sock)
     if (m) {
+      reports.revoke(m.reportKey)
       lk.tickets.get(m.ticket)?.close?.()
       lk.tickets.delete(m.ticket)
     }
@@ -332,9 +337,13 @@ app.addHook('onRequest', async (req, reply) => {
     .header('X-Frame-Options', 'DENY')
   if (req.url.startsWith('/api/')) {
     reply.header('Cache-Control', 'no-store')
+    if (req.method === 'POST' && req.routeOptions.url === '/api/report') return
     if (req.url !== '/api/health' && (!local(req) || req.headers['x-mafia'] !== 'setup'))
       return reply.code(403).send({ error: 'Відкрийте майстер на комп’ютері ведучого через localhost.' })
   }
+})
+const reports = registerReports(app, () => {
+  for (const r of rooms.values()) r.notify()
 })
 app.get('/sounds.json', async () =>
   ['sfx', 'music'].flatMap((folder) => {
@@ -381,6 +390,7 @@ app.get('/api/setup', async (req) => {
     localOnly,
     settings,
     network: config.network,
+    reports: reports.config(),
     issues,
     port,
     themes,

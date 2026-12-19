@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import {
   Check,
+  Bug,
   AudioLines,
   CircleHelp,
   Copy,
@@ -34,6 +35,8 @@ import {
   type View,
 } from '../../shared/model'
 import { Brand, Modal } from './main'
+import { ReportDialog } from './Report'
+import { note } from './diagnostics'
 import { Art, Grid, Summary } from './Grid'
 import { capabilities, participant, useMedia, Voice } from './media'
 import { DeviceCheck, useInputs, type Devices } from './Devices'
@@ -226,6 +229,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const [kicked, markKicked] = useState(false)
   const [v, set] = useState<View>(),
     [ticket, grant] = useState(''),
+    [reportKey, setReportKey] = useState(''),
     [ice, turn] = useState<RTCIceServer>(),
     [error, warn] = useState(''),
     [lost, status] = useState(false)
@@ -259,6 +263,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
     ice,
   )
   const blocked = room?.canPlaybackAudio === false || room?.canPlaybackVideo === false
+  useEffect(() => {
+    if (blocked) note('playback.blocked')
+  }, [blocked])
+  useEffect(() => {
+    if (receipt === 'Пульт отримує відео') note('video.received')
+    if (receipt === 'Немає підтвердження від пульта') note('video.unconfirmed')
+  }, [receipt])
   function checkDevices() {
     previousDevices.current = devices
     show('devices')
@@ -284,6 +295,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     socket.current = sock
     sock.removeAllListeners()
     const start = async () => {
+      note('socket.connected')
       const token = user === 'play' ? localStorage.getItem(key) || '' : location.hash.slice(1)
       sock.emit(
         'join',
@@ -291,6 +303,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
         (res: {
           error?: string
           ticket: string
+          reportKey?: string
           token: string
           ice?: RTCIceServer
           guestUrl: string
@@ -307,6 +320,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
           if (user === 'play') localStorage.setItem(key, res.token)
           guest.current = new URL(res.guestUrl, location.href).href
           turn(res.ice)
+          note('seat.joined')
+          setReportKey(res.reportKey || '')
           grant(res.ticket)
           warn('')
           status(false)
@@ -315,7 +330,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
     }
     sock
       .on('connect', start)
-      .on('connect_error', () => status(true))
+      .on('connect_error', () => {
+        note('socket.error')
+        status(true)
+      })
       .on('kicked', () => {
         localStorage.removeItem(key)
         markKicked(true)
@@ -325,6 +343,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
         sock.disconnect()
       })
       .on('disconnect', (reason) => {
+        setReportKey('')
+        note('socket.disconnected')
         status(true)
         grant('')
         if (reason === 'io server disconnect') {
@@ -482,6 +502,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
               </button>
             )}
             {me?.role && <button onClick={() => show('role')}>{roles[me.role]}</button>}
+            <button
+              title="Повідомити про проблему"
+              aria-label="Повідомити про проблему"
+              onClick={() => show('report')}
+            >
+              <Bug />
+            </button>
             <button title="Довідка" onClick={() => show('help')}>
               <CircleHelp />
             </button>
@@ -621,7 +648,14 @@ export default function Table({ id, user }: { id: string; user: User }) {
           {sound}
         </Modal>
       )}
-      {checking ? (
+      {dialog === 'report' && !obs && v.reports ? (
+        <ReportDialog
+          target={v.reports}
+          role={host ? 'host' : 'play'}
+          access={reportKey}
+          close={() => show('')}
+        />
+      ) : checking ? (
         <Modal title="Перевірка пристроїв" close={() => closeCheck(false)}>
           <DeviceCheck {...{ devices, edit, inputs }} confirm={() => closeCheck(true)} />
         </Modal>

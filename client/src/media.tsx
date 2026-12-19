@@ -9,6 +9,7 @@ import {
   type Participant,
 } from 'livekit-client'
 import type { Socket } from 'socket.io-client'
+import { note } from './diagnostics'
 import type { Codec, View } from '../../shared/model'
 export async function capabilities() {
   const codecs: Codec[] = ['h264']
@@ -51,6 +52,8 @@ function usePublication(
     let cancelled = false
     void publication.catch(() => {
       outgoing.stop()
+      if (!cancelled)
+        note(source === Track.Source.Camera ? 'video.publish.error' : 'audio.publish.error')
       if (!cancelled)
         warn(
           source === Track.Source.Camera
@@ -175,6 +178,7 @@ export function useMedia(
     }
     const failed = () => {
       if (!dead && !timer) {
+        note('media.disconnected')
         warn('Медіазв’язок перервано. Повторюємо…')
         timer = window.setTimeout(() => retry((x) => x + 1), 6000)
       }
@@ -198,11 +202,13 @@ export function useMedia(
     r.on(RoomEvent.TrackSubscriptionFailed, () => {
       if (dead) return
       socket?.volatile.emit('refreshMedia')
+      note('subscription.error')
       warn('Не вдалося отримати медіа. Перевірте з’єднання.')
     })
     r.on(RoomEvent.TrackSubscribed, () => {
       if (!dead) warn('')
     })
+    note('media.connecting')
     r.connect(location.origin.replace(/^http/, 'ws'), ticket, {
       autoSubscribe: true,
       rtcConfig: ice ? { iceServers: [ice] } : undefined,
@@ -213,6 +219,7 @@ export function useMedia(
           void r.disconnect()
           return
         }
+        note('media.connected')
         set(r)
         warn('')
         tick()
@@ -259,6 +266,7 @@ export function useMedia(
       void room?.startVideo().catch(() => {})
     },
     retry: () => {
+      note('media.retry')
       warn('')
       socket?.volatile.emit('refreshMedia')
       retry((n) => n + 1)

@@ -113,6 +113,7 @@ export interface View extends Omit<Game, 'players' | 'night' | 'intel' | 'votes'
   targets: number[]
   undo: boolean
   redo: boolean
+  reports?: import('./reports').ReportTarget
   mediaError?: boolean
   locked?: boolean
   kicked?: number[]
@@ -151,6 +152,7 @@ export type Action = { type: string; seat?: number; target?: number; value?: str
 export type Links = { id: string; play: string; host: string; broadcast: string }
 export type Network = { domain: string; token: string; turn: string; username: string; password: string }
 export type Health = {
+  reports: import('./reports').ReportConfig
   live: boolean
   url: string
   public: boolean

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { Brand } from './main'
 import { testSpeakers } from './sound'
+import { note } from './diagnostics'
 
 export type Devices = { cam: boolean; mic: boolean; audio: string; video: string }
 type Kind = 'audio' | 'video'
@@ -41,6 +42,7 @@ function describe(error: unknown) {
 
 // Each request owns one input. Never restart the working input to retry the other one.
 function useInput(kind: Kind, enabled: boolean, id: string) {
+  const device = kind === 'video' ? 'camera' : 'mic'
   const [attempt, setAttempt] = useState(0)
   const [result, set] = useState<{ id?: string; track?: MediaStreamTrack; error?: string }>({})
   useEffect(() => {
@@ -59,16 +61,24 @@ function useInput(kind: Kind, enabled: boolean, id: string) {
         }
         const [track] = stream.getTracks()
         track.onended = () => {
-          if (!closed) set({ error: 'Пристрій відключено або доступ відкликано' })
+          if (!closed) {
+            note(`${device}.error`)
+            set({ error: 'Пристрій відключено або доступ відкликано' })
+          }
         }
+        note(`${device}.ready`)
         set({ track, id })
       } catch (error) {
-        if (!closed) set({ error: describe(error) })
+        if (!closed) {
+          note(`${device}.${(error as DOMException)?.name === 'NotAllowedError' ? 'denied' : 'error'}`)
+          set({ error: describe(error) })
+        }
       }
     }
     void open()
     return () => {
       closed = true
+      if (stream) note(`${device}.off`)
       stream?.getTracks().forEach((t) => t.stop())
     }
   }, [kind, enabled, id, attempt])

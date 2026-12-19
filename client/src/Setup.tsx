@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   ArrowRight,
+  Bug,
   ArrowLeft,
   Check,
   ChevronDown,
@@ -42,6 +43,147 @@ async function api(path: string, body?: unknown) {
   const data = await res.json()
   if (!res.ok) throw Error(data.error)
   return data
+}
+function ReportSettings({
+  config,
+  refresh,
+}: {
+  config: Health['reports']
+  refresh: () => Promise<void>
+}) {
+  const [repo, setRepo] = useState(config.repo)
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, warn] = useState('')
+  const [saved, setSaved] = useState('')
+  async function update(disable = false) {
+    setBusy(true)
+    warn('')
+    setSaved('')
+    try {
+      const result = await api(
+        'reports/config',
+        disable ? 'disable' : { repo: repo.trim(), token: token.trim() },
+      )
+      setToken('')
+      setRepo(result.repo)
+      await refresh()
+      setSaved(
+        disable
+          ? 'Ключ видалено. Доступні чернетки GitHub.'
+          : 'Репозиторій доступний. Ключ збережено на сервері.',
+      )
+    } catch (e) {
+      warn((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const tokenUrl =
+    'https://github.com/settings/personal-access-tokens/new?name=MafiaHost+Reports&issues=write&expires_in=30&target_name=' +
+    encodeURIComponent(repo.split('/')[0])
+  return (
+    <details
+      className="box net"
+      onToggle={(e) => {
+        if (!e.currentTarget.open) setToken('')
+      }}
+    >
+      <summary>
+        <Bug />
+        Репорти у GitHub
+        <span className={config.enabled ? 'optional good' : 'optional'}>
+          {config.enabled ? 'Увімкнено' : 'Чернетки'}
+        </span>
+        <ChevronDown className="end" />
+      </summary>
+      <div className="pad">
+        <p>
+          Ведучий і гравці можуть повідомляти про проблеми зі столу. Без ключа GitHub відкриється
+          чернетка. З ключем кожен учасник зможе створювати Issues від імені власника ключа.
+        </p>
+        {config.managed ? (
+          <strong>Ключ задано в середовищі сервера · {config.repo}</strong>
+        ) : (
+          <>
+            <div className="report-form">
+              <label>
+                Власник/репозиторій
+                <input
+                  autoComplete="off"
+                  disabled={busy}
+                  maxLength={140}
+                  value={repo}
+                  onChange={(e) => {
+                    setRepo(e.target.value)
+                    setToken('')
+                    setSaved('')
+                  }}
+                />
+              </label>
+              <small>
+                <a href={tokenUrl} target="_blank" rel="noreferrer">
+                  Створити окремий ключ GitHub
+                </a>
+                . Виберіть один репозиторій і дозвіл Issues → Read and write. Не давайте доступу до коду.
+                Для приватних звітів виберіть приватний репозиторій.
+              </small>
+              <label>
+                Ключ GitHub
+                <input
+                  type="password"
+                  disabled={busy}
+                  autoComplete="new-password"
+                  value={token}
+                  placeholder={config.enabled ? 'Збережено · введіть новий для заміни' : 'github_pat_…'}
+                  maxLength={512}
+                  onChange={(e) => {
+                    setToken(e.target.value.trim())
+                    setSaved('')
+                  }}
+                />
+              </label>
+              <small>
+                Ключ зберігається у файлі data/reports.json на комп’ютері ведучого. Не пересилайте цей
+                файл.
+              </small>
+              <div className="row wrapline">
+                <button disabled={busy || !token || !repo} onClick={() => void update()}>
+                  {busy ? 'Зачекайте…' : 'Зберегти ключ'}
+                </button>
+                {config.enabled && (
+                  <button
+                    className="danger"
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          'Видалити локальний ключ GitHub і вимкнути автоматичне створення Issues?',
+                        )
+                      )
+                        void update(true)
+                    }}
+                  >
+                    Видалити ключ
+                  </button>
+                )}
+              </div>
+              {error && (
+                <small className="alert" role="alert">
+                  {error}
+                </small>
+              )}
+              {saved && (
+                <small className="good" role="status">
+                  {saved}
+                </small>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </details>
+  )
 }
 const steps = ['Система', 'Налаштування гри', 'Посилання', 'Перед ефіром']
 const checklist = [
@@ -376,6 +518,7 @@ export default function Setup() {
                 </div>
               )}
             </details>
+            {h?.reports && <ReportSettings config={h.reports} refresh={() => refresh()} />}
             {h?.url && !h.public && (
               <p className="alert">
                 Домен не відповів на перевірку. Перевірте токен і маршрут.{' '}
