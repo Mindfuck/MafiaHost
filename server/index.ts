@@ -4,7 +4,7 @@ import { Server, type Socket } from 'socket.io'
 import { z } from 'zod'
 import { existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { apply, check, lobby, project } from './game'
+import { apply, check, exclude, lobby, project } from './game'
 import { media } from './media'
 import {
   blank,
@@ -48,6 +48,7 @@ type RecordData = {
 type Connection = { seat: number; user: User; codecs: Codec[]; ticket: string }
 type Room = RecordData & {
   lastRefresh?: number
+  removing: Set<number>
   clients: Map<Socket, Connection>
   notify: () => void
   error: boolean
@@ -87,7 +88,7 @@ function local(req: FastifyRequest) {
 }
 let lk: ReturnType<typeof media>
 function persist(r: Room) {
-  const { clients, notify, error, ...state } = r
+  const { clients, notify, error, removing, lastRefresh, ...state } = r
   save('game-' + r.id, state)
 }
 function room(id: string, init?: RecordData) {
@@ -99,6 +100,7 @@ function room(id: string, init?: RecordData) {
   const r: Room = {
     ...stored,
     clients: new Map(),
+    removing: new Set(),
     error: false,
     notify() {
       const members = Array.from(r.clients.values()).filter((x) => x.seat >= 0)
@@ -115,6 +117,8 @@ function room(id: string, init?: RecordData) {
           undo: seat === 0 && !!r.past.length,
           redo: seat === 0 && !!r.future.length,
           mediaError: r.error,
+          locked: r.locked,
+          kicked: seat === 0 ? revokedSeats(r) : undefined,
         })
       }
     },
@@ -122,6 +126,11 @@ function room(id: string, init?: RecordData) {
   rooms.set(id, r)
   return r
 }
+function revokedSeats(r: Room) {
+  const occupied = new Set(Object.values(r.tokens))
+  return r.game.players.map((p) => p.seat).filter((n) => !occupied.has(n))
+}
+
 const snapshot = (r: Room): Snapshot => ({
   game: r.game,
   flags: { spoilers: r.settings.spoilers, effects: r.settings.effects, compat: r.settings.compat },
@@ -160,7 +169,8 @@ io.on('connection', (sock) => {
       } else if (Object.hasOwn(r.tokens, token)) seat = r.tokens[token]
       else {
         check(!token, 'Збережене місце недійсне')
-        check(r.game.phase === 'LOBBY' && !r.locked, 'Партія вже почалася')
+        check(r.game.phase === 'LOBBY', 'Партія вже почалася')
+        check(!r.locked, 'Ведучий закрив лобі. Попросіть його відкрити вхід.')
         check(name.length, 'Введіть ім’я')
         check(r.game.players.length < r.settings.seats, 'Стіл заповнений')
         check(
@@ -169,6 +179,7 @@ io.on('connection', (sock) => {
         )
         seat = 1
         while (r.game.players.some((p) => p.seat === seat)) seat++
+        check(!r.removing.has(seat), 'Місце звільняється. Спробуйте ще раз за кілька секунд.')
         reconnect = secret()
         r.tokens[reconnect] = seat
         r.game.players.push({ seat, name, status: 'ALIVE', fouls: 0 })
@@ -244,13 +255,29 @@ io.on('connection', (sock) => {
         for (const client of r.clients.keys()) client.emit('reaction', { seat: me, value: a.value })
         return
       }
-      if (a.type === 'remove') {
-        check(me === 0 && a.seat && !r.locked && r.game.phase === 'LOBBY')
-        r.game.players = r.game.players.filter((p) => p.seat !== a.seat)
-        for (const [key, n] of Object.entries(r.tokens)) if (n === a.seat) delete r.tokens[key]
-        for (const [c, m] of r.clients) if (m.seat === a.seat) c.disconnect(true)
-        r.past = []
+      if (a.type === 'lock') {
+        check(me === 0 && r.game.phase === 'LOBBY' && typeof a.value === 'boolean')
+        r.locked = a.value
+      } else if (a.type === 'remove') {
+        const seat = a.seat
+        check(me === 0 && seat && Object.values(r.tokens).includes(seat))
+        if (r.game.phase === 'LOBBY') {
+          if (a.value === true) r.locked = true
+          r.past = []
+        }
         r.future = []
+        const g = structuredClone(r.game)
+        exclude(g, r.settings, seat)
+        r.game = g
+        for (const [key, n] of Object.entries(r.tokens)) if (n === seat) delete r.tokens[key]
+        for (const [c, m] of r.clients)
+          if (m.seat === seat) {
+            c.emit('kicked')
+            c.disconnect(true)
+          }
+        // Don't let a late SFU removal disconnect the next occupant.
+        r.removing.add(seat)
+        void lk.remove(r.id, seat).finally(() => r.removing.delete(seat))
       } else if (a.type === 'undo' || a.type === 'redo') {
         check(me === 0)
         const undo = a.type === 'undo'
@@ -259,7 +286,9 @@ io.on('connection', (sock) => {
         ;(undo ? r.future : r.past).push(snapshot(r))
         r.game = state.game
         Object.assign(r.settings, state.flags)
+        for (const n of revokedSeats(r)) exclude(r.game, r.settings, n)
       } else {
+        if (a.seat && revokedSeats(r).includes(a.seat)) check(false, 'Цього гравця вже виключено')
         const g = structuredClone(r.game),
           settings = { ...r.settings }
         apply(g, settings, me, a)

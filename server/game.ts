@@ -132,6 +132,20 @@ function eliminate(g: Game, seat: number, status: Status) {
       }
   }
 }
+// Access revocation survives game undo. Keep dealt seats and their roles,
+// but remove outstanding decisions and advance past a departed speaker.
+export function exclude(g: Game, s: Settings, seat: number) {
+  const p = player(g, seat)
+  if (g.phase === 'LOBBY') {
+    g.players = g.players.filter((x) => x.seat !== seat)
+    return
+  }
+  if (alive(p)) {
+    eliminate(g, seat, 'ELIMINATED_DISCONNECT')
+    if (g.phase !== 'GAME_OVER' && finish(g, s)) return
+  }
+  if (g.phase === 'SPEECH' && g.speaker === seat) next(g, s)
+}
 function dawn(g: Game, s: Settings) {
   const blocked = Object.values(g.night.ESCORT || {})
   function valid(phase: Phase) {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apply, lobby, project, winners } from '../server/game'
+import { apply, exclude, lobby, project, winners } from '../server/game'
 import { canSee, preset, talking, type Action, type Role } from '../shared/model'
 import { SignalRequest, TrackSource, TrackType } from '@livekit/protocol'
 import { filterSignal } from '../server/media'
@@ -130,4 +130,28 @@ test('proxy discards client subscription changes and disallowed audio', () => {
   }).toBinary()
   assert.equal(filterSignal(audio, false), undefined)
   assert.ok(filterSignal(audio, true))
+})
+
+test('exclusion removes an undealt guest but keeps a dealt seat and skips their speech', () => {
+  const { g, s } = table()
+  g.phase = 'SPEECH'
+  g.speaker = 3
+  g.nominees = [3, 4]
+  g.duel = [3, 4]
+  g.pending = { 3: 4, 1: 3 }
+  g.votes = { 1: 3, 3: 5, 2: 4 }
+  g.night = { MAFIA: { 1: 3 } }
+  exclude(g, s, 3)
+  assert.equal(g.players[2].status, 'ELIMINATED_DISCONNECT')
+  assert.equal(g.players[2].role, 'sheriff')
+  assert.equal(g.speaker, 4)
+  assert.deepEqual(g.nominees, [4])
+  assert.deepEqual(g.duel, [4])
+  assert.deepEqual(g.pending, {})
+  assert.deepEqual(g.votes, { 2: 4 })
+  assert.deepEqual(g.night.MAFIA, {})
+  assert.equal(talking(g, 3), false)
+  g.phase = 'LOBBY'
+  exclude(g, s, 3)
+  assert.ok(!g.players.some((p) => p.seat === 3))
 })

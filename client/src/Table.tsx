@@ -5,6 +5,9 @@ import {
   AudioLines,
   CircleHelp,
   Copy,
+  Lock,
+  LockOpen,
+  UserMinus,
   Mic,
   MicOff,
   Pause,
@@ -111,9 +114,45 @@ function Choice({
     </div>
   )
 }
-function Edit({ v, seat, act }: { v: View; seat: number; act: Act }) {
+function Edit({ v, seat, act, close }: { v: View; seat: number; act: Act; close: () => void }) {
+  const [confirming, confirm] = useState(false)
+  const [lock, setLock] = useState(false)
   const p = v.players.find((p) => p.seat === seat)
   if (!p) return <p>Місце вільне</p>
+  if (v.kicked?.includes(seat)) return <p>Гравця виключено. Доступ до кімнати відкликано.</p>
+  if (confirming)
+    return (
+      <div className="editor">
+        <strong>Виключити гравця «{p.name}» з кімнати?</strong>
+        <small>
+          З’єднання буде розірвано. Повернути доступ через скасування ходу неможливо.
+          {v.phase === 'LOBBY' ? ' Місце звільниться.' : ' Гравець вибуде без заміни.'}
+        </small>
+        {v.phase === 'LOBBY' && !v.locked && (
+          <>
+            <label className="row">
+              <input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} />
+              Також закрити лобі
+            </label>
+            {!lock && (
+              <small>Поки лобі відкрите, гравець зможе зайти знову за гостьовим посиланням.</small>
+            )}
+          </>
+        )}
+        <div className="row wrapline">
+          <button onClick={() => confirm(false)}>Назад</button>
+          <button
+            className="primary"
+            onClick={() => {
+              act('remove', { seat, value: lock })
+              close()
+            }}
+          >
+            Виключити
+          </button>
+        </div>
+      </div>
+    )
   return (
     <div className="editor">
       {p.role && (
@@ -151,12 +190,15 @@ function Edit({ v, seat, act }: { v: View; seat: number; act: Act }) {
         ))}
       </div>
       {v.phase === 'SPEECH' && <button onClick={() => act('speaker', { seat })}>Надати слово</button>}
-      {!p.online && (
+      {!p.online && v.phase !== 'LOBBY' && (
         <button onClick={() => act('status', { seat, value: 'ELIMINATED_DISCONNECT' })}>
           Вилучити через дисконект
         </button>
       )}
-      {v.phase === 'LOBBY' && <button onClick={() => act('remove', { seat })}>Прибрати з лобі</button>}
+      <button className="danger" onClick={() => confirm(true)}>
+        <UserMinus />
+        Виключити гравця
+      </button>
     </div>
   )
 }
@@ -181,6 +223,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     obs = user === 'broadcast',
     key = 'seat-' + id
   const [mix, mixer] = useState(false)
+  const [kicked, markKicked] = useState(false)
   const [v, set] = useState<View>(),
     [ticket, grant] = useState(''),
     [ice, turn] = useState<RTCIceServer>(),
@@ -273,6 +316,14 @@ export default function Table({ id, user }: { id: string; user: User }) {
     sock
       .on('connect', start)
       .on('connect_error', () => status(true))
+      .on('kicked', () => {
+        localStorage.removeItem(key)
+        markKicked(true)
+        edit({ cam: false, mic: false, audio: '', video: '' })
+        grant('')
+        set(undefined)
+        sock.disconnect()
+      })
       .on('disconnect', (reason) => {
         status(true)
         grant('')
@@ -337,6 +388,14 @@ export default function Table({ id, user }: { id: string; user: User }) {
     const t = setTimeout(() => warn(''), 4500)
     return () => clearTimeout(t)
   }, [error, v])
+  if (kicked)
+    return (
+      <div className="center">
+        <Brand />
+        <h2>Ведучий виключив вас із кімнати</h2>
+        <small>З’єднання розірвано. Камеру й мікрофон вимкнено.</small>
+      </div>
+    )
   if (!v && returning && !error)
     return (
       <div className="center">
@@ -392,13 +451,24 @@ export default function Table({ id, user }: { id: string; user: User }) {
           <b>
             {night ? 'Ніч' : 'День'} {v.day}
           </b>
-          <strong>{phases[v.phase]}</strong>
+          <strong>{v.phase === 'LOBBY' && v.locked ? 'Лобі закрито' : phases[v.phase]}</strong>
           {!final && <time>{time}</time>}
         </div>
         {obs ? (
           <span>{v.players.filter((p) => p.seat && alive(p)).length} у грі</span>
         ) : (
           <div className="row">
+            {host && v.phase === 'LOBBY' && (
+              <button
+                title={v.locked ? 'Відкрити лобі' : 'Закрити лобі'}
+                aria-pressed={!!v.locked}
+                className={v.locked ? 'chosen' : ''}
+                onClick={() => act('lock', { value: !v.locked })}
+              >
+                {v.locked ? <Lock /> : <LockOpen />}
+                <span>{v.locked ? 'Відкрити лобі' : 'Закрити лобі'}</span>
+              </button>
+            )}
             {host && (
               <button
                 title="Запросити гостей"
@@ -570,7 +640,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
             }
           >
             {dialog === 'edit' ? (
-              <Edit {...{ v, seat, act }} />
+              <Edit key={seat} {...{ v, seat, act }} close={() => show('')} />
             ) : dialog === 'help' ? (
               host ? (
                 <>

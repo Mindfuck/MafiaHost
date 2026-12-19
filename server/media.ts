@@ -121,7 +121,8 @@ export function media(server: Server, url: string, key: string, secret: string) 
   server.on('upgrade', (req, socket, head) => {
     const u = new URL(req.url || '/', 'http://localhost')
     if (u.pathname !== '/rtc') return
-    const t = tickets.get(u.searchParams.get('access_token') || '')
+    const token = u.searchParams.get('access_token') || ''
+    const t = tickets.get(token)
     if (!t) {
       socket.destroy()
       return
@@ -140,6 +141,10 @@ export function media(server: Server, url: string, key: string, secret: string) 
       .toJwt()
       .then((jwt) => {
         if (socket.destroyed) return
+        if (tickets.get(token) !== t) {
+          socket.destroy()
+          return
+        }
         wss.handleUpgrade(req, socket, head, (client) => {
           const upstream = new URL('/rtc', url.replace(/^http/, 'ws'))
           for (const name of [
@@ -206,6 +211,10 @@ export function media(server: Server, url: string, key: string, secret: string) 
   return {
     tickets,
     sync,
+    remove: (id: string, seat: number) =>
+      api.removeParticipant(id, String(seat)).catch(() => {
+        // The signalling socket has already closed. The SFU may have removed the peer first.
+      }),
     health: () =>
       api.listRooms().then(
         () => true,

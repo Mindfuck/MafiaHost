@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict'
+import { io } from 'socket.io-client'
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000'
+const headers = { 'x-mafia': 'setup', 'content-type': 'application/json' }
+const { settings } = await (await fetch(base + '/api/setup', { headers })).json()
+settings.seats = 4
+settings.roles = { ...settings.roles, mafia: 0, don: 1, sheriff: 1, doctor: 0, escort: 0, maniac: 0 }
+const links = await (
+  await fetch(base + '/api/create', { headers, method: 'POST', body: JSON.stringify(settings) })
+).json()
+assert.ok(links.id)
+const sockets = []
+function event(socket, name, accept = () => true) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Timeout waiting for ' + name)), 10000)
+    function receive(value) {
+      if (!accept(value)) return
+      socket.off(name, receive)
+      clearTimeout(timer)
+      resolve(value)
+    }
+    socket.on(name, receive)
+  })
+}
+async function join(name, token = '', user = 'play') {
+  const socket = io(base, { transports: ['websocket'], forceNew: true, reconnection: false })
+  sockets.push(socket)
+  const reply = await socket.timeout(10000).emitWithAck('join', { user, id: links.id, name, token })
+  if (reply.error) socket.disconnect()
+  return { socket, ...reply }
+}
+try {
+  const { socket: host } = await join('', new URL(links.host).hash.slice(1), 'host')
+  const act = (payload, accept) => {
+    const result = event(host, 'state', accept)
+    host.emit('act', payload)
+    return result
+  }
+  const first = await join('Аліса')
+  const second = await join('Олег')
+  assert.ok(first.token && second.token)
+  for (const payload of [
+    { type: 'lock', value: true },
+    { type: 'remove', seat: 1 },
+  ]) {
+    const warning = event(second.socket, 'warning')
+    second.socket.emit('act', payload)
+    assert.ok(await warning)
+  }
+  await act({ type: 'lock', value: true }, (v) => v.locked)
+  assert.match((await join('Пізній гість')).error, /закрив лобі/)
+  second.socket.disconnect()
+  const back = await join('', second.token)
+  assert.equal(back.token, second.token)
+  const kicked = event(first.socket, 'kicked')
+  const gone = event(first.socket, 'disconnect')
+  await act({ type: 'remove', seat: 1 }, (v) => v.locked && v.players.length === 2)
+  await kicked
+  await gone
+  assert.match((await join('', first.token)).error, /недійсне/)
+  assert.match((await join('Інший')).error, /закрив лобі/)
+  await act({ type: 'lock', value: false }, (v) => !v.locked)
+  let replacement
+  for (let i = 0; i < 15; i++) {
+    replacement = await join('Інший')
+    if (!replacement.error) break
+    assert.match(replacement.error, /звільняється/)
+    await new Promise((resolve) => setTimeout(resolve, 350))
+  }
+  assert.ok(replacement.token)
+  assert.notEqual(replacement.token, first.token)
+  await join('Чарлі')
+  await join('Дана')
+  const dealt = await act({ type: 'next' }, (v) => v.phase === 'DEAL')
+  assert.ok(dealt.locked)
+  const refused = event(host, 'warning')
+  host.emit('act', { type: 'lock', value: false })
+  assert.ok(await refused)
+  await act({ type: 'phase', value: 'SPEECH' }, (v) => v.phase === 'SPEECH')
+  const out = event(back.socket, 'kicked')
+  const after = await act({ type: 'remove', seat: 2 }, (v) => v.kicked?.includes(2))
+  await out
+  assert.equal(after.players.length, 5)
+  assert.equal(after.players[2].status, 'ELIMINATED_DISCONNECT')
+  assert.equal(after.players[2].online, false)
+  assert.match((await join('Пізній гість')).error, /вже почалася/)
+  await act({ type: 'undo' }, (v) => v.redo && v.kicked?.includes(2))
+  assert.match((await join('', second.token)).error, /недійсне/)
+  console.log(
+    'Host-only moderation, lobby lock/reopen, reconnect, eviction, seat reuse and post-deal undo OK',
+  )
+} finally {
+  for (const s of sockets) s.disconnect()
+}

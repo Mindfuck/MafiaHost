@@ -114,6 +114,8 @@ export interface View extends Omit<Game, 'players' | 'night' | 'intel' | 'votes'
   undo: boolean
   redo: boolean
   mediaError?: boolean
+  locked?: boolean
+  kicked?: number[]
 }
 export const isMob = (role?: Role) => role === 'don' || role === 'mafia'
 export const alive = (p: Player) => p.status === 'ALIVE'

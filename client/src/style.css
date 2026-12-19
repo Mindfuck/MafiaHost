@@ -70,6 +70,10 @@ button.primary:hover:enabled {
   background: var(--accent);
   filter: brightness(1.13);
 }
+button.danger {
+  color: #ff9c9f;
+  border-color: #833f45;
+}
 button.ghost {
   background: transparent;
   color: #d2d2db;
