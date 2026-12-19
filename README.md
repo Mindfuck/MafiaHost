@@ -4,7 +4,7 @@
 
 ![Місто MafiaHost](client/public/assets/themes/noir/city.png)
 
-**Перший тестовий випуск для x64** · [Windows](https://github.com/Mindfuck/MafiaHost/releases/download/v0.1.0/MafiaHost-win.zip) · [Linux](https://github.com/Mindfuck/MafiaHost/releases/download/v0.1.0/MafiaHost-linux.zip) · [Усі випуски](https://github.com/Mindfuck/MafiaHost/releases)
+**Тестовий випуск для x64** · [Windows](https://github.com/Mindfuck/MafiaHost/releases/download/v0.1.1/MafiaHost-win.zip) · [Linux](https://github.com/Mindfuck/MafiaHost/releases/download/v0.1.1/MafiaHost-linux.zip) · [Усі випуски](https://github.com/Mindfuck/MafiaHost/releases)
 
 ## Запуск із архіву
 

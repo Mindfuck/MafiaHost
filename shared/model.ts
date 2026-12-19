@@ -153,6 +153,7 @@ export type Health = {
   url: string
   public: boolean
   local: boolean
+  localOnly: boolean
   tunnel: boolean
   settings: Settings
   network: Network

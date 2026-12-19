@@ -309,9 +309,11 @@ export default function Setup() {
               {n && (
                 <div className="pad">
                   <p>
-                    {h?.tunnel
-                      ? 'Налаштуйте тунель на http://127.0.0.1:' + h.port
-                      : 'Для керування тунелем додайте cloudflared у bin/ і перезапустіть сервер.'}
+                    {h?.localOnly
+                      ? 'У локальному режимі тунель вимкнено. Для публічної гри перезапустіть без LOCAL_ONLY=1.'
+                      : h?.tunnel
+                        ? 'Налаштуйте тунель на http://127.0.0.1:' + h.port
+                        : 'Для керування тунелем додайте cloudflared у bin/ і перезапустіть сервер.'}
                   </p>
                   <div className="fields">
                     {(['domain', 'token', 'turn', 'username', 'password'] as const).map((f, i) => (

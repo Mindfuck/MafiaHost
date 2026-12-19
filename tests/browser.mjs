@@ -83,7 +83,11 @@ try {
   await dump(clients[0], 'night')
   console.log('Night', await Promise.all([panel, ...clients, broadcast].map(count)))
   assert.equal(await broadcast.locator('.caption em').count(), 0)
-  for (const c of clients) assert.equal(await c.locator('.tile').count(), 2 + 3)
+  for (const [i, c] of clients.entries()) {
+    assert.equal(await c.locator('.tile').count(), 5)
+    // One Don and no other mafia. The only other feed should be the host.
+    assert.equal(await count(c), i === 0 ? 2 : 1)
+  }
   await panel.getByText('Наступна фаза').click()
   await panel.getByText('Почати промови').click()
   await panel.waitForTimeout(2800)

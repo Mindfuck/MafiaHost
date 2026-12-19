@@ -9,8 +9,7 @@ import { media } from './media'
 import {
   blank,
   config,
-  data,
-  free,
+  localOnly,
   hasTunnel,
   networkSchema,
   openTunnel,
@@ -25,7 +24,6 @@ import {
 } from './config'
 import {
   alive,
-  canSee,
   nights,
   preset,
   reactions,
@@ -320,6 +318,7 @@ app.get('/api/setup', async (req) => {
     public: pub,
     local: !publicUrl,
     tunnel: hasTunnel,
+    localOnly,
     settings,
     network: config.network,
     issues,
@@ -329,6 +328,7 @@ app.get('/api/setup', async (req) => {
   }
 })
 app.post('/api/network', async (req, reply) => {
+  if (!hasTunnel && req.body === 'quick') return reply.code(409).send({ error: 'Тунель вимкнено' })
   if (req.body === 'reset') {
     config.network = blank
     config.settings = preset()
@@ -385,7 +385,7 @@ async function main() {
   })
   await app.listen({ port, host: process.env.BIND || '127.0.0.1' })
   console.log('MafiaHost http://127.0.0.1:' + port + '/setup')
-  if (hasTunnel && process.env.LOCAL_ONLY !== '1') openTunnel(port)
+  if (hasTunnel) openTunnel(port)
 }
 main().catch((e) => {
   console.error(e)

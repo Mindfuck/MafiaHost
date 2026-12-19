@@ -97,8 +97,9 @@ export async function free(port: number, udp = false): Promise<number> {
   })
 }
 let live: ChildProcess | undefined, tunnel: ChildProcess | undefined
-export let publicUrl = process.env.PUBLIC_URL?.replace(/\/$/, '') || ''
-export const hasTunnel = existsSync(bin('cloudflared'))
+export const localOnly = process.env.LOCAL_ONLY === '1'
+export let publicUrl = localOnly ? '' : process.env.PUBLIC_URL?.replace(/\/$/, '') || ''
+export const hasTunnel = !localOnly && existsSync(bin('cloudflared'))
 export function stop() {
   tunnel?.kill()
   live?.kill()
@@ -147,12 +148,9 @@ export async function startLive(port: number) {
     rtc: {
       tcp_port: tcp,
       udp_port: udp,
-      use_external_ip: process.env.LOCAL_ONLY !== '1',
+      use_external_ip: !localOnly,
       enable_loopback_candidate: true,
-      interfaces:
-        process.env.LOCAL_ONLY === '1' && process.platform === 'linux'
-          ? { includes: ['lo'] }
-          : { excludes },
+      interfaces: localOnly && process.platform === 'linux' ? { includes: ['lo'] } : { excludes },
     },
   }
   save('livekit', spec)
