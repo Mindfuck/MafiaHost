@@ -1,0 +1,215 @@
+import type { Server } from 'node:http'
+import { WebSocketServer, WebSocket } from 'ws'
+import { AccessToken, RoomServiceClient, TrackSource, TrackType } from 'livekit-server-sdk'
+import { SignalRequest, SignalResponse } from '@livekit/protocol'
+import { canSee, talking, type Game } from '../shared/model'
+
+type MediaRoom = { id: string; game: Game; error: boolean; notify: () => void }
+const sources = (g: Game, seat: number) =>
+  talking(g, seat) ? [TrackSource.CAMERA, TrackSource.MICROPHONE] : [TrackSource.CAMERA]
+
+// Only the server can request subscriptions. Re-encode known protobuf fields,
+// including on ICE resume, so the SFU never receives client subscription lists.
+export function filterSignal(data: Uint8Array, mic: boolean) {
+  const msg = SignalRequest.fromBinary(data, { readUnknownFields: false })
+  const { message: m } = msg
+  if (m.case === 'syncState') m.value.subscription = undefined
+  else if (m.case === 'addTrack') {
+    if (m.value.type === TrackType.AUDIO && (!mic || m.value.source !== TrackSource.MICROPHONE)) return
+    if (m.value.type === TrackType.VIDEO && m.value.source !== TrackSource.CAMERA) return
+  } else if (
+    !m.case ||
+    ![
+      'offer',
+      'answer',
+      'trickle',
+      'mute',
+      'trackSetting',
+      'leave',
+      'updateLayers',
+      'ping',
+      'pingReq',
+      'updateAudioTrack',
+      'updateVideoTrack',
+    ].includes(m.case)
+  )
+    return
+  return msg.toBinary()
+}
+
+export function media(server: Server, url: string, key: string, secret: string) {
+  const api = new RoomServiceClient(url, key, secret, { requestTimeout: 4 })
+  const tickets = new Map<string, { room: MediaRoom; seat: number; close?: () => void }>()
+  const queued = new Set<MediaRoom>(),
+    running = new Set<MediaRoom>()
+  const previous = new WeakMap<MediaRoom, Map<string, Set<string>>>()
+  async function sync(r: MediaRoom, reset = false) {
+    if (reset) previous.delete(r)
+    queued.add(r)
+    if (running.has(r)) return
+    running.add(r)
+    try {
+      while (queued.delete(r)) {
+        const participants = await api.listParticipants(r.id)
+        const known = previous.get(r) ?? new Map<string, Set<string>>()
+        previous.set(r, known)
+        const g = r.game
+        // Revoke obsolete tracks before opening the next player's microphone.
+        const grants: Array<() => Promise<unknown>> = []
+        const revoke: Array<Promise<unknown>> = []
+        for (const p of participants) {
+          const n = Number(p.identity)
+          if (n >= 0) {
+            const audio = talking(g, n)
+            if (audio !== p.permission?.canPublishSources.includes(TrackSource.MICROPHONE)) {
+              const update = () =>
+                api.updateParticipant(r.id, p.identity, {
+                  permission: {
+                    canPublish: true,
+                    canPublishSources: sources(g, n),
+                    canSubscribe: true,
+                    canPublishData: false,
+                  },
+                })
+              if (audio) grants.push(update)
+              else revoke.push(update())
+            }
+          }
+          const all = participants
+            .filter((x) => x !== p)
+            .flatMap((x) => x.tracks.map((t) => ({ owner: Number(x.identity), t })))
+          const wanted = new Set(
+            all
+              .filter(
+                ({ owner, t }) =>
+                  canSee(g, n, owner) && (t.type !== TrackType.AUDIO || talking(g, owner)),
+              )
+              .map((x) => x.t.sid),
+          )
+          const before = known.get(p.sid)
+          const remove = all
+            .map((x) => x.t.sid)
+            .filter((id) => !wanted.has(id) && (!before || before.has(id)))
+          const add = [...wanted].filter((id) => !before?.has(id))
+          if (remove.length) revoke.push(api.updateSubscriptions(r.id, p.identity, remove, false))
+          if (add.length) grants.push(() => api.updateSubscriptions(r.id, p.identity, add, true))
+          known.set(p.sid, wanted)
+        }
+        await Promise.all(revoke)
+        if (g !== r.game) {
+          previous.delete(r)
+          continue
+        }
+        await Promise.all(grants.map((f) => f()))
+        if (r.error) {
+          r.error = false
+          r.notify()
+        }
+      }
+    } catch {
+      previous.delete(r)
+      if (!r.error) {
+        r.error = true
+        r.notify()
+      }
+    } finally {
+      running.delete(r)
+      if (queued.has(r)) void sync(r)
+    }
+  }
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 })
+  server.on('upgrade', (req, socket, head) => {
+    const u = new URL(req.url || '/', 'http://localhost')
+    if (u.pathname !== '/rtc') return
+    const t = tickets.get(u.searchParams.get('access_token') || '')
+    if (!t) {
+      socket.destroy()
+      return
+    }
+    const { room, seat } = t
+    const access = new AccessToken(key, secret, { identity: String(seat), ttl: 90 })
+    access.addGrant({
+      roomJoin: true,
+      room: room.id,
+      canPublish: seat >= 0,
+      canPublishSources: seat >= 0 ? sources(room.game, seat) : [],
+      canPublishData: false,
+      canSubscribe: true,
+    })
+    void access
+      .toJwt()
+      .then((jwt) => {
+        if (socket.destroyed) return
+        wss.handleUpgrade(req, socket, head, (client) => {
+          const upstream = new URL('/rtc', url.replace(/^http/, 'ws'))
+          for (const name of [
+            'reconnect',
+            'sid',
+            'sdk',
+            'version',
+            'protocol',
+            'client_protocol',
+            'browser',
+            'os',
+            'subscriber_allow_pause',
+          ]) {
+            const v = u.searchParams.get(name)
+            if (v) upstream.searchParams.set(name, v)
+          }
+          upstream.searchParams.set('auto_subscribe', '0')
+          upstream.searchParams.set('access_token', jwt)
+          const lk = new WebSocket(upstream, { handshakeTimeout: 8000 })
+          const close = () => {
+            client.close()
+            lk.close()
+          }
+          t.close = close
+          client.on('error', close).on('close', () => lk.close())
+          lk.on('error', close).on('close', () => client.close())
+          client.on('message', (data, binary) => {
+            if (!binary || lk.readyState !== WebSocket.OPEN) return
+            try {
+              const safe = filterSignal(data as Buffer, talking(room.game, seat))
+              if (safe) lk.send(safe)
+            } catch {
+              close()
+            }
+          })
+          lk.on('message', (data) => {
+            try {
+              const { message: m } = SignalResponse.fromBinary(data as Buffer)
+              // Never expose upstream LiveKit credentials to a browser.
+              if (m.case === 'refreshToken') return
+              if (client.readyState === WebSocket.OPEN) client.send(data)
+              if (
+                m.case === 'join' ||
+                m.case === 'reconnect' ||
+                m.case === 'trackPublished' ||
+                m.case === 'trackUnpublished' ||
+                m.case === 'update'
+              ) {
+                setTimeout(() => void sync(room, m.case === 'reconnect'), 90)
+              }
+            } catch {
+              close()
+            }
+          })
+        })
+      })
+      .catch(() => socket.destroy())
+  })
+  const poll = setInterval(() => {
+    for (const room of new Set([...tickets.values()].filter((x) => x.close).map((x) => x.room)))
+      void sync(room)
+  }, 3000)
+  poll.unref()
+  return {
+    tickets,
+    sync,
+    health: () =>
+      api.listRooms().then(
+        () => true,
+        () => false,
+      ),
+  }
+}

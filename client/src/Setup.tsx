@@ -1,0 +1,659 @@
+import { useEffect, useState } from 'react'
+import {
+  ArrowRight,
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  CircleHelp,
+  Copy,
+  Globe,
+  Info,
+  Monitor,
+  Power,
+  Radio,
+  RefreshCw,
+  Server,
+  SlidersHorizontal,
+  Users,
+  Video,
+  QrCode,
+  ExternalLink,
+  ShieldCheck,
+} from 'lucide-react'
+import { QRCodeSVG } from 'qrcode.react'
+import { Brand, Modal } from './main'
+import {
+  modes,
+  presets,
+  preset,
+  qualities,
+  roles,
+  type Health,
+  type Network,
+  type Settings,
+  type Links,
+} from '../../shared/model'
+async function api(path: string, body?: unknown) {
+  const res = await fetch('/api/' + path, {
+    headers: { 'x-mafia': 'setup', 'content-type': 'application/json' },
+    method: body === undefined ? 'GET' : 'POST',
+    body: JSON.stringify(body),
+  })
+  const data = await res.json()
+  if (!res.ok) throw Error(data.error)
+  return data
+}
+const steps = ['Система', 'Налаштування гри', 'Посилання', 'Перед ефіром']
+const checklist = [
+  'Гості бачать і чують ведучого',
+  'Камери й мікрофони перевірено',
+  'OBS показує сцену без пульта',
+  'Музика тихіша за голоси',
+]
+function Help() {
+  return (
+    <article>
+      <h3>1. Запуск</h3>
+      <p>
+        Розпакуйте весь архів в окрему теку та запустіть MafiaHost.exe. Дозвольте LiveKit доступ у
+        брандмауері. Дочекайтеся зелених індикаторів і перевірте камеру з іншої мережі. Для прямого
+        зв’язку потрібен доступ до UDP 7882 або TCP 7881. HTTPS-тунель передає сайт і сигналізацію.
+      </p>
+      <h3>2. Власний домен</h3>
+      <p>
+        У{' '}
+        <a href="https://one.dash.cloudflare.com/" target="_blank">
+          Cloudflare One
+        </a>{' '}
+        створіть Cloudflared Tunnel і публічний маршрут до HTTP 127.0.0.1 на порту майстра. Скопіюйте
+        значення після --token, вставте його й домен у мережеві налаштування. Для випадкової адреси
+        залиште обидва поля порожніми.
+      </p>
+      <h3>3. TURN</h3>
+      <p>
+        Якщо гостям заважає NAT, додайте URL, логін і пароль від coturn або провайдера. Використовуйте
+        тимчасові облікові дані, доступні учасникам. За закритого входу до самого LiveKit розмістіть його
+        на доступному VPS.
+      </p>
+      <h3>4. OBS Studio</h3>
+      <p>
+        Додайте джерело «Браузер», вставте приватне посилання сцени, задайте 1920 × 1080 і 60 FPS.
+        Увімкніть «Керувати аудіо через OBS». Надсилайте гостям лише перше посилання.
+      </p>
+      <h3>5. Власне оформлення</h3>
+      <p>
+        Додайте тему з атласом roles.png у client/dist/assets/themes. Для звукового супроводу
+        використовуйте власні файли в assets/music та assets/sfx. Докладні назви файлів зазначені в
+        README.
+      </p>
+    </article>
+  )
+}
+function probeTurn(n: Network) {
+  return new Promise<boolean>((resolve) => {
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: n.turn, username: n.username, credential: n.password }],
+      iceTransportPolicy: 'relay',
+    })
+    const done = (v: boolean) => {
+      clearTimeout(t)
+      pc.close()
+      resolve(v)
+    }
+    const t = setTimeout(() => done(false), 7000)
+    pc.onicecandidate = (e) => {
+      if (e.candidate?.type === 'relay') done(true)
+      else if (!e.candidate) done(false)
+    }
+    pc.createDataChannel('check')
+    pc.createOffer()
+      .then((s) => pc.setLocalDescription(s))
+      .catch(() => done(false))
+  })
+}
+export default function Setup() {
+  const [step, go] = useState(0),
+    [h, health] = useState<Health>(),
+    [s, set] = useState(preset()),
+    [n, net] = useState<Network>()
+  const [err, error] = useState(''),
+    [busy, loading] = useState(false),
+    [dialog, show] = useState(''),
+    [links, link] = useState<Links>(),
+    [copied, copy] = useState(''),
+    [done, mark] = useState<number[]>([]),
+    [turn, test] = useState(''),
+    [expanded, expand] = useState(false)
+  const update = (v: Partial<Settings>) => set({ ...s, ...v })
+  async function run(fn: () => Promise<void>) {
+    loading(true)
+    error('')
+    try {
+      await fn()
+    } catch (e) {
+      error((e as Error).message)
+    } finally {
+      loading(false)
+    }
+  }
+  async function refresh(init = false) {
+    const value: Health = await api('setup')
+    health(value)
+    if (init) {
+      net(value.network)
+      set(value.settings)
+    }
+    if (value.network.turn) {
+      test('Перевіряємо TURN…')
+      test(
+        (await probeTurn(value.network).catch(() => false))
+          ? 'TURN виділив адресу для ретрансляції'
+          : 'TURN не відповідає. Перевірте адресу й пароль.',
+      )
+    } else test('')
+  }
+  useEffect(() => {
+    void run(() => refresh(true))
+  }, [])
+  useEffect(() => {
+    if (!h || step || busy || (h.live && (!h.tunnel || h.public))) return
+    const t = setTimeout(() => void run(() => refresh()), 8000)
+    return () => clearTimeout(t)
+  }, [h, busy, step])
+  const settings = Object.keys(s.roles) as (keyof Settings['roles'])[]
+  const civilians = s.seats - Object.values(s.roles).reduce((a, b) => a + b, 0)
+  const valid =
+    civilians >= 0 && s.roles.mafia + s.roles.don >= 1 && 2 * (s.roles.mafia + s.roles.don) < s.seats
+  function next() {
+    if (step === 1)
+      void run(async () => {
+        link(await api('create', s))
+        go(2)
+      })
+    else if (step === 3 && links) location.href = links.host
+    else go(step + 1)
+  }
+  function navigate(i: number) {
+    error('')
+    if (i === 0) void run(() => refresh())
+    go(i)
+  }
+  const questions = {
+    peaceful: 'Перша ніч без убивств',
+    reveal: 'Показувати ролі вибулих',
+    repeatHeal: 'Лікувати того самого двічі поспіль',
+    selfHeal: 'Лікар може врятувати себе',
+    spoilers: 'Показувати всі ролі в OBS',
+    effects: 'Анімації вибуття',
+    sfx: 'Звукові ефекти',
+    music: 'Фонова музика',
+    compat: 'Лише H.264',
+  }
+  const fields = Object.keys(questions) as (keyof typeof questions)[]
+  const numberInput = (field: 'seats' | 'fouls' | 'speech', label: string, min: number, max: number) => (
+    <label>
+      {label}
+      <input
+        type="number"
+        min={min}
+        max={max}
+        value={s[field] || ''}
+        onChange={(e) => update({ [field]: Number(e.target.value) })}
+      />
+    </label>
+  )
+  const topics = [
+    {
+      icon: Server,
+      title: 'Ігровий сервер',
+      sub: h ? 'Локальний порт ' + h.port : 'Локальне підключення',
+      ok: !!h,
+      status: 'Працює',
+      bad: 'Немає зв’язку',
+    },
+    {
+      icon: Video,
+      title: 'Медіасервер LiveKit',
+      sub: 'Відео та звук у реальному часі',
+      ok: h?.live,
+      status: 'Підключено',
+      bad: 'Недоступний',
+    },
+    {
+      icon: Globe,
+      title: 'Публічний HTTPS-тунель',
+      sub: h?.url || 'Cloudflare Tunnel',
+      ok: h?.public,
+      status: 'Активний',
+      bad: h?.url ? 'Немає відповіді' : h?.tunnel ? 'Очікування' : 'Локально',
+    },
+  ]
+  if (dialog === 'stopped')
+    return (
+      <div className="center">
+        <Brand />
+        <h2>Сервер зупинено</h2>
+        <p>Можете закрити вкладку.</p>
+      </div>
+    )
+  return (
+    <div className="setup">
+      <header>
+        <div className="wrap row between">
+          <Brand />
+          <div className="row">
+            <button className="ghost" onClick={() => show('help')}>
+              <CircleHelp />
+              Допомога
+            </button>
+            <button className="stop" title="Зупинити сервер" onClick={() => show('stop')}>
+              <Power />
+              <span>Зупинити сервер</span>
+            </button>
+          </div>
+        </div>
+      </header>
+      <main className="wrap">
+        <section className="hero">
+          <div className="eyebrow">
+            <span /> MAFIAHOST STUDIO
+          </div>
+          <h1>Майстер запуску</h1>
+          <p>Підготуйте кімнату для гри в Мафію наживо</p>
+        </section>
+        <nav>
+          {steps.map((x, i) => (
+            <button
+              key={x}
+              disabled={busy || i > step}
+              className={i === step ? 'here' : step > i ? 'done' : ''}
+              onClick={() => navigate(i)}
+            >
+              <b>{step > i ? <Check /> : i + 1}</b>
+              <span>{x}</span>
+            </button>
+          ))}
+        </nav>
+        {step === 0 && (
+          <>
+            <section className="box diagnostic">
+              <div className="row between title">
+                <h2>Стан системи</h2>
+                <button className="small" disabled={busy} onClick={() => run(() => refresh())}>
+                  <RefreshCw className={busy ? 'spin' : ''} />
+                  Перевірити ще раз
+                </button>
+              </div>
+              {topics.map(({ title, icon: Icon, sub, ok, status, bad }) => (
+                <div key={title} className="row service">
+                  <div className="symbol">
+                    <Icon />
+                  </div>
+                  <div className="stretch">
+                    <strong>{title}</strong>
+                    <small>{sub}</small>
+                  </div>
+                  <span className={'status ' + (ok ? 'good' : 'warn')}>
+                    <i />
+                    {!h && busy ? 'Перевірка' : ok ? status : bad}
+                  </span>
+                </div>
+              ))}
+            </section>
+            <details open={expanded} onToggle={(e) => expand(e.currentTarget.open)} className="box net">
+              <summary>
+                <SlidersHorizontal />
+                Власний домен і TURN<span className="optional">Опційно</span>
+                <ChevronDown className="end" />
+              </summary>
+              {n && (
+                <div className="pad">
+                  <p>
+                    {h?.tunnel
+                      ? 'Налаштуйте тунель на http://127.0.0.1:' + h.port
+                      : 'Для керування тунелем додайте cloudflared у bin/ і перезапустіть сервер.'}
+                  </p>
+                  <div className="fields">
+                    {(['domain', 'token', 'turn', 'username', 'password'] as const).map((f, i) => (
+                      <label key={f}>
+                        {
+                          ['Домен Cloudflare', 'Токен тунелю', 'TURN URL', 'Логін TURN', 'Пароль TURN'][
+                            i
+                          ]
+                        }
+                        <input
+                          disabled={i < 2 && !h?.tunnel}
+                          placeholder={
+                            ['mafia.example.com', '••••••••', 'turn:relay.example.com:3478'][i]
+                          }
+                          type={i === 1 || i === 4 ? 'password' : 'text'}
+                          autoComplete="off"
+                          value={n[f]}
+                          onChange={(e) => net({ ...n, [f]: e.target.value.trim() })}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="row wrapline">
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          await api('network', n)
+                          await refresh()
+                        })
+                      }
+                    >
+                      Зберегти та перевірити
+                    </button>
+                    {h?.tunnel && (
+                      <button
+                        onClick={() =>
+                          run(async () => {
+                            await api('network', 'quick')
+                            await refresh()
+                          })
+                        }
+                      >
+                        Випадковий HTTPS-лінк
+                      </button>
+                    )}
+                    <button
+                      className="ghost"
+                      onClick={() =>
+                        confirm('Скинути мережу та налаштування гри?') &&
+                        run(async () => {
+                          await api('network', 'reset')
+                          await refresh(true)
+                        })
+                      }
+                    >
+                      Скинути до стандартних
+                    </button>
+                  </div>
+                </div>
+              )}
+            </details>
+            {h?.url && !h.public && (
+              <p className="alert">
+                Домен не відповів на перевірку. Перевірте токен і маршрут.{' '}
+                <button className="small" onClick={() => expand(true)}>
+                  Редагувати
+                </button>{' '}
+                {h.tunnel && (
+                  <button
+                    className="small"
+                    onClick={() =>
+                      run(async () => {
+                        await api('network', 'quick')
+                        await refresh()
+                      })
+                    }
+                  >
+                    Тимчасовий тунель
+                  </button>
+                )}
+              </p>
+            )}
+            {turn && <p>{turn}</p>}
+            {h?.issues.map((x) => (
+              <p key={x}>{x}</p>
+            ))}
+            {h?.recent && (
+              <button
+                className="resume"
+                onClick={() => {
+                  link(h.recent)
+                  go(2)
+                }}
+              >
+                Повернутися до кімнати {h.recent.id} <ArrowRight />
+              </button>
+            )}
+          </>
+        )}
+        {step === 1 && (
+          <section className="box pad">
+            <h2>Формат гри</h2>
+            <div className="choices">
+              {presets.map((p, i) => (
+                <button
+                  key={i}
+                  className={s.preset === i ? 'chosen' : ''}
+                  onClick={() => update({ ...p, preset: i })}
+                >
+                  <strong>{p.title}</strong>
+                  <small>
+                    {p.description} · {p.seats} місць
+                  </small>
+                </button>
+              ))}
+            </div>
+            <div className="fields">
+              {numberInput('seats', 'Кількість місць', 4, 15)}
+              {numberInput('speech', 'Промова, секунд', 10, 600)}
+              {numberInput('fouls', 'Ліміт фолів', 1, 4)}
+              {(['dayMode', 'nightMode'] as const).map((f) => (
+                <label key={f}>
+                  {f === 'dayMode' ? 'Голосування вдень' : 'Дії вночі'}
+                  <select value={s[f]} onChange={(e) => update({ [f]: e.target.value })}>
+                    {Object.entries(modes).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              <label>
+                Якість відео
+                <select
+                  value={s.quality}
+                  onChange={(e) => update({ quality: e.target.value as Settings['quality'] })}
+                >
+                  {Object.entries(qualities).map(([k, v], i) => (
+                    <option key={k} value={k}>
+                      {v} · {['480p / 720p', '180p / 720p', '720p для всіх'][i]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <details open={!valid}>
+              <summary>
+                <Users />
+                Склад ролей <small>Мирні · {civilians}</small>
+                <ChevronDown className="end" />
+              </summary>
+              <div className="fields">
+                {settings.map((f) => (
+                  <label key={f}>
+                    {roles[f]}
+                    <input
+                      type="number"
+                      min="0"
+                      max={f === 'mafia' ? 6 : 1}
+                      value={s.roles[f]}
+                      onChange={(e) => update({ roles: { ...s.roles, [f]: +e.target.value } })}
+                    />
+                  </label>
+                ))}
+              </div>
+            </details>
+            {!valid && (
+              <p className="alert">
+                Зменште кількість спецролей або змініть кількість місць. Потрібна принаймні одна мафія,
+                разом з Доном їх має бути менше половини.
+              </p>
+            )}
+            <details>
+              <summary>
+                <SlidersHorizontal />
+                Правила, звук та оформлення
+                <ChevronDown className="end" />
+              </summary>
+              <div className="fields">
+                {fields.map((k) => (
+                  <label className="row" key={k}>
+                    <input type="checkbox" checked={s[k]} onChange={() => update({ [k]: !s[k] })} />
+                    {questions[k]}
+                  </label>
+                ))}
+              </div>
+              <div className="fields">
+                <label>
+                  Тема
+                  <select value={s.theme} onChange={(e) => update({ theme: e.target.value })}>
+                    {h?.themes.map((t) => (
+                      <option key={t}>{t}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Колір акценту
+                  <input
+                    type="color"
+                    value={s.accent}
+                    onChange={(e) => update({ accent: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Лого до 200 КБ
+                  <input
+                    type="file"
+                    accept="image/png,image/webp,image/jpeg"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (!file) return
+                      if (file.size > 204800) return error('Завеликий логотип')
+                      const r = new FileReader()
+                      r.onload = () => update({ logo: String(r.result) })
+                      r.readAsDataURL(file)
+                    }}
+                  />
+                </label>
+                {s.logo && (
+                  <button onClick={() => update({ logo: '' })}>
+                    <img src={s.logo} height="36" /> Прибрати
+                  </button>
+                )}
+              </div>
+            </details>
+          </section>
+        )}
+        {step === 2 && links && (
+          <section className="box pad">
+            <h2>Запрошення до кімнати</h2>
+            {(['play', 'host', 'broadcast'] as const).map((k, i) => {
+              const Icon = [Users, Monitor, Radio][i]
+              return (
+                <div className="row service" key={k}>
+                  <div className="symbol">
+                    <Icon />
+                  </div>
+                  <div className="stretch">
+                    <strong>{['Для гостей', 'Пульт ведучого', 'Сцена OBS'][i]}</strong>
+                    <small>{i ? 'Приватне посилання' : links[k]}</small>
+                  </div>
+                  <a
+                    className="button"
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Відкрити"
+                    href={links[k]}
+                  >
+                    <ExternalLink />
+                  </a>
+                  <button title="Показати QR-код" onClick={() => show(links[k])}>
+                    <QrCode />
+                  </button>
+                  <button
+                    title="Копіювати"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(links[k])
+                      copy(k)
+                      setTimeout(() => copy(''), 1800)
+                    }}
+                  >
+                    {copied === k ? <Check /> : <Copy />}
+                  </button>
+                </div>
+              )
+            })}
+            {links.play.startsWith('http:') && (
+              <p className="alert">
+                Локальне посилання працює тільки на цьому комп’ютері. Для віддалених гостей перевірте
+                тунель.
+              </p>
+            )}
+            <p>
+              OBS Studio → Джерела → Браузер → 1920 × 1080, 60 FPS. Увімкніть керування аудіо через OBS.
+            </p>
+          </section>
+        )}
+        {step === 3 && (
+          <section className="box pad">
+            <h2>Чекліст перед ефіром</h2>
+            {checklist.map((q, i) => (
+              <label key={q} className="row service">
+                <input
+                  type="checkbox"
+                  checked={done.includes(i)}
+                  onChange={() => mark(done.includes(i) ? done.filter((n) => n !== i) : [...done, i])}
+                />
+                {q}
+              </label>
+            ))}
+          </section>
+        )}
+        {err && <p className="alert">{err}</p>}
+        <footer className="row between">
+          {step ? (
+            <button onClick={() => navigate(step - 1)}>
+              <ArrowLeft />
+              Назад
+            </button>
+          ) : (
+            <div className="row hint">
+              <Info />
+              Якщо Windows запитає про доступ до мережі, натисніть «Дозволити».
+            </div>
+          )}
+          <button className="primary" disabled={busy || !h || (step === 1 && !valid)} onClick={next}>
+            {['Далі', 'Створити кімнату', 'Далі', 'Перейти в пульт ведучого'][step]}
+            <ArrowRight />
+          </button>
+        </footer>
+      </main>
+      {dialog && (
+        <Modal
+          title={dialog === 'stop' ? 'Зупинити сервер?' : dialog === 'help' ? 'Допомога' : 'QR-код'}
+          close={() => show('')}
+        >
+          {dialog === 'stop' ? (
+            <>
+              <p>З’єднання всіх учасників буде завершено. Гра збережеться на диску.</p>
+              <button
+                className="primary"
+                onClick={() =>
+                  run(async () => {
+                    await api('stop', {})
+                    show('stopped')
+                  })
+                }
+              >
+                Зупинити сервер
+              </button>
+            </>
+          ) : dialog === 'help' ? (
+            <Help />
+          ) : (
+            <div className="center">
+              <QRCodeSVG value={dialog} marginSize={4} size={256} />
+            </div>
+          )}
+        </Modal>
+      )}
+    </div>
+  )
+}

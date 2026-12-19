@@ -1,0 +1,16 @@
+services:
+  mafia:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    init: true
+    network_mode: host
+    restart: on-failure
+    environment:
+      PORT: ${PORT:-3000}
+      LIVEKIT_PORT: ${LIVEKIT_PORT:-7880}
+      LOCAL_ONLY: ${LOCAL_ONLY:-0}
+    volumes:
+      - games:/app/data
+volumes:
+  games:

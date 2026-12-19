@@ -1,0 +1,12 @@
+node_modules/
+data/
+dist/
+release/
+.env*
+!.env.example
+*.log
+*.exe
+.tmp/
+test-results/
+.DS_Store
+bin/

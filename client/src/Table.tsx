@@ -1,0 +1,581 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { io, type Socket } from 'socket.io-client'
+import {
+  Check,
+  CircleHelp,
+  Copy,
+  Mic,
+  MicOff,
+  Pause,
+  Play,
+  Redo2,
+  RotateCcw,
+  Settings2,
+  SkipForward,
+  Undo2,
+  Video,
+  VideoOff,
+  Volume2,
+  X,
+} from 'lucide-react'
+import {
+  alive,
+  nights,
+  phases,
+  reactions,
+  roles,
+  statuses,
+  type Action,
+  type User,
+  type View,
+} from '../../shared/model'
+import { Brand, Modal } from './main'
+import { Art, Grid, Summary } from './Grid'
+import { capabilities, CheckIn, participant, useMedia, Voice, type Devices } from './media'
+import { unlock, useSound } from './sound'
+
+const names = {
+  LOBBY: 'Роздати ролі',
+  DEAL: 'Перша ніч',
+  DAY: 'Почати промови',
+  SPEECH: 'Наступний',
+  VOTE: 'Підрахувати голоси',
+  DUEL: 'Переголосувати',
+  DAWN: 'Почати день',
+  GAME_OVER: 'Фінал',
+}
+type Act = (type: string, extra?: Omit<Action, 'type'>) => void
+function Choice({
+  v,
+  act,
+  actor,
+  select,
+}: {
+  v: View
+  act: Act
+  actor: number
+  select: (seat: number) => void
+}) {
+  const host = v.user === 'host',
+    day = v.phase === 'VOTE',
+    me = v.players.find((x) => x.seat === v.me)
+  const mode = day ? v.settings.dayMode : v.settings.nightMode
+  const nomination = ['DAY', 'SPEECH'].includes(v.phase) && (host || me?.mic)
+  if (!nomination && (!v.actors.length || (!host && !v.actors.includes(v.me)))) return null
+  const proposed = v.pending[v.me]
+  if (!nomination && !host && mode !== 'AUTO')
+    return proposed ? (
+      <div className="row">
+        Ціль №{proposed}
+        <button onClick={() => act('accept')}>Підтвердити</button>
+        <button onClick={() => act('cancel')}>Скасувати</button>
+      </div>
+    ) : (
+      <small>{v.actions[v.me] ? 'Обрано №' + v.actions[v.me] : 'Очікуйте на ведучого'}</small>
+    )
+  const targets = nomination ? v.players.filter((p) => p.seat && alive(p)).map((p) => p.seat) : v.targets
+  return (
+    <div className="row wrapline options">
+      <strong>{nomination ? 'Виставити' : day ? 'Голосувати' : 'Ціль'}</strong>
+      {host && !nomination && (
+        <select aria-label="Хто діє" value={actor} onChange={(e) => select(+e.target.value)}>
+          {v.actors.map((n) => (
+            <option key={n} value={n}>
+              №{n} → {v.pending[n] ? '?' + v.pending[n] : v.actions[n] || '…'}
+            </option>
+          ))}
+        </select>
+      )}
+      {targets.map((n) => (
+        <button
+          key={n}
+          className={
+            (nomination ? v.nominees.includes(n) : v.actions[actor] === n || v.pending[actor] === n)
+              ? 'chosen'
+              : ''
+          }
+          onClick={() =>
+            nomination ? act('nominate', { target: n }) : act('pick', { seat: actor, target: n })
+          }
+        >
+          {n}
+        </button>
+      ))}
+      {host && !nomination && (
+        <button title="Прибрати вибір" onClick={() => act('clear', { seat: actor })}>
+          <X />
+        </button>
+      )}
+    </div>
+  )
+}
+function Edit({ v, seat, act }: { v: View; seat: number; act: Act }) {
+  const p = v.players.find((p) => p.seat === seat)
+  if (!p) return <p>Місце вільне</p>
+  return (
+    <div className="editor">
+      {p.role && (
+        <label>
+          Роль
+          <select value={p.role} onChange={(e) => act('role', { seat, value: e.target.value })}>
+            {Object.entries(roles).map(([k, r]) => (
+              <option key={k} value={k}>
+                {r}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label>
+        Статус
+        <select value={p.status} onChange={(e) => act('status', { seat, value: e.target.value })}>
+          {Object.entries(statuses).map(([k, r]) => (
+            <option key={k} value={k}>
+              {r}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="row">
+        Фоли
+        {Array.from({ length: v.settings.fouls + 1 }, (_, i) => (
+          <button
+            key={i}
+            className={p.fouls === i ? 'chosen' : ''}
+            onClick={() => act('fouls', { seat, value: i })}
+          >
+            {i}
+          </button>
+        ))}
+      </div>
+      {v.phase === 'SPEECH' && <button onClick={() => act('speaker', { seat })}>Надати слово</button>}
+      {!p.online && (
+        <button onClick={() => act('status', { seat, value: 'ELIMINATED_DISCONNECT' })}>
+          Вилучити через дисконект
+        </button>
+      )}
+      {v.phase === 'LOBBY' && <button onClick={() => act('remove', { seat })}>Прибрати з лобі</button>}
+    </div>
+  )
+}
+function useClock(v?: View) {
+  const [time, set] = useState(Date.now()),
+    delta = useRef(0)
+  useEffect(() => {
+    if (v) {
+      delta.current = v.serverTime - Date.now()
+      set(v.serverTime)
+    }
+  }, [v])
+  useEffect(() => {
+    const t = setInterval(() => set(Date.now() + delta.current), 250)
+    return () => clearInterval(t)
+  }, [])
+  const timer = v?.timer
+  return timer?.end ? Math.max(0, Math.ceil((timer.end - time) / 1000)) : timer?.seconds || 0
+}
+export default function Table({ id, user }: { id: string; user: User }) {
+  const host = user === 'host',
+    obs = user === 'broadcast',
+    key = 'seat-' + id
+  const [mix, mixer] = useState(false)
+  const [v, set] = useState<View>(),
+    [ticket, grant] = useState(''),
+    [ice, turn] = useState<RTCIceServer>(),
+    [error, warn] = useState(''),
+    [lost, status] = useState(false)
+  const [devices, edit] = useState<Devices>({ cam: false, mic: false, audio: '', video: '' }),
+    [dialog, show] = useState(''),
+    [actor, select] = useState(0),
+    [seat, choose] = useState(0),
+    [bubbles, pop] = useState<Record<number, string>>({}),
+    [balance, normalize] = useState(false)
+  const socket = useRef<Socket>(null),
+    guest = useRef('')
+  const { room, msg, retry } = useMedia(v, devices, ticket, ice)
+  const seconds = useClock(v),
+    { levels, volume } = useSound(v, seconds, !!participant(room, 0)?.isSpeaking)
+  const me = v?.players.find((p) => p.seat === v.me)
+  const who = host ? (v?.actors.includes(actor) ? actor : v?.actors[0] || 0) : v?.me || 0
+  const act: Act = (type, extra) => {
+    if (socket.current?.connected) socket.current.emit('act', { type, ...extra })
+  }
+  function join(name = '', d?: Devices) {
+    if (d) {
+      edit(d)
+      unlock()
+    }
+    const sock = socket.current ?? io({ transports: ['websocket'], autoConnect: false })
+    socket.current = sock
+    sock.removeAllListeners()
+    const start = async () => {
+      const token = user === 'play' ? localStorage.getItem(key) || '' : location.hash.slice(1)
+      sock.emit(
+        'join',
+        { id, user, token, name, codecs: await capabilities() },
+        (res: {
+          error?: string
+          ticket: string
+          token: string
+          ice?: RTCIceServer
+          guestUrl: string
+        }) => {
+          if (res.error) {
+            sock.disconnect()
+            if (user === 'play' && token) localStorage.removeItem(key)
+            warn(res.error)
+            return
+          }
+          if (user === 'play') localStorage.setItem(key, res.token)
+          guest.current = new URL(res.guestUrl, location.href).href
+          turn(res.ice)
+          grant(res.ticket)
+          warn('')
+          status(false)
+        },
+      )
+    }
+    sock
+      .on('connect', start)
+      .on('connect_error', () => status(true))
+      .on('disconnect', (reason) => {
+        status(true)
+        grant('')
+        if (reason === 'io server disconnect') {
+          set(undefined)
+          warn('Сеанс завершено або відкрито в іншій вкладці')
+        }
+      })
+      .on('state', (state: View) => {
+        set(state)
+      })
+      .on('warning', warn)
+      .on('reaction', ({ seat, value }) => {
+        pop((old) => ({ ...old, [seat]: value }))
+        setTimeout(() => pop((old) => ({ ...old, [seat]: '' })), 2000)
+      })
+    if (sock.connected) void start()
+    else sock.connect()
+  }
+  useEffect(() => {
+    if (user !== 'play' || localStorage.getItem(key)) join()
+    return () => {
+      socket.current?.disconnect()
+    }
+  }, [])
+  useEffect(() => {
+    if (obs) {
+      const toggle = (e: KeyboardEvent) => {
+        if (e.code === 'KeyM') mixer((x) => !x)
+      }
+      window.addEventListener('keydown', toggle)
+      return () => window.removeEventListener('keydown', toggle)
+    }
+    if (!host || !v || dialog) return
+    function keydown(e: KeyboardEvent) {
+      if ((e.target as Element).matches('input,select,textarea') || e.repeat) return
+      if (e.code === 'Space') {
+        e.preventDefault()
+        act('timer')
+      } else if (e.code === 'KeyN') act('next')
+      else if (e.code === 'KeyZ' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault()
+        act(e.shiftKey ? 'redo' : 'undo')
+      } else if (e.code === 'KeyY' && e.ctrlKey) act('redo')
+      else if (e.key === '?') show('help')
+      else if (/^\d$/.test(e.key)) {
+        const target = Number(e.key) + (e.altKey ? 10 : 0) || 10
+        if (who) act('pick', { seat: who, target })
+        else if (v?.phase === 'SPEECH') act('speaker', { seat: target })
+        else {
+          choose(target)
+          show('edit')
+        }
+      }
+    }
+    window.addEventListener('keydown', keydown)
+    return () => window.removeEventListener('keydown', keydown)
+  }, [v, who, dialog])
+  useEffect(() => {
+    if (!error || !v) return
+    const t = setTimeout(() => warn(''), 4500)
+    return () => clearTimeout(t)
+  }, [error, v])
+  if (!v && user === 'play' && localStorage.getItem(key) && !error)
+    return (
+      <div className="center">
+        <Brand />
+        Повертаємося до столу…
+      </div>
+    )
+  if (!v)
+    return user === 'play' ? (
+      <CheckIn join={join} error={error} />
+    ) : (
+      <div className="center">
+        <Brand />
+        <p>{error || 'Підключення…'}</p>
+      </div>
+    )
+  const settings = v.settings,
+    night = nights.includes(v.phase),
+    final = v.phase === 'GAME_OVER'
+  const current = v.players.find((p) => p.seat === seat)
+  const time =
+    String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0')
+  const sound = (
+    <div>
+      {(['sfx', 'music'] as const).map((k) => (
+        <label key={k} className="row">
+          {k === 'sfx' ? 'Ефекти' : 'Музика'}
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={levels[k]}
+            onChange={(e) => volume(k, +e.target.value)}
+          />
+          <button onClick={() => volume(k, levels[k] ? 0 : k === 'sfx' ? 40 : 17)}>{levels[k]}%</button>
+        </label>
+      ))}
+    </div>
+  )
+  return (
+    <div
+      className={'table ' + (obs ? 'obs ' : '') + (night ? 'night' : '')}
+      style={{ '--accent': settings.accent } as CSSProperties}
+    >
+      {v.players
+        .filter((p) => p.visible && p.seat !== v.me)
+        .map((p) => (
+          <Voice key={p.seat} p={participant(room, p.seat)} balance={balance} />
+        ))}
+      <div className="row between bar">
+        {settings.logo ? <img className="logo" src={settings.logo} /> : <Brand />}
+        <div className="row phase">
+          <b>
+            {night ? 'Ніч' : 'День'} {v.day}
+          </b>
+          <strong>{phases[v.phase]}</strong>
+          {!final && <time>{time}</time>}
+        </div>
+        {obs ? (
+          <span>{v.players.filter((p) => p.seat && alive(p)).length} у грі</span>
+        ) : (
+          <div className="row">
+            {host && (
+              <button
+                title="Запросити гостей"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(guest.current)
+                  warn('Посилання для гостей скопійовано')
+                }}
+              >
+                <Copy />
+                <span>Запросити</span>
+              </button>
+            )}
+            {me?.role && <button onClick={() => show('role')}>{roles[me.role]}</button>}
+            <button title="Довідка" onClick={() => show('help')}>
+              <CircleHelp />
+            </button>
+            <button title="Налаштування" onClick={() => show('settings')}>
+              <Settings2 />
+            </button>
+          </div>
+        )}
+      </div>
+      {final ? (
+        <Summary v={v} award={(seat) => act('mvp', { seat })} />
+      ) : (
+        <Grid
+          {...{ v, room, bubbles }}
+          choose={(n) => {
+            choose(n)
+            show('edit')
+          }}
+        />
+      )}
+      {obs ? (
+        <div className="ticker">
+          {v.log
+            .slice(-3)
+            .map((l) => l.text)
+            .join('　 ◆　 ')}
+        </div>
+      ) : (
+        <>
+          {v.phase === 'DEAL' && me?.role && (
+            <div className="deal">
+              <Art seat={me.seat} role={me.role} theme={settings.theme} />
+              <h2>{roles[me.role]}</h2>
+            </div>
+          )}
+          {(lost || error || msg || v.mediaError || room?.canPlaybackAudio === false) && (
+            <div className="row toast">
+              {lost
+                ? 'Перепідключення…'
+                : error || msg || (v.mediaError ? 'Немає зв’язку з LiveKit' : 'Браузер призупинив звук')}
+              {msg && <button onClick={retry}>Повторити</button>}
+              {room?.canPlaybackAudio === false && (
+                <button onClick={() => room.startAudio()}>Увімкнути звук</button>
+              )}
+            </div>
+          )}
+          {me?.seat !== 0 && v.intel.length > 0 && <small>{v.intel.at(-1)}</small>}
+          <Choice v={v} act={act} actor={who} select={select} />
+          <div className="row controls">
+            <button
+              title="Мікрофон"
+              disabled={!me?.mic}
+              onClick={() => edit({ ...devices, mic: !devices.mic })}
+            >
+              {me?.mic && devices.mic ? <Mic /> : <MicOff />}
+            </button>
+            <button title="Камера" onClick={() => edit({ ...devices, cam: !devices.cam })}>
+              {devices.cam ? <Video /> : <VideoOff />}
+            </button>
+            {host ? (
+              <>
+                <button title="Скасувати" disabled={!v.undo} onClick={() => act('undo')}>
+                  <Undo2 />
+                </button>
+                <button title="Повторити крок" disabled={!v.redo} onClick={() => act('redo')}>
+                  <Redo2 />
+                </button>
+                {v.phase !== 'LOBBY' && (
+                  <select
+                    aria-label="Фаза"
+                    value={v.phase}
+                    onChange={(e) => act('phase', { value: e.target.value })}
+                  >
+                    {Object.entries(phases)
+                      .slice(1)
+                      .map(([k, r]) => (
+                        <option key={k} value={k}>
+                          {r}
+                        </option>
+                      ))}
+                  </select>
+                )}
+                {!final && (
+                  <>
+                    <button title="Старт або пауза" onClick={() => act('timer')}>
+                      {v.timer.end && seconds ? <Pause /> : <Play />}
+                    </button>
+                    <button title="Скинути час" onClick={() => act('timer', { value: 'reset' })}>
+                      <RotateCcw />
+                    </button>
+                    <button onClick={() => act('timer', { value: 'add' })}>+15 с</button>
+                    <button className="primary" onClick={() => act('next')}>
+                      {names[v.phase as keyof typeof names] || 'Наступна фаза'}
+                      <SkipForward />
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <strong>
+                  №{v.me} · {me?.name}
+                </strong>
+                {!night &&
+                  me &&
+                  alive(me) &&
+                  (!me.mic || !devices.mic) &&
+                  reactions.map((value) => (
+                    <button key={value} onClick={() => act('react', { value })}>
+                      {value}
+                    </button>
+                  ))}
+              </>
+            )}
+          </div>
+        </>
+      )}
+      {obs && mix && (
+        <Modal title="Звук OBS" close={() => mixer(false)}>
+          {sound}
+        </Modal>
+      )}
+      {dialog && (
+        <Modal
+          close={() => show('')}
+          title={
+            dialog === 'edit'
+              ? '№' + seat + ' · ' + (current?.name || '')
+              : dialog === 'help'
+                ? 'Підказки'
+                : dialog === 'role'
+                  ? 'Ваша роль'
+                  : 'Налаштування'
+          }
+        >
+          {dialog === 'edit' ? (
+            <Edit {...{ v, seat, act }} />
+          ) : dialog === 'help' ? (
+            host ? (
+              <>
+                <p>
+                  Натисніть картку, щоб змінити роль, фоли або статус. Почніть, коли за столом буде
+                  достатньо гравців для роздачі.
+                </p>
+                <p>
+                  Space — таймер · N — далі · Ctrl + Z / Y — скасувати / повторити · 1–9, 0 та Alt + 1–5
+                  — місця 1–15. Під час голосування виберіть спочатку автора голосу.
+                </p>
+              </>
+            ) : (
+              <p>
+                Натискайте чужу картку, щоб змінити приватну позначку. Зелена — мирний, червона —
+                підозрюваний, жовта — шериф. Четвертий клік знімає її.
+              </p>
+            )
+          ) : dialog === 'role' ? (
+            <>
+              <Art seat={v.me} role={me?.role} theme={settings.theme} />
+              <h2>{me?.role && roles[me.role]}</h2>
+              {v.intel.map((x) => (
+                <p key={x}>{x}</p>
+              ))}
+            </>
+          ) : (
+            <>
+              {sound}
+              <p>Відео · {v.codec.toUpperCase()}</p>
+              {host && (
+                <div className="editor">
+                  <button onClick={() => normalize(!balance)}>
+                    {balance && <Check />} Вирівняти гучність усіх
+                  </button>
+                  {(['compat', 'spoilers', 'effects'] as const).map((k, i) => (
+                    <button key={k} onClick={() => act(k)}>
+                      {settings[k] && <Check />}
+                      {['Лише H.264', 'Показувати ролі в OBS', 'Анімації вибуття'][i]}
+                    </button>
+                  ))}
+                  {v.phase !== 'LOBBY' && (
+                    <select
+                      defaultValue=""
+                      aria-label="Визначити переможця"
+                      onChange={(e) => {
+                        if (e.target.value) act('winner', { value: e.target.value })
+                        show('')
+                      }}
+                    >
+                      <option value="">Визначити переможця…</option>
+                      {['Перемога міста', 'Перемога мафії', 'Перемога маніяка', 'Нічия'].map((w) => (
+                        <option key={w}>{w}</option>
+                      ))}
+                    </select>
+                  )}
+                  <a href="/setup">Повернутися до майстра</a>
+                </div>
+              )}
+            </>
+          )}
+        </Modal>
+      )}
+    </div>
+  )
+}
