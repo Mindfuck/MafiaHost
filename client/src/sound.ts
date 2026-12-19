@@ -42,7 +42,7 @@ export function useSound(v: View | undefined, seconds: number, duck: boolean) {
     change(
       JSON.parse(localStorage.getItem(key) || 'null') || {
         sfx: v.settings.sfx ? 40 : 0,
-        music: v.settings.music ? 17 : 0,
+        music: 17,
       },
     )
     const bg = ctx!.createGain(),
@@ -81,9 +81,15 @@ export function useSound(v: View | undefined, seconds: number, duck: boolean) {
   }, [id])
   useEffect(() => {
     if (!music.current || !fx.current) return
-    music.current.gain.setTargetAtTime((levels.music * (duck ? 0.35 : 1)) / 100, ctx!.currentTime, 0.24)
+    if (!v?.settings.music) music.current.gain.value = 0
+    else
+      music.current.gain.setTargetAtTime(
+        (levels.music * (duck ? 0.35 : 1)) / 100,
+        ctx!.currentTime,
+        0.24,
+      )
     fx.current.gain.value = levels.sfx / 100
-  }, [levels, duck, id])
+  }, [levels, duck, id, v?.settings.music])
   function effect(name: string, hz: number, duration: number) {
     if (!fx.current) return
     const file = files.current['sfx/' + name]
@@ -98,7 +104,10 @@ export function useSound(v: View | undefined, seconds: number, duck: boolean) {
     tone(fx.current, hz * 1.506, duration * 0.8, 0.11, 0.04)
   }
   const dark = phase && (nights.includes(phase) || phase === 'WAKE')
-  const score = phase && (customFiles[phase] || '/assets/score/' + (dark ? 'midnight' : 'tram') + '.mp3')
+  const score =
+    v?.settings.music &&
+    phase &&
+    (customFiles[phase] || '/assets/score/' + (dark ? 'midnight' : 'tram') + '.mp3')
   useEffect(() => {
     if (!phase || phase === 'LOBBY') return
     const name = phase === 'GAME_OVER' ? 'final' : dark ? 'night' : 'day'

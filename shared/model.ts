@@ -46,7 +46,21 @@ export const statuses = {
 }
 export type Status = keyof typeof statuses
 export const qualities = { balance: 'Баланс', low: 'Економ', high: 'Максимум' }
-export const reactions = ['👍', '🤨', '🔎', '👏']
+export const reactions = ['👍', '🤨', '🔎', '👏', '❓']
+export const opinions = {
+  unsure: 'Сірий гравець',
+  suspicious: 'Скоріше мафія',
+  trusted: 'Скоріше мирний',
+}
+export type Mark = Role | keyof typeof opinions
+export const marks = { ...roles, ...opinions }
+export type CameraStyle = { mirror: boolean; zoom: number; x: number; y: number; fill: boolean }
+export type ReactionData = { value: string; targets?: number[] }
+export type Restore = {
+  day: number
+  first?: number
+  assignments: Record<number, { role?: Role; status?: Status }>
+}
 export const roleIcons: Record<Role, string> = {
   civil: '🕊️',
   mafia: '🔫',
@@ -105,6 +119,8 @@ export interface Visit {
   result: string
 }
 export interface Game {
+  restore?: Restore
+  restored?: boolean
   streamer?: number
   first?: number
   firstNomination?: number
@@ -155,15 +171,19 @@ export interface View extends Omit<
   redo: boolean
   reports?: import('./reports').ReportTarget
   mediaError?: boolean
+  publishing?: { mic: boolean; camera: boolean }
+  broadcasting?: boolean
+  frames?: Record<number, CameraStyle>
+  saveError?: boolean
   locked?: boolean
   kicked?: number[]
 }
 export const isMob = (role?: Role) => role === 'don' || role === 'mafia'
 export const alive = (p: Player) => p.status === 'ALIVE'
-export function talking(g: Game, seat: number) {
+export function talking(g: Game, seat: number, broadcast = false) {
   if (seat === 0) return true
   const p = g.players.find((x) => x.seat === seat)
-  if (!p || p.muted || g.phase === 'DEAL') return false
+  if (!p || (p.muted && (!broadcast || !alive(p))) || g.phase === 'DEAL') return false
   if (!alive(p)) return g.streamer === seat && p.status !== 'ELIMINATED_DISCONNECT'
   if (g.phase === 'GAME_OVER') return true
   switch (g.phase) {
@@ -189,12 +209,12 @@ export function mediaSeat(g: Pick<Game, 'players'>, seat: number) {
 export function seatForMedia(g: Game, id: number) {
   return id <= 0 ? id : (g.players.find((p) => (p.mediaSeat ?? p.seat) === id)?.seat ?? -2)
 }
-export function cameraAllowed(g: Game, seat: number) {
+export function cameraAllowed(g: Game, seat: number, broadcast = false) {
   if (seat === 0) return true
   const p = g.players.find((x) => x.seat === seat)
   return (
     !!p &&
-    !p.hidden &&
+    (!p.hidden || (broadcast && alive(p))) &&
     g.phase !== 'DEAL' &&
     (alive(p) || (g.streamer === seat && p.status !== 'ELIMINATED_DISCONNECT'))
   )
@@ -213,7 +233,13 @@ export function canSee(g: Game, viewer: number, seat: number) {
     [seat, viewer].every((n) => g.players.some((p) => p.seat === n && alive(p) && isMob(p.role)))
   )
 }
-export type Action = { type: string; seat?: number; target?: number; value?: string | number | boolean }
+export type Action = {
+  targets?: number[]
+  type: string
+  seat?: number
+  target?: number
+  value?: string | number | boolean
+}
 export type Links = { id: string; play: string; host: string; broadcast: string }
 export type Network = { domain: string; token: string; turn: string; username: string; password: string }
 export type Health = {
@@ -229,6 +255,7 @@ export type Health = {
   network: Network
   issues: string[]
   recent?: Links
+  saved?: (Links & { day: number; phase: Phase; count: number; at: number })[]
   port: number
   themes: string[]
 }

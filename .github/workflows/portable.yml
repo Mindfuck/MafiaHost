@@ -52,8 +52,10 @@ jobs:
             sleep 1
           done
           node tests/lobby.mjs
+          MAFIA_BIN_DIR="$RUNNER_TEMP/MafiaHost/bin" node tests/recovery.mjs
           node tests/browser.mjs
           node tests/devices.mjs
+          node tests/studio.mjs
           node tests/annotations.mjs
           curl -fsS -H "x-mafia: setup" -H "Content-Type: application/json" -d '{}' "$BASE_URL/api/stop"
           wait "$pid"

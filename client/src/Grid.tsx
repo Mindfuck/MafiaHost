@@ -2,13 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import {
   BadgeX,
-  Heart,
-  Stethoscope,
-  Axe,
-  ThumbsUp,
-  Search,
-  Hand,
-  Meh,
+  Video,
+  Mic,
   Cable,
   Crosshair,
   Gavel,
@@ -24,8 +19,9 @@ import type { Room } from 'livekit-client'
 import {
   alive,
   isMob,
-  claims,
-  reactions,
+  marks,
+  type Mark,
+  type ReactionData,
   phases,
   roles,
   statuses,
@@ -34,40 +30,30 @@ import {
 } from '../../shared/model'
 import { Camera, participant } from './media'
 
-const icons = {
-  civil: UserRound,
-  mafia: Crosshair,
-  don: Crown,
-  sheriff: Star,
-  doctor: Stethoscope,
-  maniac: Axe,
-  escort: Heart,
-}
-function SymbolForRole({ role }: { role: Role }) {
-  const Icon = icons[role]
-  return <Icon className={'role-icon ' + role} aria-hidden="true" />
-}
-export function Reaction({ value }: { value: string }) {
-  const role = (Object.keys(roles) as Role[])[claims.indexOf(value)]
-  const Icon = [ThumbsUp, Meh, Search, Hand][reactions.indexOf(value)]
-  if (role)
-    return (
-      <>
-        <SymbolForRole role={role} />
-        {roles[role]}
-      </>
-    )
-  return Icon ? <Icon aria-label={value} /> : null
-}
+import { SymbolForRole, Reaction } from './Insignia'
+type Toggle = (type: 'hidden' | 'muted', seat: number, value: boolean) => void
 
 export function Art({ role, seat, theme }: { role?: Role; seat: number; theme: string }) {
+  if (theme === 'deco' || theme === 'midnight')
+    return (
+      <div className={'art crest ' + theme}>
+        <div>{role ? <SymbolForRole role={role} /> : <Crown />}</div>
+      </div>
+    )
   const n = (role ? Object.keys(roles).indexOf(role) : 7) * 2 + (seat % 2)
+  // Frame tall portraits inside their own cell, away from seams and hands.
+  const crop = theme === 'noir' && (role === 'don' || role === 'escort') ? 0.74 : 0.978
   return (
     <div
       className="art"
       style={{
         backgroundImage: 'url(/assets/themes/' + theme + '/roles.png)',
-        backgroundPosition: ((n % 4) * 100) / 3 + '% ' + (Math.floor(n / 4) * 100) / 3 + '%',
+        backgroundSize: 400 / crop + '% ' + 400 / crop + '%',
+        backgroundPosition:
+          (((n % 4) + (1 - crop) / 2) * 100) / (4 - crop) +
+          '% ' +
+          ((Math.floor(n / 4) + 0.01) * 100) / (4 - crop) +
+          '%',
       }}
     />
   )
@@ -80,6 +66,7 @@ function Tile({
   bubble,
   mark,
   markRole,
+  toggle,
   edit,
   span,
 }: {
@@ -87,12 +74,14 @@ function Tile({
   v: View
   p: Person
   room?: Room
-  bubble?: string
-  mark?: Role
-  markRole: (r: Role) => void
+  toggle: Toggle
+  bubble?: ReactionData
+  mark?: Mark
+  markRole: (r: Mark) => void
   edit: () => void
 }) {
   const peer = participant(room, p.mediaSeat ?? p.seat)
+  const [hint, setHint] = useState<Mark>()
   const [stamp, show] = useState(false)
   const prev = useRef(p.status)
   const cause =
@@ -122,21 +111,29 @@ function Tile({
     host = p.seat === 0
   const out = !alive(p),
     live =
-      out && v.streamer === p.seat && p.status !== 'ELIMINATED_DISCONNECT' && (obs || v.me === p.seat)
+      out &&
+      p.camera &&
+      peer?.isCameraEnabled &&
+      v.streamer === p.seat &&
+      p.status !== 'ELIMINATED_DISCONNECT' &&
+      (obs || v.me === p.seat)
   const notes = v.user === 'play' && !host && p.seat !== v.me && !out && v.phase !== 'DEAL'
   const own = v.players.find((x) => x.seat === v.me)
   const visits = v.history.filter((x) => x.target === p.seat)
   const last = visits.at(-1)
   const team = v.user === 'play' && isMob(own?.role) && isMob(p.role) && p.seat !== v.me
-  const frame = team
-    ? 'mob'
-    : last?.result === 'Мафія'
+  const reveal = obs && v.settings.spoilers && p.role
+  const frame = reveal
+    ? 'identity ' + p.role
+    : team
       ? 'mob'
-      : last?.result === 'Шериф' || last?.result === 'Не мафія'
-        ? 'clear'
-        : last
-          ? 'visited'
-          : ''
+      : last?.result === 'Мафія'
+        ? 'mob'
+        : last?.result === 'Шериф' || last?.result === 'Не мафія'
+          ? 'clear'
+          : last
+            ? 'visited'
+            : ''
   return (
     <motion.div
       style={{ gridColumn: 'span ' + span }}
@@ -159,14 +156,14 @@ function Tile({
           <div className="seal">
             <Icon />
           </div>
-          {!obs && <strong>{statuses[p.status]}</strong>}
+          <strong>{statuses[p.status]}</strong>
         </div>
       ) : !p.visible ? (
         <Moon className="placeholder" />
       ) : (
         <>
           {!p.camera ? <VideoOff className="placeholder" /> : <UserRound className="placeholder" />}
-          {p.camera && <Camera p={peer} />}
+          {p.camera && <Camera p={peer} frame={v.frames?.[p.mediaSeat ?? p.seat]} />}
         </>
       )}
       {own?.role && own.seat === p.seat && !out && !peer?.isCameraEnabled && v.phase !== 'DEAL' && (
@@ -175,49 +172,105 @@ function Tile({
         </div>
       )}
       {live && <strong className="on-air">{statuses[p.status]} · В ефірі</strong>}
-      {(!obs || v.settings.spoilers) && (
-        <>
-          <div className="topline">
-            <span>
-              {p.seat ? (
-                '№' + p.seat
-              ) : (
-                <>
-                  <Crown /> Ведучий
-                </>
-              )}
-            </span>
-            {p.hidden && <VideoOff />}
-            {!p.mic || !peer?.isMicrophoneEnabled ? <MicOff /> : null}
-            {!obs && p.fouls > 0 && <span className="fouls">{'●'.repeat(p.fouls)}</span>}
-            {!obs &&
-              (votes > 0 ? (
-                <span className="badge">{votes} 🗳</span>
-              ) : (
-                v.nominees.includes(p.seat) && <span className="badge">Кандидат</span>
-              ))}
-          </div>
-          <div className="caption">
-            {p.seat > 0 && <b data-private>{p.name}</b>}
-            {p.role && <em data-private>{roles[p.role]}</em>}
-          </div>
-        </>
+      {v.user === 'host' && !host && alive(p) && !v.kicked?.includes(p.seat) && (
+        <div className="quick-media">
+          {(['muted', 'hidden'] as const).map((k) => {
+            const name =
+              (p[k] ? 'Дозволити ' : 'Вимкнути ') +
+              (k === 'muted' ? 'мікрофон' : 'камеру') +
+              ' за столом · №' +
+              p.seat
+            return (
+              <button
+                key={k}
+                title={name}
+                aria-label={name}
+                aria-pressed={!!p[k]}
+                className={p[k] ? 'off' : ''}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  toggle(k, p.seat, !p[k])
+                }}
+              >
+                {k === 'muted' ? p.muted ? <MicOff /> : <Mic /> : p.hidden ? <VideoOff /> : <Video />}
+              </button>
+            )
+          })}
+        </div>
       )}
+      <>
+        <div className="topline">
+          <span>
+            {p.seat ? (
+              '№' + p.seat
+            ) : (
+              <>
+                <Crown /> Ведучий
+              </>
+            )}
+          </span>
+          {!obs && p.hidden && <VideoOff />}
+          {!p.mic || !peer?.isMicrophoneEnabled ? <MicOff /> : null}
+          {!obs && p.fouls > 0 && <span className="fouls">{'●'.repeat(p.fouls)}</span>}
+          {!obs &&
+            (votes > 0 ? (
+              <span className="badge">{votes} 🗳</span>
+            ) : (
+              v.nominees.includes(p.seat) && <span className="badge">Кандидат</span>
+            ))}
+        </div>
+        <div className="caption">
+          {p.seat > 0 && <b data-private>{p.name}</b>}
+          {p.role && (!obs || reveal) && (
+            <em data-private>
+              {reveal && <Art role={p.role} seat={p.seat} theme={v.settings.theme} />}
+              {roles[p.role]}
+            </em>
+          )}
+          {mark && notes && (
+            <em className="selected-mark" data-private>
+              <SymbolForRole role={mark} />
+              {marks[mark]}
+            </em>
+          )}
+        </div>
+      </>
       {!obs && alive(p) && !p.online && <div className="offline">Перепідключення…</div>}
+      {notes && hint && (
+        <span className="mark-hint" data-private>
+          {marks[hint]}
+        </span>
+      )}
       {notes && (
         <div className="note-strip" data-private>
-          {(Object.keys(roles) as Role[])
-            .filter((r) => r === 'civil' || v.settings.roles[r] > 0)
+          {(Object.keys(marks) as Mark[])
+            .filter(
+              (r) =>
+                !(r in roles) ||
+                r === 'civil' ||
+                v.settings.roles[r as keyof typeof v.settings.roles] > 0 ||
+                v.restored,
+            )
             .map((r) => (
               <button
                 key={r}
                 type="button"
-                title={'Моя позначка · ' + roles[r]}
-                aria-label={'Позначити №' + p.seat + ' · ' + roles[r]}
+                title={marks[r]}
+                aria-label={'Позначити №' + p.seat + ' · ' + marks[r]}
                 aria-pressed={mark === r}
-                onClick={() => markRole(r)}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') setHint(r)
+                }}
+                onPointerLeave={() => setHint(undefined)}
+                onFocus={() => setHint(r)}
+                onBlur={() => setHint(undefined)}
+                onClick={() => {
+                  markRole(r)
+                  setHint(undefined)
+                }}
               >
                 <SymbolForRole role={r} />
+                <span>{marks[r]}</span>
               </button>
             ))}
         </div>
@@ -235,9 +288,10 @@ function Tile({
           ))}
         </div>
       )}
-      {!obs && bubble && (
-        <div className={bubble.length > 5 ? 'bubble claim' : 'bubble'}>
-          <Reaction value={bubble} />
+      {bubble && (
+        <div className={bubble.value.length > 3 || bubble.targets?.length ? 'bubble claim' : 'bubble'}>
+          {!!bubble.targets?.length && <b>{bubble.targets.map((n) => '№' + n).join(' ')}</b>}
+          <Reaction value={bubble.value} />
         </div>
       )}
       {stamp && (
@@ -304,16 +358,24 @@ export function Grid({
   v,
   room,
   bubbles,
+  toggle,
   choose,
 }: {
   v: View
   room?: Room
-  bubbles: Record<number, string>
+  bubbles: Record<number, ReactionData>
+  toggle: Toggle
   choose: (seat: number) => void
 }) {
   const k = 'role-notes-' + v.id + '-' + (v.players.find((p) => p.seat === v.me)?.mediaSeat ?? v.me)
-  const [notes, update] = useState<Record<number, Role | undefined>>(() =>
-    JSON.parse(localStorage.getItem(k) || '{}'),
+  const [notes, update] = useState<Record<number, Mark | undefined>>(() =>
+    (() => {
+      try {
+        return JSON.parse(localStorage.getItem(k) || '{}')
+      } catch {
+        return {}
+      }
+    })(),
   )
   const focus =
     v.phase === 'DEFENSE' || v.phase === 'SPEECH'
@@ -326,15 +388,19 @@ export function Grid({
       if (v.user === 'host' && p.seat) choose(p.seat)
     }
     const id = p.mediaSeat ?? p.seat
-    const markRole = (r: Role) => {
+    const markRole = (r: Mark) => {
       const obj = { ...notes, [id]: notes[id] === r ? undefined : r }
       update(obj)
-      localStorage.setItem(k, JSON.stringify(obj))
+      try {
+        localStorage.setItem(k, JSON.stringify(obj))
+      } catch {
+        /* keep private marks in memory */
+      }
     }
     return (
       <Tile
         key={p.seat}
-        {...{ v, p, room, edit, span }}
+        {...{ v, p, room, edit, span, toggle }}
         bubble={bubbles[p.seat]}
         mark={notes[id]}
         markRole={markRole}

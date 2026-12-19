@@ -43,7 +43,7 @@ export function copyTable(table: HTMLElement) {
   const copy = table.cloneNode(true) as HTMLElement
   copy
     .querySelectorAll(
-      'video,audio,canvas,iframe,.cover,.deal,.art,.vector,.note-strip,.visits,.role-scene,.my-role,.private-note,input,textarea',
+      'video,audio,canvas,iframe,.cover,.deal,.art,.vector,.note-strip,.visits,.role-scene,.my-role,.private-note,.mark-hint,.selected-mark,.claims,input,textarea',
     )
     .forEach((el) => el.remove())
   copy.querySelectorAll('[data-private]').forEach((el) => {

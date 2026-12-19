@@ -10,11 +10,31 @@ import {
   VideoOff,
   Volume2,
 } from 'lucide-react'
+import type { CameraStyle } from '../../shared/model'
+import { useDeepVoice } from './voice'
 import { Brand } from './main'
 import { testSpeakers } from './sound'
 import { note } from './diagnostics'
 
-export type Devices = { clean?: boolean; cam: boolean; mic: boolean; audio: string; video: string }
+export const baseFrame: CameraStyle = { mirror: false, fill: false, zoom: 100, x: 50, y: 50 }
+export function frameStyle(f = baseFrame) {
+  return {
+    objectFit: f.fill ? ('cover' as const) : ('contain' as const),
+    objectPosition: f.x + '% ' + f.y + '%',
+    transformOrigin: f.x + '% ' + f.y + '%',
+    transform: 'scaleX(' + (f.mirror ? -1 : 1) + ') scale(' + f.zoom / 100 + ')',
+    translate: f.mirror ? 100 - 2 * f.x + '% 0' : undefined,
+  }
+}
+export type Devices = {
+  frame?: CameraStyle
+  deep?: boolean
+  clean?: boolean
+  cam: boolean
+  mic: boolean
+  audio: string
+  video: string
+}
 type Kind = 'audio' | 'video'
 const labels = { audio: 'Мікрофон', video: 'Камера' }
 const defaults = {
@@ -115,8 +135,19 @@ function useInput(kind: Kind, enabled: boolean, id: string, clean = true) {
 
 export function useInputs(d: Devices, active: boolean, allowMic: boolean, allowCamera = true) {
   const video = useInput('video', active && allowCamera && d.cam, d.video)
-  const audio = useInput('audio', active && allowMic && d.mic, d.audio, d.clean)
-  return { video, audio }
+  const [failed, fallback] = useState(false)
+  useEffect(() => {
+    if (!d.deep) fallback(false)
+  }, [d.deep])
+  const deep = !!d.deep && !failed
+  const audio = useInput(
+    'audio',
+    active && allowMic && d.mic,
+    d.audio,
+    deep ? false : failed || d.clean !== false,
+  )
+  const processed = useDeepVoice(audio.track, deep, () => fallback(true))
+  return { video, audio: { ...audio, track: processed || audio.track }, enhanced: !!processed, failed }
 }
 type Inputs = ReturnType<typeof useInputs>
 
@@ -269,6 +300,9 @@ export function DeviceCheck({
       navigator.mediaDevices?.removeEventListener?.('devicechange', refresh)
     }
   }, [camera.track, mic.track])
+  const frame = devices.frame ?? baseFrame
+  const frameEdit = (change: Partial<CameraStyle>) =>
+    edit({ ...devices, frame: { ...frame, ...change } })
   const failed = camera.error || mic.error
   const waiting = camera.waiting || mic.waiting
   const content = (
@@ -288,7 +322,7 @@ export function DeviceCheck({
         </>
       )}
       <div className="mirror">
-        <video muted autoPlay playsInline ref={video} hidden={!camera.track} />
+        <video style={frameStyle(frame)} muted autoPlay playsInline ref={video} hidden={!camera.track} />
         {!camera.track && (
           <div className="mirror-status">
             <VideoOff />
@@ -335,14 +369,66 @@ export function DeviceCheck({
           </select>
         ))}
       </div>
-      <label className="row">
-        <input
-          type="checkbox"
-          checked={devices.clean !== false}
-          onChange={(e) => edit({ ...devices, clean: e.target.checked })}
-        />
-        Шумозаглушення й автогучність голосу
+      <details className="frame-settings">
+        <summary>Кадрування й віддзеркалення</summary>
+        <small>Зміни видно за столом та в OBS. Початково показуємо весь кадр.</small>
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={frame.mirror}
+            onChange={(e) => frameEdit({ mirror: e.target.checked })}
+          />
+          Віддзеркалити відео
+        </label>
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={frame.fill}
+            onChange={(e) => frameEdit({ fill: e.target.checked })}
+          />
+          Заповнити картку
+        </label>
+        {(['zoom', 'x', 'y'] as const).map((k, i) => (
+          <label key={k} className="row">
+            {['Масштаб', 'По горизонталі', 'По вертикалі'][i]}
+            <input
+              type="range"
+              min={i ? 0 : 100}
+              max={i ? 100 : 200}
+              value={frame[k]}
+              onChange={(e) => frameEdit({ [k]: +e.target.value })}
+            />
+            {frame[k]}%
+          </label>
+        ))}
+        <button type="button" className="small" onClick={() => frameEdit(baseFrame)}>
+          Скинути кадр
+        </button>
+      </details>
+      <label>
+        Обробка голосу
+        <select
+          value={devices.deep ? 'deep' : devices.clean === false ? 'off' : 'browser'}
+          onChange={(e) =>
+            edit({ ...devices, clean: e.target.value === 'browser', deep: e.target.value === 'deep' })
+          }
+        >
+          <option value="browser">Браузер · шумозаглушення й автогучність</option>
+          <option value="deep">DeepFilterNet3 · локальне очищення голосу</option>
+          <option value="off">Без шумозаглушення</option>
+        </select>
       </label>
+      {devices.deep && (
+        <small role="status">
+          {inputs.failed
+            ? 'DeepFilterNet3 недоступний або перевантажений. Працює обробка браузера.'
+            : inputs.enhanced
+              ? 'DeepFilterNet3 активний · 48 кГц'
+              : mic.track
+                ? 'Завантажуємо фільтр (~22 МБ). Тимчасово чути оригінал.'
+                : 'Фільтр запуститься з мікрофоном.'}
+        </small>
+      )}
       {mic.track ? (
         <MicTest key={mic.track.id} track={mic.track} />
       ) : (

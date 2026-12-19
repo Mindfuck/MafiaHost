@@ -10,6 +10,7 @@ import { registerReports } from './reportRoutes'
 import { registerUpdates } from './updates'
 import {
   blank,
+  data,
   config,
   localOnly,
   hasTunnel,
@@ -32,13 +33,18 @@ import {
   nights,
   preset,
   reactions,
+  opinions,
+  type CameraStyle,
   type Codec,
   type Game,
   type Settings,
   type User,
 } from '../shared/model'
 
-type Snapshot = { game: Game; flags: Pick<Settings, 'compat' | 'effects' | 'spoilers' | 'nightMode'> }
+type Snapshot = {
+  game: Game
+  flags: Pick<Settings, 'compat' | 'effects' | 'spoilers' | 'nightMode' | 'music'>
+}
 type RecordData = {
   id: string
   settings: Settings
@@ -49,9 +55,14 @@ type RecordData = {
   past: Snapshot[]
   future: Snapshot[]
   locked: boolean
+  savedAt?: number
 }
 type Connection = { reportKey?: string; seat: number; user: User; codecs: Codec[]; ticket: string }
 type Room = RecordData & {
+  saveError?: boolean
+  broadcasting: () => boolean
+  invites: Map<number, { token: string; until: number }>
+  frames: Record<number, CameraStyle>
   lastRefresh?: number
   removing: Set<number>
   clients: Map<Socket, Connection>
@@ -72,6 +83,7 @@ let shuttingDown = false
 function shutdown(code = 0) {
   if (shuttingDown) return
   shuttingDown = true
+  for (const r of rooms.values()) if (r.saveError || (r.game.timer.end && r.clients.size)) persist(r)
   io.close()
   stop()
   void app.close()
@@ -92,10 +104,65 @@ function local(req: FastifyRequest) {
   )
 }
 let lk: ReturnType<typeof media>
-function persist(r: Room) {
-  const { clients, notify, error, removing, lastRefresh, ...state } = r
-  save('game-' + r.id, state)
+type Saved = { id: string; at: number; phase: Game['phase']; day: number; count: number }
+const catalog = new Map<string, Saved>()
+function remember(r: RecordData) {
+  catalog.set(r.id, {
+    id: r.id,
+    at: r.savedAt || 0,
+    phase: r.game.phase,
+    day: r.game.day,
+    count: r.game.players.length,
+  })
 }
+for (const name of new Set(
+  readdirSync(data)
+    .filter((n) => /^game-[0-9a-f]{12}[.]json([.]backup)?$/.test(n))
+    .map((n) => n.slice(0, 17)),
+)) {
+  try {
+    const stored = read<RecordData | null>(name, null)
+    if (stored && 'game-' + stored.id === name) remember(stored)
+  } catch {
+    console.error('Skipped unreadable game checkpoint')
+  }
+}
+function persist(r: Room) {
+  const {
+    clients,
+    notify,
+    error,
+    removing,
+    lastRefresh,
+    invites,
+    broadcasting,
+    frames,
+    saveError,
+    ...state
+  } = r
+  state.savedAt = Date.now()
+  try {
+    save('game-' + r.id, state)
+    r.savedAt = state.savedAt
+    r.saveError = false
+    remember(state)
+  } catch {
+    r.saveError = true
+    console.error('Cannot save game. Check storage and permissions.')
+  }
+}
+// Limit lost clock time on power failure without writing during idle lobbies.
+setInterval(() => {
+  const now = Date.now()
+  for (const r of rooms.values()) {
+    if (!r.clients.size) continue
+    const ticking = r.game.timer.end > (r.savedAt || 0)
+    if (!r.saveError && (!ticking || now - (r.savedAt || 0) < 5000)) continue
+    const failed = !!r.saveError
+    persist(r)
+    if (failed !== r.saveError) r.notify()
+  }
+}, 5000).unref()
 function room(id: string, init?: RecordData) {
   check(/^[a-f0-9]{12}$/.test(id), 'Некоректне посилання')
   const existing = rooms.get(id)
@@ -103,26 +170,38 @@ function room(id: string, init?: RecordData) {
   const stored = init || read<RecordData | null>('game-' + id, null)
   check(stored, 'Кімнату не знайдено')
   stored.settings = { ...preset(), ...stored.settings }
+  if (!init && stored.game.timer.end) {
+    const timer = stored.game.timer
+    timer.seconds = Math.max(0, Math.ceil((timer.end - (stored.savedAt || Date.now())) / 1000))
+    timer.end = 0
+  }
   const r: Room = {
     ...stored,
     clients: new Map(),
+    invites: new Map(),
+    frames: {},
+    broadcasting: () => Array.from(r.clients.values()).some((c) => c.user === 'broadcast'),
     removing: new Set(),
     error: false,
     notify() {
-      const members = Array.from(r.clients.values()).filter((x) => x.seat >= 0)
+      const members = Array.from(r.clients.values())
       const codec: Codec = r.settings.compat
         ? 'h264'
         : (['av1', 'vp9'] as Codec[]).find((c) => members.every((m) => m.codecs.includes(c))) || 'h264'
-      const online = members.map((m) => m.seat)
+      const online = Array.from(r.clients.values(), (m) => m.seat)
       for (const [sock, { seat, user }] of r.clients) {
         const state = project(r.game, r.settings, user, seat, online)
         sock.emit('state', {
           ...state,
+          // The immutable logo is sent on join. Avoid repeating up to 280 KB per action.
+          settings: r.settings.logo ? { ...r.settings, logo: '' } : r.settings,
           id,
           codec,
           undo: seat === 0 && !!r.past.length,
           redo: seat === 0 && !!r.future.length,
           mediaError: r.error,
+          frames: r.frames,
+          saveError: seat === 0 && r.saveError,
           reports: seat >= 0 ? reports.config() : undefined,
           locked: r.locked,
           kicked: seat === 0 ? revokedSeats(r) : undefined,
@@ -141,6 +220,7 @@ function revokedSeats(r: Room) {
 const snapshot = (r: Room): Snapshot => ({
   game: r.game,
   flags: {
+    music: r.settings.music,
     nightMode: r.settings.nightMode,
     spoilers: r.settings.spoilers,
     effects: r.settings.effects,
@@ -151,6 +231,11 @@ const join = z.object({
   id: z.string(),
   user: z.enum(['host', 'broadcast', 'play']),
   token: z.string().max(100),
+  rescue: z.string().max(80).optional(),
+  attempt: z
+    .string()
+    .regex(/^[a-f0-9]{48}$/)
+    .optional(),
   name: z.string().trim().max(24).default(''),
   codecs: z
     .array(z.enum(['av1', 'vp9', 'h264']))
@@ -159,6 +244,7 @@ const join = z.object({
 })
 const command = z.object({
   type: z.string().max(32),
+  targets: z.array(z.int().min(1).max(15)).max(15).optional(),
   seat: z.int().min(1).max(15).optional(),
   target: z.int().min(0).max(15).optional(),
   value: z.union([z.int(), z.string().max(60), z.boolean()]).optional(),
@@ -171,15 +257,29 @@ io.on('connection', (sock) => {
   sock.on('join', (payload, ack) => {
     if (current || typeof ack !== 'function') return
     try {
-      const { id, user, name, codecs, token } = join.parse(payload)
+      const { id, user, name, codecs, token, rescue, attempt } = join.parse(payload)
       const r = room(id)
       let seat = -1,
         reconnect = token
       if (user !== 'play') {
         check(token === r[user], 'Потрібне приватне посилання з майстра запуску')
         seat = user === 'host' ? 0 : -1
+      } else if (rescue) {
+        const entry = [...r.invites].find(([, i]) => i.token === rescue && i.until > Date.now())
+        check(entry, 'Посилання повернення спливло. Запитайте нове у ведучого.')
+        seat = entry[0]
+        check(![...r.clients.values()].some((c) => c.seat === seat), 'Місце вже підключене')
+        check(Object.values(r.tokens).includes(seat))
+        r.invites.delete(seat)
+        for (const k of Object.keys(r.tokens)) if (r.tokens[k] === seat) delete r.tokens[k]
+        reconnect = secret()
+        r.tokens[reconnect] = seat
+        persist(r)
       } else if (Object.hasOwn(r.tokens, token)) seat = r.tokens[token]
-      else {
+      else if (attempt && Object.hasOwn(r.tokens, attempt)) {
+        reconnect = attempt
+        seat = r.tokens[attempt]
+      } else {
         check(!token, 'Збережене місце недійсне')
         check(r.game.phase === 'LOBBY', 'Партія вже почалася')
         check(!r.locked, 'Ведучий закрив лобі. Попросіть його відкрити вхід.')
@@ -194,7 +294,7 @@ io.on('connection', (sock) => {
         let identity = 1
         while (r.game.players.some((p) => (p.mediaSeat ?? p.seat) === identity)) identity++
         check(!r.removing.has(identity), 'Місце звільняється. Спробуйте ще раз за кілька секунд.')
-        reconnect = secret()
+        reconnect = attempt || secret()
         r.tokens[reconnect] = seat
         r.game.players.push({ seat, mediaSeat: identity, name, status: 'ALIVE', fouls: 0 })
         r.game.players.sort((a, b) => a.seat - b.seat)
@@ -202,6 +302,7 @@ io.on('connection', (sock) => {
         r.future = []
         persist(r)
       }
+      r.invites.delete(seat)
       for (const [old, m] of r.clients) if (m.seat === seat) old.disconnect(true)
       const ticket = secret()
       current = r
@@ -215,12 +316,58 @@ io.on('connection', (sock) => {
         ticket,
         ice: turn ? { urls: turn, username, credential: password } : undefined,
         obsPath: user === 'host' ? '/broadcast/' + r.id + '#' + r.broadcast : undefined,
+        logo: r.settings.logo,
         guestUrl: (publicUrl || '') + '/play/' + id,
       })
       r.notify()
+      if (user === 'broadcast') void lk.sync(r, true)
     } catch (e) {
       ack({ error: e instanceof z.ZodError ? 'Перевірте дані для входу' : (e as Error).message })
     }
+  })
+  let checkAt = 0,
+    lastHealth = true
+  sock.on('diagnose', async (ack) => {
+    if (!current || typeof ack !== 'function') return
+    if (Date.now() - checkAt < 1500) return ack({ live: lastHealth, url: publicUrl })
+    checkAt = Date.now()
+    const r = current
+    const live = await lk.health().catch(() => false)
+    if (!r.clients.has(sock)) return
+    ack({ live, url: publicUrl })
+    lastHealth = live
+    if (live && r.error) void lk.sync(r, true)
+  })
+  sock.on('inviteSeat', (n, ack) => {
+    if (!current || typeof ack !== 'function' || current.clients.get(sock)?.seat !== 0) return
+    if (
+      !Object.values(current.tokens).includes(n) ||
+      [...current.clients.values()].some((c) => c.seat === n)
+    )
+      return ack('')
+    const token = secret()
+    current.invites.set(n, { token, until: Date.now() + 600000 })
+    ack((publicUrl || '') + '/play/' + current.id + '#return=' + token)
+  })
+  let frameAt = 0
+  sock.on('frame', (payload) => {
+    if (!current || Date.now() - frameAt < 100) return
+    const seat = current.clients.get(sock)?.seat
+    if (seat === undefined || seat < 0) return
+    frameAt = Date.now()
+    const percent = z.int().min(0).max(100)
+    const style = z
+      .object({
+        mirror: z.boolean(),
+        fill: z.boolean(),
+        zoom: z.int().min(100).max(200),
+        x: percent,
+        y: percent,
+      })
+      .safeParse(payload)
+    if (!style.success) return
+    current.frames[mediaSeat(current.game, seat)] = style.data
+    current.notify()
   })
   let lastReport = 0
   sock.on('videoFrames', (frames) => {
@@ -257,20 +404,27 @@ io.on('connection', (sock) => {
       allowance = 50
       windowStart = Date.now()
     }
-    if (--allowance < 0) return
+    if (--allowance < 0) {
+      if (allowance === -1) sock.emit('warning', 'Забагато дій. Зачекайте кілька секунд і повторіть.')
+      return
+    }
     try {
       const a = command.parse(payload)
       if (a.type === 'react') {
         check(
           me > 0 &&
             Date.now() - reactAt > 2000 &&
-            (reactions.includes(String(a.value)) || claims.includes(String(a.value))) &&
+            (reactions.includes(String(a.value)) ||
+              claims.includes(String(a.value)) ||
+              Object.values(opinions).includes(String(a.value))) &&
+            (!a.targets || a.targets.every((n) => r.game.players.some((p) => p.seat === n))) &&
             r.game.phase !== 'DEAL' &&
             !nights.includes(r.game.phase) &&
             r.game.players.some((p) => p.seat === me && alive(p)),
         )
         reactAt = Date.now()
-        for (const client of r.clients.keys()) client.emit('reaction', { seat: me, value: a.value })
+        for (const client of r.clients.keys())
+          client.emit('reaction', { seat: me, value: a.value, targets: [...new Set(a.targets)] })
         return
       }
       if (a.type === 'swap') {
@@ -300,6 +454,8 @@ io.on('connection', (sock) => {
           client.emit('reportAccess', member.reportKey)
         }
         if (r.game.streamer) r.game.streamer = flip(r.game.streamer)
+        if (r.game.restore?.first) r.game.restore.first = flip(r.game.restore.first)
+        r.invites.clear()
         r.past = []
         r.future = []
       } else if (a.type === 'lock') {
@@ -313,7 +469,9 @@ io.on('connection', (sock) => {
           r.past = []
         }
         r.future = []
+        r.invites.delete(seat)
         const identity = mediaSeat(r.game, seat)
+        delete r.frames[identity]
         const g = structuredClone(r.game)
         exclude(g, r.settings, seat)
         r.game = g
@@ -363,6 +521,7 @@ io.on('connection', (sock) => {
       lk.tickets.delete(m.ticket)
     }
     current.clients.delete(sock)
+    if (m?.user === 'broadcast') void lk.sync(current, true)
     current.notify()
   })
 })
@@ -425,11 +584,22 @@ app.get('/api/setup', async (req) => {
   const themes = readdirSync(resolve(www, 'assets/themes')).filter(
     (d) => /^[a-z0-9_-]+$/.test(d) && existsSync(resolve(www, 'assets/themes', d, 'roles.png')),
   )
+  themes.push('deco', 'midnight')
   if (!themes.includes(settings.theme)) {
     issues.push('Тема недоступна. Обрано Noir.')
     settings.theme = 'noir'
   }
-  const id = read('latest', '')
+  let id = ''
+  try {
+    id = read('latest', '')
+  } catch {
+    issues.push('Список останніх ігор відновлено з файлів кімнат.')
+  }
+  const saved = [...catalog.values()]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 10)
+    .map((x) => ({ ...x, ...links(room(x.id), 'http://' + req.headers.host) }))
+  const recent = saved.find((x) => x.id === id) ?? saved[0]
   return {
     live,
     url: publicUrl,
@@ -444,7 +614,8 @@ app.get('/api/setup', async (req) => {
     issues,
     port,
     themes,
-    recent: id ? links(room(id), 'http://' + req.headers.host) : undefined,
+    recent,
+    saved,
   }
 })
 app.post('/api/network', async (req, reply) => {
@@ -470,6 +641,7 @@ app.post('/api/create', async (req, reply) => {
   if (tunnelStatus() !== 'local' && !(await external()))
     return reply.code(409).send({ error: 'HTTPS ще не готовий. Поверніться до перевірки тунелю.' })
   const settings = parsed.data
+  const restore = z.object({ restore: z.literal(true) }).safeParse(req.body).success
   const id = Buffer.from(secret(), 'base64url').subarray(0, 6).toString('hex')
   const r = room(id, {
     id,
@@ -477,7 +649,7 @@ app.post('/api/create', async (req, reply) => {
     host: secret(),
     broadcast: secret(),
     tokens: {},
-    game: lobby(settings),
+    game: { ...lobby(settings), restore: restore ? { day: 1, assignments: {} } : undefined },
     past: [],
     future: [],
     locked: false,
@@ -485,6 +657,8 @@ app.post('/api/create', async (req, reply) => {
   config.settings = settings
   save('host-config', config)
   persist(r)
+  if (r.saveError)
+    return reply.code(503).send({ error: 'Не вдалося записати гру. Перевірте теку даних.' })
   save('latest', id)
   return links(r, 'http://' + req.headers.host)
 })

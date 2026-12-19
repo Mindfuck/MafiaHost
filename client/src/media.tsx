@@ -9,6 +9,8 @@ import {
   type Participant,
 } from 'livekit-client'
 import type { Socket } from 'socket.io-client'
+import { frameStyle } from './Devices'
+import type { CameraStyle } from '../../shared/model'
 import { unlock } from './sound'
 import { note } from './diagnostics'
 import { mediaSeat, type Codec, type View } from '../../shared/model'
@@ -90,7 +92,9 @@ function useVideoReceipt(v: View | undefined, room: Room | undefined, socket: So
   const [slow, setSlow] = useState(false)
   const me = v?.me
   const hostOnline = v?.players.some((p) => p.seat === 0 && p.online)
-  const sid = room?.localParticipant.getTrackPublication(Track.Source.Camera)?.trackSid
+  const sid =
+    v?.players.find((p) => p.seat === me)?.camera &&
+    room?.localParticipant.getTrackPublication(Track.Source.Camera)?.trackSid
   useEffect(() => {
     if (!room || !socket || me !== 0) return
     let closed = false
@@ -190,8 +194,8 @@ export function useMedia(
     quality = v?.settings.quality,
     seat = v?.me
   const self = v?.players.find((p) => p.seat === seat)
-  const audio = useGain(self?.mic ? mic : undefined, micLevel)
-  const allowed = self?.mic
+  const allowed = v?.publishing?.mic ?? self?.mic
+  const audio = useGain(allowed ? mic : undefined, micLevel)
   const focus = v ? mediaSeat(v, v.speaker) : 0,
     duel = v?.phase === 'DUEL' ? v.duel.map((n) => mediaSeat(v, n)).join(',') : ''
   useEffect(() => {
@@ -349,7 +353,8 @@ export function useMedia(
   }, [ticket, codec, quality, tries])
   const videoError = usePublication(
     room,
-    self?.camera && room?.localParticipant.permissions?.canPublishSources.includes(1)
+    (v?.publishing?.camera ?? self?.camera) &&
+      room?.localParticipant.permissions?.canPublishSources.includes(1)
       ? camera
       : undefined,
     Track.Source.Camera,
@@ -399,7 +404,7 @@ export function participant(room: Room | undefined, seat: number) {
     ? room.localParticipant
     : room?.remoteParticipants.get(String(seat))
 }
-export function Camera({ p }: { p?: Participant }) {
+export function Camera({ p, frame }: { p?: Participant; frame?: CameraStyle }) {
   const ref = useRef<HTMLVideoElement>(null)
   const track = p?.getTrackPublication(Track.Source.Camera)?.videoTrack
   useEffect(() => {
@@ -417,7 +422,8 @@ export function Camera({ p }: { p?: Participant }) {
       playsInline
       autoPlay
       hidden={!track || track.isMuted}
-      className={p?.isLocal ? 'mirrored' : ''}
+      style={frameStyle(frame)}
+      data-local={p?.isLocal || undefined}
     />
   )
 }

@@ -259,3 +259,68 @@ test('night stays pending until the host resolves it, self-heal quota and no rep
   act('next')
   assert.equal(g.players[5].status, 'ELIMINATED_NIGHT')
 })
+
+test('table restrictions, OBS and personal publication permissions are independent', () => {
+  const { g, s, act } = table()
+  g.phase = 'DAY'
+  act('muteAll', { value: true })
+  act('hideAll', { value: true })
+  assert.equal(talking(g, 1), false)
+  assert.equal(cameraAllowed(g, 1), false)
+  assert.deepEqual(project(g, s, 'play', 1, [0, 1]).publishing, { camera: false, mic: false })
+  assert.deepEqual(project(g, s, 'play', 1, [0, 1, -1]).publishing, { camera: true, mic: true })
+  const obs = project(g, s, 'broadcast', -1, [-1])
+  assert.ok(obs.players.every((p) => p.camera && p.mic))
+  assert.ok(!project(g, s, 'host', 0, [-1]).players[0].camera)
+  act('status', { seat: 2, value: 'ELIMINATED_VOTE' })
+  act('status', { seat: 4, value: 'ELIMINATED_NIGHT' })
+  act('muteAll', { value: false })
+  act('hideAll', { value: false })
+  for (const n of [2, 4]) {
+    assert.ok(!cameraAllowed(g, n, true) && !talking(g, n, true))
+    assert.ok(g.players[n - 1].muted && g.players[n - 1].hidden)
+  }
+  assert.ok(talking(g, 1) && cameraAllowed(g, 1))
+  assert.throws(() => act('hideAll', { value: true }, 1))
+  s.reveal = true
+  g.phase = 'GAME_OVER'
+  assert.ok(project(g, s, 'broadcast', -1, []).players.every((p) => !p.role))
+  s.spoilers = true
+  assert.equal(project(g, s, 'broadcast', -1, []).players.filter((p) => p.role).length, 8)
+  g.phase = 'DEAL'
+  assert.ok(!talking(g, 1, true) && !cameraAllowed(g, 1, true))
+  assert.throws(() => act('music', {}, 2))
+  act('music')
+  assert.equal(s.music, false)
+})
+
+test('private recovery draft survives seat order and only the host can confirm it', () => {
+  const { g, s, act } = table()
+  g.phase = 'LOBBY'
+  g.restore = { day: 1, assignments: {} }
+  for (const p of g.players) {
+    p.mediaSeat = p.seat
+    delete p.role
+  }
+  ;[g.players[0].mediaSeat, g.players[2].mediaSeat] = [3, 1]
+  assert.throws(() => act('next'))
+  assert.throws(() => act('manualDeal'))
+  assert.throws(() => act('restoreDay', { value: 3 }, 2))
+  act('restoreDay', { value: 4 })
+  act('restoreFirst', { seat: 3 })
+  act('restoreStatus', { seat: 2, value: 'ELIMINATED_NIGHT' })
+  assert.throws(() => act('restoreStart', { value: 'DAY' }))
+  for (const p of g.players) act('restoreRole', { seat: p.seat, value: p.seat === 1 ? 'don' : 'civil' })
+  assert.equal(project(g, s, 'play', 3, []).restore, undefined)
+  assert.equal(project(g, s, 'broadcast', -1, []).restore, undefined)
+  assert.equal(project(g, s, 'host', 0, []).restore?.assignments[3].role, 'don')
+  assert.equal(project(g, s, 'play', 1, []).players[0].role, undefined)
+  act('restoreStart', { value: 'DAY' })
+  assert.equal(g.day, 4)
+  assert.equal(g.phase, 'DAY')
+  assert.equal(g.restore, undefined)
+  assert.equal(g.players[0].role, 'don')
+  assert.ok(!talking(g, 2) && !cameraAllowed(g, 2))
+  act('next')
+  assert.equal(g.speaker, 3)
+})

@@ -4,10 +4,16 @@ import { AccessToken, RoomServiceClient, TrackSource, TrackType } from 'livekit-
 import { SignalRequest, SignalResponse } from '@livekit/protocol'
 import { canSee, cameraAllowed, seatForMedia, talking, type Game } from '../shared/model'
 
-type MediaRoom = { id: string; game: Game; error: boolean; notify: () => void }
-const sources = (g: Game, seat: number) => [
-  ...(cameraAllowed(g, seat) ? [TrackSource.CAMERA] : []),
-  ...(talking(g, seat) ? [TrackSource.MICROPHONE] : []),
+type MediaRoom = {
+  broadcasting: () => boolean
+  id: string
+  game: Game
+  error: boolean
+  notify: () => void
+}
+const sources = (g: Game, seat: number, broadcast: boolean) => [
+  ...(cameraAllowed(g, seat, broadcast) ? [TrackSource.CAMERA] : []),
+  ...(talking(g, seat, broadcast) ? [TrackSource.MICROPHONE] : []),
 ]
 
 // Only the server can request subscriptions. Re-encode known protobuf fields,
@@ -55,14 +61,16 @@ export function media(server: Server, url: string, key: string, secret: string) 
         const participants = await api.listParticipants(r.id)
         const known = previous.get(r) ?? new Map<string, Set<string>>()
         previous.set(r, known)
-        const g = r.game
+        const g = r.game,
+          broadcast = r.broadcasting()
+        for (const sid of known.keys()) if (!participants.some((p) => p.sid === sid)) known.delete(sid)
         // Revoke obsolete tracks before opening the next player's microphone.
         const grants: Array<() => Promise<unknown>> = []
         const revoke: Array<Promise<unknown>> = []
         for (const p of participants) {
           const n = seatForMedia(g, Number(p.identity))
           if (+p.identity >= 0) {
-            const allowed = sources(g, n)
+            const allowed = sources(g, n, broadcast)
             const published = p.permission?.canPublishSources || []
             if (
               !!allowed.length !== p.permission?.canPublish ||
@@ -91,7 +99,9 @@ export function media(server: Server, url: string, key: string, secret: string) 
                 ({ owner, t }) =>
                   n !== -2 &&
                   canSee(g, n, owner) &&
-                  (t.type === TrackType.AUDIO ? talking(g, owner) : cameraAllowed(g, owner)),
+                  (t.type === TrackType.AUDIO
+                    ? talking(g, owner, n === -1)
+                    : cameraAllowed(g, owner, n === -1)),
               )
               .map((x) => x.t.sid),
           )
@@ -105,7 +115,7 @@ export function media(server: Server, url: string, key: string, secret: string) 
           known.set(p.sid, wanted)
         }
         await Promise.all(revoke)
-        if (g !== r.game) {
+        if (g !== r.game || broadcast !== r.broadcasting()) {
           previous.delete(r)
           continue
         }
@@ -138,7 +148,7 @@ export function media(server: Server, url: string, key: string, secret: string) 
     }
     const { room, seat } = t
     const access = new AccessToken(key, secret, { identity: String(seat), ttl: 90 })
-    const allowed = sources(room.game, seatForMedia(room.game, seat))
+    const allowed = sources(room.game, seatForMedia(room.game, seat), room.broadcasting())
     access.addGrant({
       roomJoin: true,
       room: room.id,
@@ -178,6 +188,7 @@ export function media(server: Server, url: string, key: string, secret: string) 
             client.close()
             lk.close()
           }
+          t.close?.()
           t.close = close
           client.on('error', close).on('close', () => lk.close())
           lk.on('error', close).on('close', () => client.close())
@@ -187,8 +198,8 @@ export function media(server: Server, url: string, key: string, secret: string) 
               const n = seatForMedia(room.game, seat)
               const safe = filterSignal(
                 data as Buffer,
-                talking(room.game, n),
-                cameraAllowed(room.game, n),
+                talking(room.game, n, room.broadcasting()),
+                cameraAllowed(room.game, n, room.broadcasting()),
               )
               if (safe) lk.send(safe)
             } catch {

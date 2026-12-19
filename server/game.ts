@@ -184,6 +184,7 @@ export function exclude(g: Game, s: Settings, seat: number) {
   const p = player(g, seat)
   if (g.streamer === seat) delete g.streamer
   if (g.phase === 'LOBBY') {
+    if (g.restore) delete g.restore.assignments[p.mediaSeat ?? seat]
     g.players = g.players.filter((x) => x.seat !== seat)
     return
   }
@@ -283,6 +284,7 @@ function next(g: Game, s: Settings) {
   check(!issue, issue)
   switch (g.phase) {
     case 'LOBBY':
+      check(!g.restore, 'Завершіть відновлення кімнати')
       return deal(g, s)
     case 'DEAL':
       return startNight(g, s)
@@ -379,8 +381,57 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
   switch (a.type) {
     case 'next':
       return next(g, s)
+    case 'restoreDay':
+    case 'restoreFirst':
+    case 'restoreStatus':
+    case 'restoreRole':
+    case 'restoreStart': {
+      const draft = g.restore
+      check(g.phase === 'LOBBY' && draft)
+      if (a.type === 'restoreDay') {
+        check(typeof val === 'number' && Number.isInteger(val) && val >= 1 && val <= 999)
+        draft.day = val
+      } else if (a.type === 'restoreFirst') {
+        if (seat) player(g, seat)
+        draft.first = seat
+      } else if (a.type === 'restoreStart') {
+        check(val === 'DAY' || val === 'MAFIA')
+        check(g.players.length >= 2, 'Потрібно хоча б двоє учасників')
+        for (const p of g.players) {
+          const assignment = draft.assignments[p.mediaSeat ?? p.seat]
+          check(assignment?.role, 'Оберіть роль для кожного учасника')
+          p.role = assignment.role
+          p.status = assignment.status ?? 'ALIVE'
+          if (p.status === 'ELIMINATED_FOULS') p.fouls = s.fouls
+        }
+        for (const r of ['don', 'sheriff', 'doctor', 'maniac', 'escort'])
+          check(g.players.filter((p) => p.role === r).length <= 1, 'Перевірте унікальні ролі')
+        check(g.players.some(alive), 'Немає активних гравців')
+        if (draft.first) check(alive(player(g, draft.first)), 'Оберіть активного промовця')
+        g.first = (draft.first ?? 1) - 1
+        g.day = draft.day
+        g.nightNumber = g.day
+        g.restored = true
+        delete g.restore
+        record(g, 'Партію відновлено ведучим')
+        if (val === 'DAY') enter(g, s, 'DAY')
+        else startNight(g, s)
+      } else {
+        const p = player(g, seat)
+        const assignment = (draft.assignments[p.mediaSeat ?? p.seat] ??= {})
+        check(typeof val === 'string')
+        if (a.type === 'restoreStatus') {
+          check(Object.hasOwn(statuses, val))
+          assignment.status = val as Status
+        } else {
+          check(Object.hasOwn(roles, val))
+          assignment.role = val as Role
+        }
+      }
+      return
+    }
     case 'manualDeal':
-      check(g.phase === 'LOBBY')
+      check(g.phase === 'LOBBY' && !g.restore)
       return deal(g, s, true)
     case 'give':
       return give(g, s, player(g, seat), val)
@@ -399,6 +450,11 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
       check(typeof val === 'string' && Object.hasOwn(modes, val))
       s.nightMode = val as Settings['nightMode']
       if (nights.includes(g.phase)) g.pending = {}
+      return
+    case 'muteAll':
+    case 'hideAll':
+      check(typeof val === 'boolean')
+      for (const p of g.players.filter(alive)) p[a.type === 'muteAll' ? 'muted' : 'hidden'] = val
       return
     case 'muted':
     case 'hidden':
@@ -466,6 +522,7 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
       }
       break
     }
+    case 'music':
     case 'spoilers':
     case 'compat':
     case 'effects':
@@ -478,7 +535,7 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
 export function project(g: Game, s: Settings, user: User, me: number, online: number[]) {
   const host = user === 'host',
     finished = g.phase === 'GAME_OVER',
-    all = host || finished || (user === 'broadcast' && s.spoilers)
+    all = host || (user === 'broadcast' ? s.spoilers : finished)
   const mob = g.phase !== 'DEAL' && isMob(g.players.find((p) => p.seat === me)?.role)
   const vote = g.phase === 'VOTE',
     turn = vote || privateTurn(g, s)
@@ -489,7 +546,17 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
   const roster = [...g.players, { name: 'Ведучий', seat: 0, status: 'ALIVE', fouls: 0 } as Player]
   return {
     phase: g.phase,
+    restored: g.restored,
+    restore: host ? g.restore : undefined,
     day: g.day,
+    broadcasting: online.includes(-1),
+    publishing:
+      me < 0
+        ? undefined
+        : {
+            mic: talking(g, me, online.includes(-1)),
+            camera: cameraAllowed(g, me, online.includes(-1)),
+          },
     speaker: g.speaker,
     streamer: g.streamer,
     queue: g.queue,
@@ -530,11 +597,13 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
     players: roster.map((p) => ({
       ...p,
       role:
-        all || p.seat === me || (mob && isMob(p.role)) || (!alive(p) && s.reveal) ? p.role : undefined,
+        all || p.seat === me || (mob && isMob(p.role)) || (user === 'play' && !alive(p) && s.reveal)
+          ? p.role
+          : undefined,
       online: online.includes(p.seat),
       visible: canSee(g, me, p.seat),
-      camera: cameraAllowed(g, p.seat) && canSee(g, me, p.seat),
-      mic: talking(g, p.seat) && canSee(g, me, p.seat),
+      camera: cameraAllowed(g, p.seat, user === 'broadcast') && canSee(g, me, p.seat),
+      mic: talking(g, p.seat, user === 'broadcast') && canSee(g, me, p.seat),
     })),
   } satisfies Omit<View, 'id' | 'codec' | 'undo' | 'redo'>
 }

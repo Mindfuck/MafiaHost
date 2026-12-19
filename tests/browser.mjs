@@ -83,7 +83,7 @@ try {
   await clients[0].getByTitle('Заявити роль').click()
   await clients[0].locator('.claims').getByText('Дон').click()
   await panel.locator('.bubble').filter({ hasText: 'Дон' }).waitFor()
-  await panel.getByText('Роздати по черзі').click()
+  await panel.getByText('Роздати ролі по черзі').click()
   await panel.getByLabel('Видати роль').selectOption('don')
   await panel.getByText('Роздати решту · 3').click()
   await panel.getByText('Перша ніч').waitFor()

@@ -1,0 +1,134 @@
+import { chromium } from '@playwright/test'
+import { io } from 'socket.io-client'
+import assert from 'node:assert/strict'
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000'
+const headers = { 'x-mafia': 'setup', 'content-type': 'application/json' }
+const { settings } = await (await fetch(base + '/api/setup', { headers })).json()
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || undefined,
+  args: [
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
+    '--autoplay-policy=no-user-gesture-required',
+  ],
+})
+const sockets = [],
+  errors = []
+async function open(url, width = 1366, height = 840) {
+  const p = await browser.newPage({ viewport: { width, height } })
+  p.setDefaultTimeout(70000)
+  p.on('pageerror', (err) => errors.push(err.message))
+  await p.goto(url)
+  return p
+}
+const shot = async (p, key) => {
+  if (process.env.SHOTS) {
+    await p.waitForTimeout(750)
+    await p.screenshot({ path: process.env.SHOTS + '/' + key + '.png' })
+  }
+}
+const create = async (theme) =>
+  (
+    await fetch(base + '/api/create', {
+      headers,
+      method: 'POST',
+      body: JSON.stringify({ ...settings, restore: true, seats: 8, theme }),
+    })
+  ).json()
+const bot = async (id, name) => {
+  const socket = io(base, { transports: ['websocket'], forceNew: true })
+  sockets.push(socket)
+  const reply = await socket.timeout(15000).emitWithAck('join', { user: 'play', token: '', id, name })
+  assert.ok(reply.ticket)
+  return socket
+}
+const close = (p) => p.getByRole('button', { name: 'Закрити', exact: true }).click()
+try {
+  const links = await create('deco')
+  const guest = await open(links.play, 390, 850)
+  await guest.getByPlaceholder('Введіть ім’я').fill('Анна')
+  await guest.locator('.mirror video').waitFor()
+  await guest.getByText('Кадрування й віддзеркалення').click()
+  await guest.getByLabel('Віддзеркалити відео').check()
+  await guest.getByLabel('Масштаб').fill('125')
+  await guest.getByLabel('Обробка голосу').selectOption('deep')
+  await guest.getByText(/DeepFilterNet3 активний|DeepFilterNet3 недоступний/).waitFor()
+  console.log('Voice processor:', await guest.locator('small[role="status"]').innerText())
+  await shot(guest, 'deep-voice')
+  await guest.getByLabel('Обробка голосу').selectOption('browser')
+  for (const label of ['Камера', 'Мікрофон'])
+    await guest.getByRole('button', { name: label, exact: true }).click()
+  await guest.getByText('Сісти за стіл').click()
+  await guest.locator('[data-seat="1"]').waitFor()
+  const bots = []
+  for (const name of ['Лев', 'Віра', 'Софія', 'Микола', 'Іван', 'Остап'])
+    bots.push(await bot(links.id, name))
+  const panel = await open(links.host, 1440, 920)
+  await close(panel)
+  await shot(panel, 'director')
+  assert.equal(await panel.locator('.phase').innerText(), 'Лобі')
+  await panel.getByText('Відновити партію').click()
+  await panel.getByLabel('День', { exact: true }).fill('4')
+  await panel.getByLabel('День', { exact: true }).blur()
+  for (const [i, r] of ['sheriff', 'don', 'civil', 'escort', 'doctor', 'mafia', 'maniac'].entries())
+    await panel.locator('.restore-row').nth(i).locator('select').nth(1).selectOption(r)
+  await panel.getByLabel('Статус Віра').selectOption('ELIMINATED_NIGHT')
+  await panel.getByLabel('Перший промовець').selectOption('2')
+  await shot(panel, 'restore')
+  panel.once('dialog', (d) => d.accept())
+  await panel.getByText('Підтвердити відновлення').click()
+  await panel.getByText('День 4').waitFor()
+  await guest.locator('.departed .farewell').waitFor()
+  await guest.getByRole('button', { name: 'Позначити №2 · Сірий гравець' }).click()
+  await shot(guest, 'table-phone')
+  await guest.getByTitle('Нотатник').click()
+  const journal = guest.locator('.journal')
+  for (const i of [2, 6]) await journal.getByText('№' + i, { exact: true }).click()
+  await journal.locator('textarea').fill('Захищають одне одного')
+  await journal.getByText('Записати · День 4').click()
+  await close(guest)
+  await guest.getByTitle('Нотатник').click()
+  await journal.getByText('Захищають одне одного').waitFor()
+  await shot(guest, 'notes')
+  await close(guest)
+  await guest.getByTitle('Заявити роль').click()
+  await guest.locator('.phase').click()
+  assert.equal(await guest.locator('.claims').count(), 0)
+  await guest.getByTitle('Заявити роль').click()
+  for (const i of [2, 6])
+    await guest
+      .locator('.claims')
+      .getByText('№' + i, { exact: true })
+      .click()
+  await shot(guest, 'claims')
+  await guest.locator('.claim-items').getByText('Мафія', { exact: true }).click()
+  await panel.locator('.bubble').filter({ hasText: '№2 №6' }).waitFor()
+  await shot(panel, 'bluff')
+  await guest.getByTitle('Довідник ролей').click()
+  assert.equal(await guest.locator('.handbook > div').count(), 7)
+  await shot(guest, 'guide')
+  await close(guest)
+  await guest.getByTitle('Перевірити з’єднання', { exact: true }).click()
+  await guest.getByText(/Кімната й LiveKit доступні/).waitFor()
+  await guest.close()
+  const obs = await open(links.broadcast, 1536, 864)
+  await obs.locator('.air-header').waitFor()
+  assert.equal(await obs.locator('.identity,.caption em').count(), 0)
+  await shot(obs, 'obs-hidden')
+  await panel.getByTitle('Налаштування').click()
+  await panel.getByText('Показувати ролі в OBS').click()
+  await obs.waitForFunction(() => document.querySelectorAll('.identity .caption .art').length === 7)
+  await shot(obs, 'obs-roles')
+  await close(panel)
+  await panel.getByTitle('Вимкнути музику для всіх').click()
+  await panel.getByTitle('Увімкнути музику для всіх').waitFor()
+  await panel.getByText('Почати промови').click()
+  await panel.locator('.phase').getByText('№2', { exact: true }).waitFor()
+  assert.deepEqual(errors, [])
+  console.log(
+    'Manual restoration, notes, multi-target claims, role book, diagnostics, broadcast modes, music and speaker order OK',
+  )
+} finally {
+  for (const s of sockets) s.disconnect()
+  await browser.close()
+}

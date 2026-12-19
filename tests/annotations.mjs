@@ -37,7 +37,7 @@ try {
       await p.getByPlaceholder('Введіть ім’я').fill('ГістьПриватно')
       await p.getByText('Сісти за стіл').click()
     } else await p.getByRole('button', { name: 'Застосувати' }).click()
-    await p.waitForFunction(() => document.querySelector('.tile .mirrored')?.videoWidth > 0)
+    await p.waitForFunction(() => document.querySelector('.tile video[data-local]')?.videoWidth > 0)
     await p.evaluate(() => {
       new MutationObserver((records) => {
         for (const rec of records)

@@ -114,9 +114,26 @@ try {
       !document.querySelector('[data-seat="1"] video') &&
       !document.querySelector('.table > audio')?.srcObject?.active,
   )
-  await host.getByRole('button', { name: 'Дозволити мікрофон' }).click()
-  await host.getByRole('button', { name: 'Дозволити камеру' }).click()
+  await host.getByRole('button', { name: 'Дозволити мікрофон', exact: true }).click()
+  await host.getByRole('button', { name: 'Дозволити камеру', exact: true }).click()
   await host.getByRole('button', { name: 'Закрити', exact: true }).click()
+  await playing(host)
+  const tile = host.locator('[data-seat="1"]')
+  await player.getByTitle('Камера', { exact: true }).click()
+  await player.getByTitle('Мікрофон', { exact: true }).click()
+  await tile.getByTitle('Вимкнути камеру за столом · №1').click()
+  await tile.getByTitle('Вимкнути мікрофон за столом · №1').click()
+  await player.getByText('Ведучий вимкнув мікрофон і камеру.').waitFor()
+  await tile.getByTitle('Дозволити мікрофон за столом · №1').click()
+  await tile.getByTitle('Дозволити камеру за столом · №1').click()
+  await player.getByText('Ведучий вимкнув мікрофон і камеру.').waitFor({ state: 'hidden' })
+  for (const label of ['Камера', 'Мікрофон']) {
+    const control = player.getByTitle(label, { exact: true })
+    assert.equal(await control.getAttribute('aria-pressed'), 'false')
+    await control.click()
+  }
+  await playing(host)
+  console.log('Panel restores both permissions and respects a personal mute')
   await player.reload()
   await player.getByRole('dialog', { name: 'Перевірка пристроїв' }).waitFor()
   // The simulated permission dismissal runs again in the new document.
@@ -156,7 +173,20 @@ try {
   await obs.locator('.tile').first().waitFor()
   assert.deepEqual(await counts(obs), { audio: 0, video: 0 })
   assert.equal(errors, 0)
-  console.log('OBS does not request devices')
+  await playing(obs)
+  await host.getByTitle('Вимкнути всі камери за столом').click()
+  await host.getByTitle('Вимкнути всі мікрофони за столом').click()
+  await player.getByText(/Блокування діє лише за столом/).waitFor()
+  await host.waitForFunction(
+    () =>
+      !document.querySelector('[data-seat="1"] video') &&
+      ![...document.querySelectorAll('.table > audio')].some((a) => a.srcObject?.active),
+  )
+  await playing(obs)
+  await host.getByTitle('Дозволити всі камери за столом').click()
+  await host.getByTitle('Дозволити всі мікрофони за столом').click()
+  await playing(host)
+  console.log('OBS does not request devices and retains permitted sources during table-wide controls')
 } finally {
   await browser.close()
 }

@@ -26,6 +26,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { Brand, Modal } from './main'
 import {
   modes,
+  phases,
   presets,
   preset,
   qualities,
@@ -441,6 +442,7 @@ export default function Setup() {
     [started, begin] = useState(Date.now()),
     [now, tick] = useState(Date.now()),
     [expanded, expand] = useState(false)
+  const [restore, setRestore] = useState(false)
   const busy = running || installing
   const update = (v: Partial<Settings>) => set({ ...s, ...v })
   async function run(fn: () => Promise<void>) {
@@ -500,7 +502,7 @@ export default function Setup() {
   function next() {
     if (step === 1)
       void run(async () => {
-        link(await api('create', s))
+        link(await api('create', { ...s, restore }))
         go(2)
       })
     else if (step === 3 && links) location.href = links.host
@@ -772,6 +774,30 @@ export default function Setup() {
             {h?.issues.map((x) => (
               <p key={x}>{x}</p>
             ))}
+            {!!h?.saved?.length && (
+              <details className="saved-games">
+                <summary>Збережені партії · {h.saved.length}</summary>
+                {h.saved.map((game) => (
+                  <button
+                    key={game.id}
+                    disabled={busy || !ready}
+                    onClick={() => {
+                      link(game)
+                      go(2)
+                    }}
+                  >
+                    {game.at ? new Date(game.at).toLocaleString('uk-UA') : game.id} · {game.count}{' '}
+                    гравців ·{' '}
+                    {game.phase === 'LOBBY' ? 'Лобі' : 'День ' + game.day + ' · ' + phases[game.phase]}{' '}
+                    <ArrowRight />
+                  </button>
+                ))}
+                <small>
+                  Після перезапуску таймер на паузі. Якщо адреса змінилася, у пульті відкрийте картку
+                  відсутнього гравця й скопіюйте приватне посилання.
+                </small>
+              </details>
+            )}
             {h?.recent && (
               <button
                 className="resume"
@@ -789,6 +815,16 @@ export default function Setup() {
         {step === 1 && (
           <section className="box pad">
             <h2>Формат гри</h2>
+            <label className="row">
+              <input type="checkbox" checked={restore} onChange={(e) => setRestore(e.target.checked)} />
+              Відновити партію вручну
+            </label>
+            {restore && (
+              <p>
+                Запросіть людей, у пульті вкажіть номери, ролі, статуси й день. Гра почнеться лише після
+                вашого підтвердження.
+              </p>
+            )}
             <div className="choices">
               {presets.map((p, i) => (
                 <button
@@ -881,7 +917,15 @@ export default function Setup() {
                   Тема
                   <select value={s.theme} onChange={(e) => update({ theme: e.target.value })}>
                     {h?.themes.map((t) => (
-                      <option key={t}>{t}</option>
+                      <option key={t} value={t}>
+                        {t === 'deco'
+                          ? 'Ар-деко · Золото'
+                          : t === 'midnight'
+                            ? 'Опівніч · Неон'
+                            : t === 'noir'
+                              ? 'Нуар · Портрети'
+                              : t}
+                      </option>
                     ))}
                   </select>
                 </label>

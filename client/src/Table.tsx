@@ -6,6 +6,13 @@ import {
   Drama,
   AudioLines,
   CircleHelp,
+  Info,
+  Music,
+  Activity,
+  NotebookPen,
+  Radio,
+  Users,
+  RefreshCw,
   Copy,
   Lock,
   LockOpen,
@@ -29,8 +36,7 @@ import {
   nights,
   modes,
   phases,
-  reactions,
-  claims,
+  type ReactionData,
   mediaSeat,
   roles,
   statuses,
@@ -42,14 +48,16 @@ import { Brand, Modal } from './main'
 import { ReportDialog } from './Report'
 import { captureTable } from './reportImage'
 import { note } from './diagnostics'
-import { Art, Grid, Summary, Reaction } from './Grid'
+import { Claims, Notebook, Restore } from './Extras'
+import { Handbook, descriptions } from './Insignia'
+import { Art, Grid, Summary } from './Grid'
 import { capabilities, participant, useMedia, Voice } from './media'
-import { DeviceCheck, useInputs, type Devices } from './Devices'
+import { DeviceCheck, useInputs, baseFrame, type Devices } from './Devices'
 import { unlock, useSound } from './sound'
 
 const names = {
-  LOBBY: 'Роздати ролі',
-  DEAL: 'Перша ніч',
+  LOBBY: 'Роздати ролі автоматично',
+  DEAL: 'Підтвердити роздачу · Перша ніч',
   DAY: 'Почати промови',
   SPEECH: 'Наступний',
   VOTE: 'Підрахувати голоси',
@@ -204,7 +212,21 @@ function Deal({ v, act }: { v: View; act: Act }) {
   )
 }
 
-function Edit({ v, seat, act, close }: { v: View; seat: number; act: Act; close: () => void }) {
+function Edit({
+  v,
+  seat,
+  act,
+  close,
+  invite,
+}: {
+  v: View
+  seat: number
+  act: Act
+  close: () => void
+  invite: () => void
+}) {
+  const [level, adjust] = useState<number>()
+  const after = useRef<number>(0)
   const [confirming, confirm] = useState(false)
   const [lock, setLock] = useState(false)
   const p = v.players.find((p) => p.seat === seat)
@@ -264,14 +286,22 @@ function Edit({ v, seat, act, close }: { v: View; seat: number; act: Act; close:
         </button>
       </div>
       <label>
-        Гучність гравця для всіх · {p.level ?? 100}%
+        Гучність гравця для всіх · {level ?? p.level ?? 100}%
         <input
           type="range"
           min={0}
           max={100}
           step={5}
-          value={p.level ?? 100}
-          onChange={(e) => act('level', { seat, value: +e.target.value })}
+          value={level ?? p.level ?? 100}
+          onChange={(e) => {
+            const value = +e.target.value
+            adjust(value)
+            clearTimeout(after.current)
+            after.current = window.setTimeout(() => {
+              act('level', { seat, value })
+              adjust(undefined)
+            }, 130)
+          }}
         />
       </label>
       {v.phase === 'LOBBY' && (
@@ -350,6 +380,18 @@ function Edit({ v, seat, act, close }: { v: View; seat: number; act: Act; close:
           Надати слово
         </button>
       )}
+      {!p.online && (
+        <>
+          <button onClick={invite}>
+            <Copy />
+            Посилання для повернення №{seat}
+          </button>
+          <small>
+            Одноразове, діє 10 хвилин. Надішліть особисто цьому гравцю. Після входу попередній ключ місця
+            втратить чинність.
+          </small>
+        </>
+      )}
       {!p.online && v.phase !== 'LOBBY' && (
         <button onClick={() => act('status', { seat, value: 'ELIMINATED_DISCONNECT' })}>
           Вилучити через дисконект
@@ -382,6 +424,15 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const host = user === 'host',
     obs = user === 'broadcast',
     key = 'seat-' + id
+  const rescue = useRef(
+    user === 'play' ? new URLSearchParams(location.hash.slice(1)).get('return') || '' : '',
+  )
+  const attempt = useRef('')
+  const [diagnosis, explain] = useState('')
+  const inactive = useRef(false)
+  const lastName = useRef(''),
+    logo = useRef('')
+  const deviceKey = 'devices-' + user + '-' + id
   const [mix, mixer] = useState(false)
   const [capture, setCapture] = useState<Promise<string | null>>()
   const [kicked, markKicked] = useState(false)
@@ -393,12 +444,20 @@ export default function Table({ id, user }: { id: string; user: User }) {
     [lost, status] = useState(false)
   // A join acknowledgement can save the token before the first state arrives.
   // Keep the preview tracks alive throughout that gap, even across renders.
-  const [returning, setReturning] = useState(() => user === 'play' && !!localStorage.getItem(key))
-  const [devices, edit] = useState<Devices>({ cam: true, mic: true, audio: '', video: '' }),
+  const [returning, setReturning] = useState(
+    () => user === 'play' && !!(localStorage.getItem(key) || rescue.current),
+  )
+  const [devices, edit] = useState<Devices>(() => {
+      try {
+        const stored = localStorage.getItem(deviceKey)
+        if (stored) return JSON.parse(stored)
+      } catch {}
+      return { cam: true, mic: true, audio: '', video: '' }
+    }),
     [dialog, show] = useState(host || returning ? 'devices' : ''),
     [actor, select] = useState(0),
     [seat, choose] = useState(0),
-    [bubbles, pop] = useState<Record<number, string>>({}),
+    [bubbles, pop] = useState<Record<number, ReactionData>>({}),
     [balance, normalize] = useState(false)
   const socket = useRef<Socket>(null),
     guest = useRef(''),
@@ -414,17 +473,27 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const inputs = useInputs(
     devices,
     !obs && (!!v || prejoin),
-    prejoin || checking || !!me?.mic,
-    prejoin || checking || !!me?.camera,
+    prejoin || checking || !!v?.publishing?.mic,
+    prejoin || checking || !!v?.publishing?.camera,
   )
-  useEffect(() => {
-    if (!me?.muted && !me?.hidden) return
-    edit((d) => ({ ...d, cam: me.hidden ? false : d.cam, mic: me.muted ? false : d.mic }))
-  }, [me?.muted, me?.hidden])
   useEffect(() => {
     toggleClaim(false)
     showSummary(false)
   }, [v?.phase])
+  useEffect(() => {
+    if (!ticket || checking || obs) return
+    try {
+      localStorage.setItem(deviceKey, JSON.stringify(devices))
+    } catch {}
+    const handle = setTimeout(
+      () => socket.current?.volatile.emit('frame', devices.frame ?? baseFrame),
+      160,
+    )
+    return () => clearTimeout(handle)
+  }, [ticket, checking, obs, devices])
+  useEffect(() => {
+    if (dialog === 'restore' && !v?.restore) show('')
+  }, [v?.restore, dialog])
   const deviceError = inputs.video.error
     ? 'Камера · ' + inputs.video.error
     : inputs.audio.error
@@ -461,42 +530,85 @@ export default function Table({ id, user }: { id: string; user: User }) {
     { levels, volume } = useSound(v, seconds, !!participant(room, 0)?.isSpeaking)
   const who = host ? (v?.actors.includes(actor) ? actor : v?.actors[0] || 0) : v?.me || 0
   const act: Act = (type, extra) => {
-    if (socket.current?.connected) socket.current.emit('act', { type, ...extra })
+    if (socket.current?.connected && ticket) socket.current.emit('act', { type, ...extra })
+    else warn('Немає зв’язку. Після відновлення повторіть дію.')
   }
   function join(name = '') {
+    inactive.current = false
     if (name) {
+      lastName.current = name
+      if (!attempt.current)
+        attempt.current = Array.from(crypto.getRandomValues(new Uint8Array(24)), (v) =>
+          v.toString(16).padStart(2, '0'),
+        ).join('')
       show('')
       unlock()
     }
-    const sock = socket.current ?? io({ transports: ['websocket'], autoConnect: false })
+    const sock =
+      socket.current ??
+      io({ transports: ['websocket'], autoConnect: false, reconnectionDelayMax: 6000, timeout: 10000 })
     socket.current = sock
     sock.removeAllListeners()
     const start = async () => {
       note('socket.connected')
       const token = user === 'play' ? localStorage.getItem(key) || '' : location.hash.slice(1)
-      sock.emit(
+      const connection = sock.id
+      const codecs = await Promise.race([
+        capabilities(),
+        new Promise<string[]>((res) => setTimeout(() => res(['h264']), 1500)),
+      ])
+      if (connection !== sock.id || !sock.connected) return
+      sock.timeout(10000).emit(
         'join',
-        { id, user, token, name, codecs: await capabilities() },
-        (res: {
-          error?: string
-          ticket: string
-          reportKey?: string
-          token: string
-          ice?: RTCIceServer
-          obsPath?: string
-          guestUrl: string
-        }) => {
+        {
+          id,
+          user,
+          token,
+          name: lastName.current,
+          codecs,
+          rescue: rescue.current || undefined,
+          attempt: (!token && attempt.current) || undefined,
+        },
+        (
+          err: Error | null,
+          res: {
+            error?: string
+            ticket: string
+            reportKey?: string
+            token: string
+            ice?: RTCIceServer
+            obsPath?: string
+            logo?: string
+            guestUrl: string
+          },
+        ) => {
+          if (sock.id !== connection) return
+          if (err) {
+            status(true)
+            if (!inactive.current) sock.disconnect().connect()
+            return
+          }
           if (res.error) {
+            inactive.current = true
             sock.disconnect()
-            if (user === 'play' && token) {
-              localStorage.removeItem(key)
+            if (user === 'play') {
+              if (res.error === 'Збережене місце недійсне') localStorage.removeItem(key)
               setReturning(false)
+              set(undefined)
+              rescue.current = ''
+              attempt.current = ''
             }
             warn(res.error)
             return
           }
-          if (user === 'play') localStorage.setItem(key, res.token)
+          if (user === 'play') {
+            localStorage.setItem(key, res.token)
+            if (rescue.current) history.replaceState(null, '', location.pathname)
+            rescue.current = ''
+            attempt.current = ''
+          }
           if (res.obsPath) obsLink.current = new URL(res.obsPath, location.href).href
+          logo.current = res.logo || ''
           guest.current = new URL(res.guestUrl, location.href).href
           turn(res.ice)
           note('seat.joined')
@@ -515,6 +627,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       })
       .on('kicked', () => {
         localStorage.removeItem(key)
+        inactive.current = true
         markKicked(true)
         edit({ cam: false, mic: false, audio: '', video: '' })
         grant('')
@@ -527,29 +640,120 @@ export default function Table({ id, user }: { id: string; user: User }) {
         status(true)
         grant('')
         if (reason === 'io server disconnect') {
+          inactive.current = true
           set(undefined)
           warn('Сеанс завершено або відкрито в іншій вкладці')
         }
       })
       .on('state', (state: View) => {
+        if (logo.current) state.settings.logo = logo.current
         set(state)
         if (user === 'play') setReturning(true)
       })
       .on('reportAccess', setReportKey)
       .on('warning', warn)
-      .on('reaction', ({ seat, value }) => {
-        pop((old) => ({ ...old, [seat]: value }))
-        setTimeout(() => pop((old) => ({ ...old, [seat]: '' })), 2000)
+      .on('reaction', ({ seat, value, targets }) => {
+        const reaction = { value, targets }
+        pop((old) => ({ ...old, [seat]: reaction }))
+        setTimeout(
+          () =>
+            pop((old) => {
+              if (old[seat] !== reaction) return old
+              const next = { ...old }
+              delete next[seat]
+              return next
+            }),
+          4000,
+        )
       })
     if (sock.connected) void start()
     else sock.connect()
   }
   useEffect(() => {
-    if (user !== 'play' || localStorage.getItem(key)) join()
+    if (user !== 'play' || localStorage.getItem(key) || rescue.current) join()
     return () => {
+      inactive.current = true
       socket.current?.disconnect()
     }
   }, [])
+  const runningCheck = useRef(false)
+  async function diagnose(manual = true) {
+    if ((runningCheck.current && !manual) || (inactive.current && !manual)) return
+    if (manual) {
+      explain('Перевіряємо кімнату та медіасервер…')
+      resume()
+    }
+    const sock = socket.current
+    function reconnect() {
+      if (!manual && inactive.current) return
+      if (!navigator.onLine) {
+        explain('Пристрій без мережі. Перевірте Wi-Fi або кабель. Повернемося автоматично.')
+        return
+      }
+      explain('Поновлюємо сеанс. Якщо сервер перезапустили, уточніть у ведучого адресу кімнати.')
+      sock?.disconnect()
+      join()
+    }
+    if (!sock?.connected || !ticket) {
+      if (manual) reconnect()
+      return
+    }
+    runningCheck.current = true
+    const session = sock.id
+    try {
+      const info = await sock.timeout(6500).emitWithAck('diagnose')
+      if (sock.id !== session) return
+      if (info.url) guest.current = info.url + '/play/' + id
+      if (!info.live) {
+        explain('Медіасервер недоступний. Ведучому варто перевірити LiveKit у майстрі.')
+        return
+      }
+      if (manual) {
+        if (inputs.audio.error) inputs.audio.retry()
+        if (inputs.video.error) inputs.video.retry()
+        retry()
+        explain('Кімната й LiveKit доступні. Перепідключаємо звук і відео…')
+      } else if (room?.state === 'connected') explain('')
+    } catch {
+      if (session === sock.id) reconnect()
+    } finally {
+      runningCheck.current = false
+    }
+  }
+  const repair = useRef(diagnose)
+  repair.current = diagnose
+  useEffect(() => {
+    if (!ticket) return
+    const ping = () => {
+      if (!document.hidden) void repair.current(false)
+    }
+    const timer = setInterval(ping, 30000)
+    window.addEventListener('online', ping)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('online', ping)
+    }
+  }, [ticket])
+  useEffect(() => {
+    if (!diagnosis || lost || room?.state !== 'connected') return
+    const id = setTimeout(() => explain(''), 6500)
+    return () => clearTimeout(id)
+  }, [diagnosis, room?.state, lost])
+  function invite() {
+    socket.current?.timeout(6000).emit('inviteSeat', seat, async (err: Error | null, path: string) => {
+      if (err || !path) {
+        warn('Перевірте, чи місце ще відключене.')
+        return
+      }
+      const link = new URL(path, location.href).href
+      try {
+        await navigator.clipboard.writeText(link)
+        window.alert('Скопійовано. Передайте посилання лише гравцю №' + seat)
+      } catch {
+        window.prompt('Особисте посилання №' + seat, link)
+      }
+    })
+  }
   useEffect(() => {
     if (obs) {
       const toggle = (e: KeyboardEvent) => {
@@ -564,7 +768,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       if (e.code === 'Space' && !nights.includes(v!.phase) && v!.phase !== 'WAKE') {
         e.preventDefault()
         act('timer')
-      } else if (e.code === 'KeyN') act('next')
+      } else if (e.code === 'KeyN' && !v?.restore) act('next')
       else if (e.code === 'KeyZ' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         act(e.shiftKey ? 'redo' : 'undo')
@@ -601,7 +805,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
     return (
       <div className="center">
         <Brand />
-        Повертаємося до столу…
+        {diagnosis || 'Повертаємося до столу…'}
+        <button onClick={() => void diagnose()}>Перевірити з’єднання</button>
       </div>
     )
   if (!v)
@@ -610,7 +815,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
     ) : (
       <div className="center">
         <Brand />
-        <p>{error || 'Підключення…'}</p>
+        <p>{error || diagnosis || 'Підключення…'}</p>
+        {!obs && <button onClick={() => void diagnose()}>Перевірити з’єднання</button>}
       </div>
     )
   const settings = v.settings,
@@ -628,6 +834,16 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const current = v.players.find((p) => p.seat === seat)
   const time =
     String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0')
+  const round =
+    v.phase === 'DEAL' || v.phase === 'LOBBY' || final
+      ? ''
+      : night || v.phase === 'WAKE'
+        ? 'Ніч ' + (v.nightNumber || v.day)
+        : 'День ' + v.day
+  const activePlayers = v.players.filter((p) => p.seat && alive(p))
+  const blockedMedia = (me?.muted || me?.hidden) && v.broadcasting
+  const myMic = !!inputs.audio.track
+  const myCam = !!inputs.video.track
   const sound = (
     <div className="sound-mixer">
       {v.players.map((p) => {
@@ -665,6 +881,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
   )
   return (
     <div
+      data-theme={v.settings.theme}
       className={'table ' + (obs ? 'obs ' : '') + (night ? 'night' : '')}
       style={{ '--accent': settings.accent } as CSSProperties}
     >
@@ -683,14 +900,27 @@ export default function Table({ id, user }: { id: string; user: User }) {
             volume={((p.level ?? 100) * (volumes[mediaSeat(v, p.seat)] ?? 100)) / 100}
           />
         ))}
+      {obs && (
+        <header className="air-header">
+          {settings.logo ? <img className="logo" src={settings.logo} /> : <Brand />}
+          <div>
+            {round && <b>{round}</b>}
+            <strong>{final ? v.winner : phases[v.phase]}</strong>
+            {!!v.speaker && <b>№{v.speaker}</b>}
+          </div>
+          <div>
+            {!untimed && !final && <time>{time}</time>}
+            <span>
+              <Radio /> {lost ? 'З’єднання…' : 'В ефірі'}
+            </span>
+          </div>
+        </header>
+      )}
       {!obs && (
         <div className="row between bar">
           {settings.logo ? <img className="logo" src={settings.logo} /> : <Brand />}
           <div className="row phase">
-            <b>
-              {night || v.phase === 'WAKE' ? 'Ніч' : 'День'}{' '}
-              {night || v.phase === 'WAKE' ? v.nightNumber || v.day : v.day}
-            </b>
+            {round && <b>{round}</b>}
             <strong>{v.phase === 'LOBBY' && v.locked ? 'Лобі закрито' : phases[v.phase]}</strong>
             {!!v.speaker && <b>№{v.speaker}</b>}
             {!final && !untimed && <time>{time}</time>}
@@ -736,6 +966,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
             >
               <Bug />
             </button>
+            <button title="Довідник ролей" onClick={() => show('guide')}>
+              <Info />
+            </button>
             <button title="Довідка" onClick={() => show('help')}>
               <CircleHelp />
             </button>
@@ -750,6 +983,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       ) : (
         <Grid
           {...{ v, room, bubbles }}
+          toggle={(type, seat, value) => act(type, { seat, value })}
           choose={(n) => {
             choose(n)
             show('edit')
@@ -776,19 +1010,31 @@ export default function Table({ id, user }: { id: string; user: User }) {
               <h2>{roles[me.role]}</h2>
             </div>
           )}
-          {!checking && (lost || error || msg || deviceError || v.mediaError || blocked) && (
-            <div className="row toast">
-              {lost
-                ? 'Перепідключення…'
-                : error ||
-                  msg ||
-                  deviceError ||
-                  (v.mediaError ? 'Немає зв’язку з LiveKit' : 'Браузер призупинив відтворення')}
-              {msg && <button onClick={retry}>Повторити</button>}
-              {deviceError && <button onClick={checkDevices}>Перевірити</button>}
-              {blocked && <button onClick={resume}>Відтворити</button>}
-            </div>
+          {v.saveError && (
+            <small role="alert">
+              Партія не збереглася. Перевірте вільне місце й права запису до теки даних.
+            </small>
           )}
+          {inputs.failed && devices.deep && (
+            <small>Замість DeepFilterNet3 працює обробка браузера.</small>
+          )}
+          {!checking &&
+            (lost || error || msg || deviceError || v.mediaError || blocked || diagnosis) && (
+              <div className="row toast">
+                {lost
+                  ? diagnosis || 'Перепідключення… Перевірте мережу й адресу кімнати.'
+                  : error ||
+                    diagnosis ||
+                    msg ||
+                    deviceError ||
+                    (v.mediaError ? 'Немає зв’язку з LiveKit' : 'Браузер призупинив відтворення')}
+                {(msg || lost || v.mediaError) && (
+                  <button onClick={() => void diagnose()}>Відновити</button>
+                )}
+                {deviceError && <button onClick={checkDevices}>Перевірити</button>}
+                {blocked && <button onClick={resume}>Відтворити</button>}
+              </div>
+            )}
           {me?.seat !== 0 && v.intel.length > 0 && <small data-private>{v.intel.at(-1)}</small>}
           {me?.seat === v.streamer && (
             <small className="warn">
@@ -801,6 +1047,28 @@ export default function Table({ id, user }: { id: string; user: User }) {
             <small>
               Ведучий вимкнув{' '}
               {[me.muted && 'мікрофон', me.hidden && 'камеру'].filter(Boolean).join(' і ')}.
+            </small>
+          )}
+          {((me?.muted && !v.publishing?.mic) || (me?.hidden && !v.publishing?.camera)) && (
+            <small>
+              Після дозволу ведучого{' '}
+              {[
+                me?.muted &&
+                  !v.publishing?.mic &&
+                  'мікрофон ' + (devices.mic ? 'увімкнеться' : 'залишиться вимкненим'),
+                me?.hidden &&
+                  !v.publishing?.camera &&
+                  'камера ' + (devices.cam ? 'увімкнеться' : 'залишиться вимкненою'),
+              ]
+                .filter(Boolean)
+                .join(', ')}
+              .
+            </small>
+          )}
+          {blockedMedia && (
+            <small className="warn">
+              Блокування діє лише за столом. Увімкнені пристрої доступні в OBS. Для повного вимкнення
+              скористайтеся своїми кнопками.
             </small>
           )}
           {host && v.nightSummary && (
@@ -818,21 +1086,28 @@ export default function Table({ id, user }: { id: string; user: User }) {
           <div className="row controls">
             <button
               title="Мікрофон"
-              disabled={!me?.mic}
+              aria-pressed={myMic}
+              className={inputs.audio.track ? '' : 'off'}
+              disabled={!v.publishing?.mic && !(me?.muted && alive(me))}
               onClick={() =>
                 inputs.audio.error ? inputs.audio.retry() : edit({ ...devices, mic: !devices.mic })
               }
             >
-              {me?.mic && inputs.audio.track ? <Mic /> : <MicOff />}
+              {myMic ? <Mic /> : <MicOff />}
             </button>
             <button
               title="Камера"
-              disabled={!me?.camera}
+              aria-pressed={myCam}
+              className={inputs.video.track ? '' : 'off'}
+              disabled={!v.publishing?.camera && !(me?.hidden && alive(me))}
               onClick={() =>
                 inputs.video.error ? inputs.video.retry() : edit({ ...devices, cam: !devices.cam })
               }
             >
-              {inputs.video.track ? <Video /> : <VideoOff />}
+              {myCam ? <Video /> : <VideoOff />}
+            </button>
+            <button title="Перевірити з’єднання" onClick={() => void diagnose()}>
+              <Activity />
             </button>
             <button title="Перевірка пристроїв" onClick={checkDevices}>
               <AudioLines />
@@ -844,16 +1119,48 @@ export default function Table({ id, user }: { id: string; user: User }) {
             )}
             {host ? (
               <>
+                <button
+                  title={settings.music ? 'Вимкнути музику для всіх' : 'Увімкнути музику для всіх'}
+                  className={settings.music ? '' : 'off'}
+                  onClick={() => act('music')}
+                >
+                  <Music />
+                </button>
+                {(['muted', 'hidden'] as const).map((k) => {
+                  const off = activePlayers.length > 0 && activePlayers.every((p) => p[k])
+                  const label =
+                    (off ? 'Дозволити всі ' : 'Вимкнути всі ') +
+                    (k === 'muted' ? 'мікрофони' : 'камери') +
+                    ' за столом'
+                  return (
+                    <button
+                      className={'all-media ' + (off ? 'off' : '')}
+                      key={k}
+                      disabled={!activePlayers.length}
+                      title={label}
+                      aria-label={label}
+                      onClick={() => act(k === 'muted' ? 'muteAll' : 'hideAll', { value: !off })}
+                    >
+                      <Users />
+                      {k === 'muted' ? off ? <MicOff /> : <Mic /> : off ? <VideoOff /> : <Video />}
+                    </button>
+                  )
+                })}
                 <button title="Скасувати" disabled={!v.undo} onClick={() => act('undo')}>
                   <Undo2 />
                 </button>
                 <button title="Повторити крок" disabled={!v.redo} onClick={() => act('redo')}>
                   <Redo2 />
                 </button>
-                {v.phase === 'LOBBY' && (
-                  <button onClick={() => act('manualDeal')}>Роздати по черзі</button>
+                {v.restore && (
+                  <button className="primary" onClick={() => show('restore')}>
+                    Відновити партію
+                  </button>
                 )}
-                {!final && (
+                {v.phase === 'LOBBY' && !v.restore && (
+                  <button onClick={() => act('manualDeal')}>Роздати ролі по черзі</button>
+                )}
+                {!final && !v.restore && (
                   <>
                     {!untimed && (
                       <>
@@ -878,30 +1185,25 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 <strong>
                   №{v.me} · <span data-private>{me?.name}</span>
                 </strong>
+                <button
+                  title="Нотатник"
+                  className={dialog === 'notes' ? 'chosen' : ''}
+                  onClick={() => show('notes')}
+                >
+                  <NotebookPen />
+                </button>
                 {!night && !final && v.phase !== 'DEAL' && me && alive(me) && (
                   <>
                     <button
                       onClick={() => toggleClaim(!claim)}
                       aria-expanded={claim}
+                      aria-controls="claims"
+                      className={claim ? 'chosen' : ''}
                       title="Заявити роль"
                     >
                       <Drama /> <span>Роль</span>
                     </button>
-                    {claim && (
-                      <div className="claims box">
-                        {[...claims, ...reactions].map((value) => (
-                          <button
-                            key={value}
-                            onClick={() => {
-                              act('react', { value })
-                              toggleClaim(false)
-                            }}
-                          >
-                            <Reaction value={value} />
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    {claim && <Claims v={v} act={act} close={() => toggleClaim(false)} />}
                   </>
                 )}
               </>
@@ -934,20 +1236,39 @@ export default function Table({ id, user }: { id: string; user: User }) {
           <Modal
             close={() => show('')}
             title={
-              dialog === 'edit'
-                ? '№' + seat + ' · ' + (current?.name || '')
-                : dialog === 'help'
-                  ? 'Підказки'
-                  : dialog === 'role'
-                    ? 'Ваша роль'
-                    : 'Налаштування'
+              dialog === 'notes'
+                ? 'Нотатник'
+                : dialog === 'guide'
+                  ? 'Довідник ролей'
+                  : dialog === 'restore'
+                    ? 'Відновлення партії'
+                    : dialog === 'edit'
+                      ? '№' + seat + ' · ' + (current?.name || '')
+                      : dialog === 'help'
+                        ? 'Підказки'
+                        : dialog === 'role'
+                          ? 'Ваша роль'
+                          : 'Налаштування'
             }
           >
-            {dialog === 'edit' ? (
-              <Edit key={seat} {...{ v, seat, act }} close={() => show('')} />
+            {dialog === 'guide' ? (
+              <Handbook />
+            ) : dialog === 'notes' ? (
+              <Notebook v={v} />
+            ) : dialog === 'restore' && v.restore ? (
+              <>
+                <Restore v={v} act={act} />
+                {error && <p role="alert">{error}</p>}
+              </>
+            ) : dialog === 'edit' ? (
+              <Edit invite={invite} key={seat} {...{ v, seat, act }} close={() => show('')} />
             ) : dialog === 'help' ? (
               host ? (
                 <>
+                  <p>
+                    Кнопки на картках і групові кнопки керують пристроями за столом. В OBS залишаються
+                    дозволені фазою потоки активних гравців, які вони ввімкнули самі.
+                  </p>
                   <p>
                     Натисніть картку, щоб змінити роль, фоли або статус. Почніть, коли за столом буде
                     достатньо гравців для роздачі.
@@ -967,6 +1288,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
               <>
                 <Art seat={v.me} role={me?.role} theme={settings.theme} />
                 <h2>{me?.role && roles[me.role]}</h2>
+                <p>{me?.role && descriptions[me.role]}</p>
                 {v.intel.map((x) => (
                   <p key={x}>{x}</p>
                 ))}
@@ -1005,6 +1327,15 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 </small>
                 {sound}
                 <div className="row wrapline device-actions">
+                  <button
+                    onClick={() => {
+                      show('')
+                      void diagnose()
+                    }}
+                  >
+                    <RefreshCw />
+                    Перевірити й відновити зв’язок
+                  </button>
                   <button onClick={checkDevices}>
                     <AudioLines />
                     Перевірка пристроїв

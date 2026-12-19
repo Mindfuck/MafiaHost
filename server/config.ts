@@ -13,12 +13,24 @@ export const data = resolve(process.env.DATA_DIR || 'data')
 mkdirSync(data, { recursive: true, mode: 0o700 })
 export function save(file: string, value: unknown) {
   const path = resolve(data, file + '.json')
-  writeFileSync(path + '.tmp', JSON.stringify(value), { mode: 0o600 })
-  renameSync(path + '.tmp', path)
+  const body = JSON.stringify(value)
+  const durable = file.startsWith('game-') || file === 'latest' || file === 'host-config'
+  const commit = (name: string) => {
+    writeFileSync(name + '.tmp', body, { mode: 0o600, flush: durable })
+    renameSync(name + '.tmp', name)
+  }
+  commit(path)
+  // Keep a second complete checkpoint even for revocations and seat swaps.
+  if (durable) commit(path + '.backup')
 }
 export function read<T>(file: string, def: T): T {
   const path = resolve(data, file + '.json')
-  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : def
+  if (!existsSync(path) && !existsSync(path + '.backup')) return def
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return JSON.parse(readFileSync(path + '.backup', 'utf8'))
+  }
 }
 const count = z.int().min(0).max(14),
   single = z.int().min(0).max(1),
@@ -104,7 +116,11 @@ let live: ChildProcess | undefined, tunnel: ChildProcess | undefined
 export const localOnly = process.env.LOCAL_ONLY === '1'
 export let publicUrl = localOnly ? '' : process.env.PUBLIC_URL?.replace(/\/$/, '') || ''
 export const hasTunnel = !localOnly && existsSync(bin('cloudflared'))
+let stopping = false,
+  tunnelRetry: ReturnType<typeof setTimeout> | undefined
 export function stop() {
+  stopping = true
+  clearTimeout(tunnelRetry)
   tunnel?.kill()
   live?.kill()
 }
@@ -116,8 +132,9 @@ export function tunnelStatus() {
   if (Date.now() - tunnelSince > 90000) return 'late'
   return publicUrl ? 'checking' : 'starting'
 }
-export function openTunnel(port: number, quick = false) {
-  if (!hasTunnel) return
+export function openTunnel(port: number, quick = false, attempt = 0) {
+  if (!hasTunnel || stopping) return
+  clearTimeout(tunnelRetry)
   tunnelSince = Date.now()
   tunnelFailed = false
   const { domain, token } = config.network
@@ -137,14 +154,20 @@ export function openTunnel(port: number, quick = false) {
   proc.stderr.on('data', parse)
   proc.stdout.on('data', parse)
   const gone = () => {
-    if (tunnel === proc) {
+    if (tunnel === proc && !stopping) {
+      tunnel = undefined
+      tunnelRetry = setTimeout(
+        () => openTunnel(port, quick, attempt + 1),
+        Math.min(60000, 3000 * 2 ** Math.min(attempt, 5)),
+      )
       publicUrl = ''
       tunnelFailed = true
     }
   }
   proc.on('exit', gone).on('error', gone)
 }
-export async function startLive(port: number) {
+export async function startLive(port: number, attempt = 0) {
+  if (stopping) return
   const tcp = await free(port + 1),
     udp = await free(7882, true)
   // Exclude duplicate addresses (e.g. VPN adapters) to avoid binding the same UDP port twice.
@@ -174,10 +197,20 @@ export async function startLive(port: number) {
     },
   }
   save('livekit', spec)
-  live = spawn(bin('livekit-server'), ['--config', resolve(data, 'livekit.json')], {
+  if (stopping) return
+  const proc = (live = spawn(bin('livekit-server'), ['--config', resolve(data, 'livekit.json')], {
     windowsHide: true,
     stdio: 'inherit',
+  }))
+  const started = Date.now()
+  proc.once('error', () => console.error('LiveKit unavailable'))
+  proc.once('close', () => {
+    if (stopping || proc !== live) return
+    const n = Date.now() - started > 60000 ? 0 : attempt
+    setTimeout(
+      () => void startLive(port, n + 1).catch(() => console.error('LiveKit restart failed')),
+      Math.min(30000, 1500 * 2 ** Math.min(n, 5)),
+    )
   })
-  live.on('error', (e) => console.error(e.message))
   console.log('LiveKit ICE TCP', tcp, 'UDP', udp)
 }

@@ -42,7 +42,7 @@ def copy_resources(out):
         for lic in pkg.parent.glob('LICEN[SC]E*'):
             if lic.is_file():
                 shutil.copy(lic,notices/('-'.join(lic.parts[1:])))
-    for filename in ['launcher/go-LICENSE','infra/Bun-LICENSE.md','infra/Apache-2.0.txt','launcher/systray-LICENSE','launcher/sys-LICENSE']:
+    for filename in ['launcher/go-LICENSE','infra/Bun-LICENSE.md','infra/Apache-2.0.txt','infra/DeepFilterNet-LICENSE','launcher/systray-LICENSE','launcher/sys-LICENSE']:
         shutil.copy(filename,notices)
 
 def build(platform):
