@@ -2607,6 +2607,7 @@ button.off:hover:enabled {
   gap: 8px;
 }
 .table .mark-options button {
+  width: 100%;
   justify-content: flex-start;
   min-width: 0;
   height: auto;
@@ -2618,7 +2619,7 @@ button.off:hover:enabled {
 .table .clear-mark {
   margin: 14px auto 0;
 }
-.deck-counts label span,
+.deck-counts label > span:first-child,
 .results b {
   display: flex;
   align-items: center;

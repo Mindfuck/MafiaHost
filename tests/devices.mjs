@@ -127,8 +127,8 @@ try {
   await player.getByText(/якість відео тимчасово знижено/).waitFor()
   await player.waitForFunction(
     () =>
-      document.querySelector('[data-seat="1"] video')?.srcObject?.getVideoTracks()[0]?.getConstraints()
-        .frameRate?.ideal === 15,
+      document.querySelector('[data-seat="1"] video')?.srcObject?.getVideoTracks()[0]?.getSettings()
+        .frameRate === 15,
   )
   await player.evaluate(() => {
     navigator.connection.saveData = false

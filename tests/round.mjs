@@ -118,6 +118,14 @@ try {
   await guest.locator('.phase').getByText('Балаган').waitFor()
   await guest.getByRole('button', { name: 'Мітка №1' }).click()
   await shot(guest, 'marks')
+  assert.ok(
+    await guest.locator('.mark-options').evaluate((grid) =>
+      Array.from(grid.querySelectorAll('button')).every(
+        (b) => b.clientWidth > grid.clientWidth * 0.4 && b.clientHeight <= 64,
+      ),
+    ),
+    'The mobile mark picker must leave space for text next to each icon',
+  )
   await guest.locator('.cover').click({ position: { x: 3, y: 3 } })
   await guest.getByRole('button', { name: 'Мітка №1' }).click()
   await guest.getByRole('button', { name: 'Позначити №1 · Сірий гравець' }).click()

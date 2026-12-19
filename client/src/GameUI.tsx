@@ -153,7 +153,7 @@ export function MarkPicker({
               }}
             >
               <SymbolForRole role={r} />
-              {marks[r]}
+              <span>{marks[r]}</span>
             </button>
           ))}
       </div>
