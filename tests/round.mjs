@@ -114,16 +114,20 @@ try {
   await panel.locator('[data-seat="1"]').click({ button: 'right' })
   await panel.getByLabel('Обміняти карти').selectOption('2')
   await panel.getByText(/Перша ніч/).click()
+  await panel.getByText(/Далі → Знайомство з Доном/).click()
+  await panel.getByText(/Далі → Знайомство з шерифом/).click()
   await panel.getByText('Балаган · 60 с').click()
   await guest.locator('.phase').getByText('Балаган').waitFor()
   await guest.getByRole('button', { name: 'Мітка №1' }).click()
   await shot(guest, 'marks')
   assert.ok(
-    await guest.locator('.mark-options').evaluate((grid) =>
-      Array.from(grid.querySelectorAll('button')).every(
-        (b) => b.clientWidth > grid.clientWidth * 0.4 && b.clientHeight <= 64,
+    await guest
+      .locator('.mark-options')
+      .evaluate((grid) =>
+        Array.from(grid.querySelectorAll('button')).every(
+          (b) => b.clientWidth > grid.clientWidth * 0.4 && b.clientHeight <= 64,
+        ),
       ),
-    ),
     'The mobile mark picker must leave space for text next to each icon',
   )
   await guest.locator('.cover').click({ position: { x: 3, y: 3 } })
@@ -139,7 +143,7 @@ try {
   await panel.getByTitle('Дати репліку · №2').click()
   await guest.locator('.phase').getByText('Репліка №2').waitFor()
   assert.equal(await mic.isEnabled(), true)
-  await panel.locator('.phase').getByText('№1', { exact: true }).waitFor()
+  await panel.locator('.phase').getByText('Промова гравця №1', { exact: true }).waitFor()
   // The other guests are socket-only, so any remote sound here is the invited guest.
   await panel.waitForFunction(() =>
     [...document.querySelectorAll('.table > audio')].some((el) => el.srcObject?.active && !el.paused),
@@ -153,11 +157,18 @@ try {
     [...document.querySelectorAll('.table > audio')].every((el) => !el.srcObject?.active),
   )
   for (const seat of [3, 4]) {
-    await panel.getByRole('button', { name: 'Виставити №' + seat }).click()
+    await panel.locator('[data-seat="' + seat + '"]').click()
     await panel.locator('[data-seat="' + seat + '"] .badge').waitFor()
   }
-  for (const n of [2, 3, 4, 5]) await panel.getByText('Слово №' + n, { exact: true }).click()
-  await panel.getByText('Почати самозахист').click()
+  await panel.getByText('Слово №2', { exact: true }).click()
+  await panel.getByText('Слово №3', { exact: true }).click()
+  await guest.getByText('Не виставляти').click()
+  await panel.getByText('№2 нікого не виставляє.').waitFor()
+  await panel.getByText('Слово №3', { exact: true }).click()
+  for (const title of ['Слово №4', 'Слово №5', 'Почати самозахист']) {
+    await panel.getByText(title, { exact: true }).click()
+    await panel.getByText('Не чекати · ' + title, { exact: true }).click()
+  }
   await panel.getByText('Слово №4').click()
   await panel.getByText('Почати голосування').click()
   await guest.locator('.options').getByText('3', { exact: true }).click()

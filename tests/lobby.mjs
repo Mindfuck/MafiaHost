@@ -98,6 +98,8 @@ try {
   await reaction(back.socket, /живі гравці вдень/)
   await act({ type: 'next' }, (v) => v.phase === 'MAFIA')
   await reaction(back.socket, /живі гравці вдень/)
+  await act({ type: 'next' }, (v) => v.phase === 'DON' && v.meeting)
+  await act({ type: 'next' }, (v) => v.phase === 'SHERIFF' && v.meeting)
   await act({ type: 'next' }, (v) => v.phase === 'DAY')
   const down = event(host, 'reaction')
   back.socket.emit('act', { type: 'react', value: '👎', targets: [1, 4] })

@@ -32,6 +32,7 @@ import {
   preset,
   reactions,
   canReact,
+  nights,
   reactionDuration,
   reactionWait,
   fullHD,
@@ -45,7 +46,7 @@ import {
 
 type Snapshot = {
   game: Game
-  flags: Pick<Settings, 'compat' | 'effects' | 'spoilers' | 'nightMode' | 'music'>
+  flags: Pick<Settings, 'compat' | 'effects' | 'obsNight' | 'spoilers' | 'nightMode' | 'music'>
 }
 type RecordData = {
   id: string
@@ -174,7 +175,11 @@ function room(id: string, init?: RecordData) {
   if (existing) return existing
   const stored = init || read<RecordData | null>('game-' + id, null)
   check(stored, 'Кімнату не знайдено')
-  stored.settings = { ...preset(), ...stored.settings }
+  stored.settings = {
+    ...preset(),
+    ...stored.settings,
+    obsNight: stored.settings.obsNight ?? stored.settings.spoilers ?? false,
+  }
   if (stored.settings.nightMode === 'HOST_MANUAL') stored.settings.nightMode = 'HOST_ASSISTED'
   if (!init && stored.game.timer.end) {
     const timer = stored.game.timer
@@ -234,6 +239,7 @@ const snapshot = (r: Room): Snapshot => ({
     music: r.settings.music,
     nightMode: r.settings.nightMode,
     spoilers: r.settings.spoilers,
+    obsNight: r.settings.obsNight,
     effects: r.settings.effects,
     compat: r.settings.compat,
   },
@@ -469,13 +475,22 @@ io.on('connection', (sock) => {
         check(me === 0 && r.game.phase === 'GAME_OVER' && a.value === true)
         return newGame(r)
       }
-      if (a.type === 'react') {
+      if (a.type === 'react' || a.type === 'teamReact') {
+        const privateTeam = a.type === 'teamReact'
+        check(
+          privateTeam === nights.includes(r.game.phase),
+          privateTeam
+            ? 'Ніч закінчилася. Заяву не надіслано'
+            : 'Заявляти публічно можуть лише живі гравці вдень',
+        )
         check(
           canReact(
             r.game.phase,
             r.game.players.find((p) => p.seat === me),
           ),
-          'Заявляти й реагувати можуть лише живі гравці вдень',
+          privateTeam
+            ? 'Нічні заяви доступні лише живим учасникам мафії'
+            : 'Заявляти й реагувати можуть лише живі гравці вдень',
         )
         check(
           (reactions.includes(String(a.value)) ||
@@ -486,8 +501,23 @@ io.on('connection', (sock) => {
         const now = Date.now()
         check(now - (r.reactionTimes.get(me) ?? 0) >= reactionDuration, reactionWait)
         r.reactionTimes.set(me, now)
-        for (const client of r.clients.keys())
-          client.emit('reaction', { seat: me, value: a.value, targets: [...new Set(a.targets)] })
+        for (const [client, recipient] of r.clients) {
+          if (
+            privateTeam &&
+            (recipient.user !== 'play' ||
+              !canReact(
+                r.game.phase,
+                r.game.players.find((p) => p.seat === recipient.seat),
+              ))
+          )
+            continue
+          client.emit('reaction', {
+            seat: me,
+            value: a.value,
+            targets: [...new Set(a.targets)],
+            ...(privateTeam && { privateTeam: true }),
+          })
+        }
         return
       }
       if (a.type === 'obsBar' || a.type === 'obsHeight' || a.type === 'theme') {

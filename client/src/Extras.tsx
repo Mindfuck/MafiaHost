@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, NotebookPen, Trash2, X } from 'lucide-react'
 import {
   claims,
+  nights,
   opinions,
   reactions,
   reactionLabels,
@@ -42,6 +43,7 @@ function TargetList({ v, selected, set }: { v: View; selected: number[]; set: (n
 }
 export function Claims({ v, act, close }: { v: View; act: Act; close: () => void }) {
   const [selected, set] = useState<number[]>([])
+  const privateTeam = nights.includes(v.phase)
   const menu = useRef<HTMLDivElement>(null)
   useEffect(() => {
     function dismiss(e: PointerEvent) {
@@ -63,7 +65,7 @@ export function Claims({ v, act, close }: { v: View; act: Act; close: () => void
     }
   }, [close])
   return (
-    <div className="claims box" id="claims" ref={menu}>
+    <div className="claims box" id="claims" data-private={privateTeam || undefined} ref={menu}>
       <div className="row between">
         <strong>Заявити</strong>
         {!!selected.length && <b>{names(selected)}</b>}
@@ -71,7 +73,11 @@ export function Claims({ v, act, close }: { v: View; act: Act; close: () => void
           <X />
         </button>
       </div>
-      <small>Натисніть для заяви про себе або оберіть номери інших. Бачать усі.</small>
+      <small>
+        {privateTeam
+          ? 'Нічна заява. Бачать лише живі мафіозі та Дон.'
+          : 'Натисніть для заяви про себе або оберіть номери інших. Бачать усі.'}
+      </small>
       <TargetList {...{ v, selected, set }} />
       <div className="claim-items">
         {[...claims, ...Object.values(opinions), ...reactions].map((value) => (
@@ -81,7 +87,7 @@ export function Claims({ v, act, close }: { v: View; act: Act; close: () => void
             aria-label={reactionLabels[value]}
             className={reactionLabels[value] ? 'emotion' : undefined}
             onClick={() => {
-              act('react', { value, targets: selected })
+              act(privateTeam ? 'teamReact' : 'react', { value, targets: selected })
               close()
             }}
           >

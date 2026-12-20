@@ -18,6 +18,7 @@ export const phases = {
   SPEECH: 'Промови',
   DEFENSE: 'Самозахист',
   VOTE: 'Голосування',
+  EXCLUSION: 'Виключення',
   DUEL: 'Перестрілка',
   MAFIA: 'Хід мафії',
   DON: 'Перевірка Дона',
@@ -32,8 +33,22 @@ export const phases = {
 }
 export type Phase = keyof typeof phases
 // Resolve a possible block before revealing a private inspection.
-export const nightTurns: Phase[] = ['MAFIA', 'ESCORT', 'DON', 'SHERIFF', 'DOCTOR', 'MANIAC']
+export const nightTurns: Phase[] = ['ESCORT', 'MAFIA', 'DON', 'SHERIFF', 'DOCTOR', 'MANIAC']
 export const nights: Phase[] = [...nightTurns, 'CHECK']
+export const introductions: Partial<Record<Phase, string>> = {
+  ESCORT: 'Знайомство зі спокусницею',
+  MAFIA: 'Знайомство з мафією',
+  DON: 'Знайомство з Доном',
+  SHERIFF: 'Знайомство з шерифом',
+  DOCTOR: 'Знайомство з лікарем',
+  MANIAC: 'Знайомство з маніяком',
+}
+export function phaseLabel(v: Pick<Game, 'phase' | 'speaker' | 'meeting'>) {
+  if (v.meeting) return introductions[v.phase] ?? phases[v.phase]
+  if (v.speaker && (v.phase === 'SPEECH' || v.phase === 'DEFENSE'))
+    return (v.phase === 'SPEECH' ? 'Промова' : 'Самозахист') + ' гравця №' + v.speaker
+  return phases[v.phase]
+}
 export const modes = {
   AUTO: 'Гравці обирають',
   HOST_ASSISTED: 'Підтвердження гравцем',
@@ -86,7 +101,11 @@ export function reactionPhase(phase: Phase) {
   return ['DAY', 'BUZZ', 'SPEECH', 'DEFENSE', 'VOTE', 'DUEL'].includes(phase)
 }
 export function canReact(phase: Phase, player?: Player) {
-  return reactionPhase(phase) && !!player?.seat && alive(player)
+  return (
+    !!player?.seat &&
+    alive(player) &&
+    (reactionPhase(phase) || (nights.includes(phase) && isMob(player.role)))
+  )
 }
 export const opinions = {
   unsure: 'Сірий гравець',
@@ -96,7 +115,7 @@ export const opinions = {
 export type Mark = Role | keyof typeof opinions
 export const marks = { ...roles, ...opinions }
 export type CameraStyle = { mirror: boolean; zoom: number; x: number; y: number; fill: boolean }
-export type ReactionData = { value: string; targets?: number[] }
+export type ReactionData = { privateTeam?: boolean; value: string; targets?: number[] }
 export type Restore = {
   day: number
   first?: number
@@ -133,6 +152,7 @@ export function preset(i = 0) {
     accent: '#f0444d',
     logo: '',
     spoilers: false,
+    obsNight: false,
     effects: true,
     sfx: true,
     music: true,
@@ -147,6 +167,7 @@ export interface Player {
   fouls: number
   role?: Role
   mediaSeat?: number
+  immune?: boolean
   muted?: boolean
   hidden?: boolean
   level?: number
@@ -182,6 +203,10 @@ export interface Game {
   first?: number
   firstNomination?: number
   queue?: number[]
+  meeting?: boolean
+  nominated?: number
+  reminder?: boolean
+  passed?: boolean
   intro?: boolean
   nightNumber?: number
   history?: Record<number, Visit[]>
@@ -238,8 +263,11 @@ export interface View extends Omit<
 }
 export const isMob = (role?: Role) => role === 'don' || role === 'mafia'
 export const alive = (p: Player) => p.status === 'ALIVE'
-export function canBuzz(g: Pick<Game, 'phase' | 'intro'>, s: Settings) {
-  return g.phase === 'DAWN' || (g.phase === 'MAFIA' && !!g.intro && s.peaceful)
+export function canBuzz(g: Pick<View, 'phase' | 'meeting' | 'nextNight'>, s: Settings) {
+  return g.phase === 'DAWN' || (!!g.meeting && !g.nextNight && s.peaceful)
+}
+export function onAirRoles(phase: Phase, s: Settings) {
+  return nights.includes(phase) || phase === 'WAKE' ? s.obsNight : s.spoilers
 }
 export function floorControl(phase: Phase) {
   return ['SPEECH', 'DEFENSE', 'DUEL', 'VOTE'].includes(phase)

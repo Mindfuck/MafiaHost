@@ -90,6 +90,8 @@ try {
   const room = {
     ...settings,
     peaceful: true,
+    obsNight: true,
+    spoilers: false,
     effects: false,
     seats: 6,
     roles: { don: 1, mafia: 0, sheriff: 1, doctor: 0, escort: 0, maniac: 0 },
@@ -107,14 +109,12 @@ try {
   async function join(name, user = 'play') {
     const s = io(base, { transports: ['websocket'], forceNew: true })
     sockets.push(s)
-    const r = await s
-      .timeout(15000)
-      .emitWithAck('join', {
-        user,
-        name,
-        id: links.id,
-        token: user === 'host' ? new URL(links.host).hash.slice(1) : '',
-      })
+    const r = await s.timeout(15000).emitWithAck('join', {
+      user,
+      name,
+      id: links.id,
+      token: user === 'host' ? new URL(links.host).hash.slice(1) : '',
+    })
     assert.ok(r.ticket)
     return s
   }
@@ -147,9 +147,21 @@ try {
     () => Math.abs(document.querySelector('.obs').getBoundingClientRect().y - 112.5) < 2,
   )
   await obs.setViewportSize({ width: 1920, height: 1080 })
-  for (const phase of ['Роздача ролей', 'Хід мафії', 'Обговорення', 'Промови']) {
+  for (const phase of [
+    'Роздача ролей',
+    'Знайомство з мафією',
+    'Знайомство з Доном',
+    'Знайомство з шерифом',
+    'Обговорення',
+    'Промова гравця №1',
+  ]) {
     act('next')
     await obs.locator('.air-header strong').filter({ hasText: phase }).waitFor()
+    if (phase.startsWith('Знайомство')) {
+      assert.equal(await obs.locator('.tile.identity').count(), 4)
+      assert.equal(await obs.locator('.night-feed').count(), 1)
+      assert.ok(await obs.locator('.active-turn').count())
+    } else assert.equal(await obs.locator('.tile.identity').count(), 0)
   }
   await obs.locator('.stage.focus').waitFor()
   await geometry(obs, 1920, 1080, 'small')

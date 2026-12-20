@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict'
+import { chromium } from '@playwright/test'
+import { io } from 'socket.io-client'
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000'
+const headers = { 'x-mafia': 'setup', 'content-type': 'application/json' }
+const { settings } = await (await fetch(base + '/api/setup', { headers })).json()
+const r = await fetch(base + '/api/create', {
+  headers,
+  method: 'POST',
+  body: JSON.stringify({
+    ...settings,
+    seats: 15,
+    restore: true,
+    theme: 'newyear',
+    effects: true,
+    spoilers: false,
+    obsNight: true,
+    nightMode: 'AUTO',
+    mustNominate: false,
+    obsHeight: 1080,
+    obsBar: 'large',
+  }),
+})
+assert.ok(r.ok)
+const links = await r.json()
+const sockets = [],
+  warnings = [],
+  errors = []
+async function join(name, user = 'play') {
+  const socket = io(base, { transports: ['websocket'], forceNew: true, reconnection: false })
+  sockets.push(socket)
+  socket.on('warning', (message) => warnings.push(message))
+  const result = await socket
+    .timeout(15000)
+    .emitWithAck('join', {
+      id: links.id,
+      name,
+      user,
+      token: user === 'play' ? '' : new URL(links[user]).hash.slice(1),
+    })
+  assert.ok(result.ticket, result.error)
+  return socket
+}
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined })
+async function shot(page, name) {
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' })
+}
+try {
+  const host = await join('', 'host')
+  const act = (type, seat, value, target) => host.emit('act', { type, seat, value, target })
+  const roles = [
+    'don',
+    'mafia',
+    'sheriff',
+    'escort',
+    'maniac',
+    'doctor',
+    'mafia',
+    ...Array(8).fill('civil'),
+  ]
+  const names = [
+    'Остап',
+    'Олена',
+    'Андрій',
+    'Аліна',
+    'Дмитро',
+    'Максим',
+    'Марта',
+    'Костянтин',
+    'Олександра',
+    'Роман',
+    'Богдан',
+    'Микола',
+    'Соломія',
+    'Леся',
+    'Катерина',
+  ]
+  for (const name of names) await join(name)
+  for (const [i, role] of roles.entries()) act('restoreRole', i + 1, role)
+  act('restoreStatus', 7, 'ELIMINATED_VOTE')
+  act('restoreStatus', 8, 'ELIMINATED_NIGHT')
+  act('restoreStatus', 9, 'ELIMINATED_FOULS')
+  act('restoreStatus', 10, 'ELIMINATED_DISCONNECT')
+  act('restoreStart', undefined, 'MAFIA')
+  const air = await join('', 'broadcast')
+  const received = []
+  for (const [i, s] of sockets.entries()) s.on('reaction', () => received.push(i))
+  const delivered = new Promise((resolve) => sockets[2].once('reaction', resolve))
+  sockets[1].emit('act', { type: 'teamReact', value: '👎', targets: [3, 4] })
+  const msg = await Promise.race([
+    delivered,
+    new Promise((_, reject) => setTimeout(() => reject(Error('No mafia reaction')), 15000).unref()),
+  ])
+  assert.equal(msg.privateTeam, true)
+  assert.deepEqual(msg.targets, [3, 4])
+  const denied = new Promise((resolve) => sockets[7].once('warning', resolve))
+  sockets[7].emit('act', { type: 'teamReact', value: '👍' })
+  assert.match(await denied, /живим/)
+  assert.match(warnings.pop(), /живим/)
+  air.disconnect()
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } })
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto(links.broadcast)
+  const feed = page.locator('.night-feed')
+  await feed.getByText(/Спокусниця №4/).waitFor()
+  assert.deepEqual(received.sort(), [1, 2])
+  assert.equal(await page.locator('.tile.identity').count(), 15)
+  assert.equal(await page.locator('.departed').count(), 4)
+  act('pick', 4, undefined, 3)
+  await feed.getByText('Пропозиція → №3').waitFor()
+  act('accept', 4, undefined, 3)
+  await page.locator('[data-seat="3"].targeted').waitFor()
+  await shot(page, 'obs-escort')
+  act('next')
+  await feed.getByText(/Мафія №2/).waitFor()
+  sockets[1].emit('act', { type: 'pick', target: 5 })
+  sockets[2].emit('act', { type: 'pick', target: 5 })
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll('.night-feed b').length === 2 &&
+      [...document.querySelectorAll('.night-feed b')].every((x) => x.innerText.includes('№5')),
+  )
+  await shot(page, 'obs-night')
+  act('next')
+  await feed.getByText(/Дон №1/).waitFor()
+  act('pick', 1, undefined, 3)
+  act('accept', 1, undefined, 3)
+  act('next')
+  await page.locator('.inspection strong').filter({ hasText: 'Шериф' }).waitFor()
+  act('obsNight')
+  await page.locator('.inspection').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('.tile.identity,.active-turn,.turn-tag,.night-feed').count(), 0)
+  act('obsNight')
+  await page.locator('.inspection').waitFor()
+  for (const [actor, target] of [
+    [3, 2],
+    [6, 5],
+    [5, 6],
+  ]) {
+    act('next')
+    act('pick', actor, undefined, target)
+    act('accept', actor, undefined, target)
+    if (actor === 3) act('next')
+  }
+  act('next')
+  await feed.getByText(/Хід лікаря/).waitFor()
+  await page.evaluate(() => {
+    window.exits = []
+    document.addEventListener('animationstart', (e) => {
+      if (e.animationName === 'depart') window.exits.push(e.target.closest('[data-seat]').dataset.seat)
+    })
+  })
+  act('next')
+  await page.locator('.daybreak').waitFor()
+  await page.waitForFunction(() => window.exits.length > 0)
+  assert.deepEqual(await page.evaluate(() => window.exits), ['6'])
+  assert.equal(await page.locator('.tile.identity,.night-feed').count(), 0)
+  act('status', 6, 'DEAD')
+  act('theme', undefined, 'halloween')
+  act('next')
+  act('next')
+  await page.locator('.stage.packed .speaker').waitFor()
+  await page.locator('.announcement').waitFor({ state: 'hidden' })
+  assert.deepEqual(await page.evaluate(() => window.exits), ['6'])
+  const measured = await page.evaluate(() => {
+    const stage = document.querySelector('.stage').getBoundingClientRect()
+    const tiles = [...document.querySelectorAll('.tile')].map((t) => t.getBoundingClientRect())
+    const quarter = (tiles[0].width * tiles[0].height) / (stage.width * stage.height)
+    const fits = tiles.every(
+      (t) => t.top >= stage.top - 1 && t.bottom <= stage.bottom + 1 && t.right <= stage.right + 1,
+    )
+    const clear = [...document.querySelectorAll('.departed')].every((t) => {
+      const bounds = (s) => t.querySelector(s).getBoundingClientRect()
+      return (
+        bounds('.farewell strong').bottom <= bounds('.caption').top &&
+        bounds('.topline').bottom <= bounds('.seal').top
+      )
+    })
+    return { quarter, fits, clear }
+  })
+  assert.ok(
+    measured.quarter > 0.24 && measured.quarter < 0.26 && measured.fits && measured.clear,
+    JSON.stringify(measured),
+  )
+  assert.equal(await page.locator('.tile').count(), 16)
+  await shot(page, 'obs-quarter')
+  assert.deepEqual(warnings, [])
+  assert.deepEqual(errors, [])
+  console.log(
+    'Living mafia channel, OBS night actions, private checks, single exit and 15-player quarter grid OK',
+  )
+} finally {
+  for (const s of sockets) s.disconnect()
+  await browser.close()
+}

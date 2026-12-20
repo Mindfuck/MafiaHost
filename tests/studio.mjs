@@ -129,14 +129,14 @@ try {
   assert.equal(await obs.locator('.identity,.caption em').count(), 0)
   await shot(obs, 'obs-hidden')
   await panel.getByTitle('Налаштування').click()
-  await panel.getByText('Показувати ролі в OBS').click()
+  await panel.getByText('OBS · ролі вдень і у фіналі').click()
   await obs.waitForFunction(() => document.querySelectorAll('.identity .caption .art').length === 7)
   await shot(obs, 'obs-roles')
   await close(panel)
   await panel.getByTitle('Вимкнути музику для всіх').click()
   await panel.getByTitle('Увімкнути музику для всіх').waitFor()
   await panel.getByText('Почати промови').click()
-  await panel.locator('.phase').getByText('№2', { exact: true }).waitFor()
+  await panel.locator('.phase').getByText('Промова гравця №2', { exact: true }).waitFor()
   assert.deepEqual(errors, [])
   console.log(
     'Manual restoration, notes, multi-target claims, role book, diagnostics, broadcast modes, music and speaker order OK',

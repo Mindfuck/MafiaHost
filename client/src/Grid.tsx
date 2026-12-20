@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import {
   BadgeX,
-  Flag,
   Minus,
   Tag,
   Grip,
@@ -26,6 +25,7 @@ import {
   alive,
   canAnnotate,
   canReact,
+  onAirRoles,
   nights,
   type Act,
   floorControl,
@@ -47,20 +47,22 @@ import { SymbolForRole, Reaction } from './Insignia'
 type Toggle = (type: 'hidden' | 'muted' | 'interject', seat: number, value: boolean) => void
 
 export function Art({ role, seat, theme }: { role?: Role; seat: number; theme: string }) {
-  if (['deco', 'midnight', 'newyear', 'halloween'].includes(theme))
+  if (['deco', 'midnight'].includes(theme))
     return (
       <div className={'art crest ' + theme}>
         <div>{role ? <SymbolForRole role={role} /> : <Crown />}</div>
       </div>
     )
+  const holiday = theme === 'newyear' || theme === 'halloween'
+  const pack = holiday ? 'noir' : theme
   const n = (role ? Object.keys(roles).indexOf(role) : 7) * 2 + (seat % 2)
   // Frame tall portraits inside their own cell, away from seams and hands.
-  const crop = theme === 'noir' && (role === 'don' || role === 'escort') ? 0.74 : 0.978
+  const crop = pack === 'noir' && (role === 'don' || role === 'escort') ? 0.74 : 0.978
   return (
     <div
-      className="art"
+      className={'art' + (holiday ? ' portrait ' + theme : '')}
       style={{
-        backgroundImage: 'url(/assets/themes/' + theme + '/roles.png)',
+        backgroundImage: 'url(/assets/themes/' + pack + '/roles.png)',
         backgroundSize: 400 / crop + '% ' + 400 / crop + '%',
         backgroundPosition:
           (((n % 4) + (1 - crop) / 2) * 100) / (4 - crop) +
@@ -85,7 +87,9 @@ function Tile({
   toggle,
   edit,
   span,
+  departing,
 }: {
+  departing: boolean
   span: number
   v: View
   p: Person
@@ -100,8 +104,6 @@ function Tile({
   edit: () => void
 }) {
   const peer = participant(room, p.mediaSeat ?? p.seat)
-  const [stamp, show] = useState(false)
-  const prev = useRef(p.status)
   const cause =
     p.status === 'ELIMINATED_DISCONNECT'
       ? Cable
@@ -113,17 +115,6 @@ function Tile({
             ? Crosshair
             : Skull
   const Icon = cause
-  useEffect(() => {
-    if (prev.current === p.status) return
-    prev.current = p.status
-    if (!v.settings.effects || alive(p)) {
-      show(false)
-      return
-    }
-    show(true)
-    const t = setTimeout(() => show(false), 2000)
-    return () => clearTimeout(t)
-  }, [p.status])
   const extra = v.interjection === p.seat
   const offer = (extra ? 'Завершити репліку' : 'Дати репліку') + ' · №' + p.seat
   const votes = Object.values(v.votes).filter((x) => x === p.seat).length
@@ -139,7 +130,7 @@ function Tile({
   const director = v.user === 'host'
   const night = nights.includes(v.phase)
   const active =
-    director &&
+    (director || (obs && night && v.settings.obsNight)) &&
     !host &&
     ((night && v.actors.includes(p.seat)) ||
       v.speaker === p.seat ||
@@ -151,23 +142,28 @@ function Tile({
     !out &&
     (director || (v.settings.nightMode === 'AUTO' && v.pending[who] === undefined)) &&
     options?.includes(p.seat)
-  const pending = night && v.pending[who] === p.seat
+  const pending = night && (obs ? Object.values(v.pending).includes(p.seat) : v.pending[who] === p.seat)
   const selected =
     night &&
-    (v.inspection?.target === p.seat || (v.actions[who] === p.seat && v.pending[who] === undefined))
+    (v.inspection?.target === p.seat ||
+      (obs &&
+        Object.entries(v.actions).some(
+          ([actor, n]) => n === p.seat && v.pending[+actor] === undefined,
+        )) ||
+      (v.actions[who] === p.seat && v.pending[who] === undefined))
   const nominate =
-    v.phase === 'SPEECH' &&
+    (v.phase === 'DAY' || v.phase === 'SPEECH') &&
     !host &&
     !out &&
-    (director || (v.speaker === v.me && canAnnotate(v))) &&
-    p.seat !== v.speaker &&
+    (director || ((v.phase === 'DAY' || v.speaker === v.me) && canAnnotate(v))) &&
+    p.seat !== (director ? v.speaker : v.me) &&
     !v.nominees.includes(p.seat)
   const movable = director && !host && (v.phase === 'LOBBY' || v.draft?.includes(p.seat))
   const own = v.players.find((x) => x.seat === v.me)
   const visits = v.history.filter((x) => x.target === p.seat)
   const last = visits.find((x) => x.result === 'Мафія' || x.result === 'Шериф') ?? visits.at(-1)
   const team = v.user === 'play' && isMob(own?.role) && isMob(p.role) && p.seat !== v.me
-  const reveal = obs && v.settings.spoilers && p.role
+  const reveal = obs && onAirRoles(v.phase, v.settings) && p.role
   const frame = reveal
     ? 'identity ' + p.role
     : team
@@ -182,7 +178,7 @@ function Tile({
   return (
     <motion.div
       style={{ gridColumn: 'span ' + span }}
-      layout
+      layout={v.settings.effects && !out}
       transition={{ duration: 0.38 }}
       data-seat={p.seat}
       className={[
@@ -190,7 +186,9 @@ function Tile({
         drag,
         movable ? 'movable' : '',
         active ? 'active-turn' : '',
-        pick ? 'can-pick' : '',
+        pick || nominate ? 'can-pick' : '',
+        v.speaker === p.seat && !host ? 'speaker' : '',
+        departing && out ? 'departing' : '',
         pending ? 'proposed' : selected ? 'targeted' : '',
         host ? 'presenter' : '',
         out && !live ? 'departed' : '',
@@ -208,6 +206,7 @@ function Tile({
       onClick={(e) => {
         if ((e.target as Element).closest('button')) return
         if (pick) act('pick', { seat: who, target: p.seat })
+        else if (nominate) act('nominate', { target: p.seat })
         else edit()
       }}
     >
@@ -217,20 +216,17 @@ function Tile({
           aria-label={v.phase === 'DEAL' ? 'Перетягнути роль' : 'Перетягнути гравця'}
         />
       )}
-      {nominate && (
-        <button
-          className="nominate"
-          aria-label={'Виставити №' + p.seat}
-          title={'Виставити №' + p.seat}
-          onClick={() => act('nominate', { target: p.seat })}
-        >
-          <Flag />
-          <span>Виставити</span>
-        </button>
-      )}
       {(pending || selected || active) && (
         <span data-private className="turn-tag">
-          {pending ? 'Підтвердити?' : selected ? 'Обрано' : 'Хід'}
+          {pending
+            ? obs
+              ? 'Пропозиція'
+              : 'Підтвердити?'
+            : selected
+              ? 'Обрано'
+              : v.meeting
+                ? 'Знайомство'
+                : 'Хід'}
         </span>
       )}
       {out && !live ? (
@@ -310,9 +306,14 @@ function Tile({
               </>
             )}
           </span>
-          {!obs && p.hidden && <VideoOff />}
-          {!p.mic || !peer?.isMicrophoneEnabled ? <MicOff /> : null}
-          {!obs && p.fouls > 0 && <span className="fouls">{'●'.repeat(p.fouls)}</span>}
+          {p.immune && (
+            <span className="shield" title="Імунітет від виключення до ночі">
+              Імунітет
+            </span>
+          )}
+          {!obs && !out && p.hidden && <VideoOff />}
+          {!out && (!p.mic || !peer?.isMicrophoneEnabled) ? <MicOff /> : null}
+          {!obs && !out && p.fouls > 0 && <span className="fouls">{'●'.repeat(p.fouls)}</span>}
           {!obs &&
             (votes > 0 ? (
               <span className="badge count" aria-label={'Отримано голосів · ' + votes}>
@@ -354,7 +355,7 @@ function Tile({
         </div>
       </>
       {!obs && alive(p) && !p.online && <div className="offline">Перепідключення…</div>}
-      {last && (
+      {!out && last && (
         <div
           data-private
           className="visits"
@@ -367,18 +368,18 @@ function Tile({
           ))}
         </div>
       )}
-      {bubble && canReact(v.phase, p) && (
-        <div className={bubble.value.length > 3 || bubble.targets?.length ? 'bubble claim' : 'bubble'}>
-          {!!bubble.targets?.length && <b>{bubble.targets.map((n) => '№' + n).join(' ')}</b>}
-          <Reaction value={bubble.value} />
-        </div>
-      )}
-      {stamp && (
-        <div className={'stamp ' + p.status + ' variant' + (p.seat % 2)}>
-          <Icon />
-          {!obs && statuses[p.status]}
-        </div>
-      )}
+      {bubble &&
+        canReact(v.phase, p) &&
+        !!bubble.privateTeam === night &&
+        (!night || (v.user === 'play' && canReact(v.phase, own))) && (
+          <div
+            data-private={bubble.privateTeam}
+            className={bubble.value.length > 3 || bubble.targets?.length ? 'bubble claim' : 'bubble'}
+          >
+            {!!bubble.targets?.length && <b>{bubble.targets.map((n) => '№' + n).join(' ')}</b>}
+            <Reaction value={bubble.value} />
+          </div>
+        )}
     </motion.div>
   )
 }
@@ -445,6 +446,27 @@ export function Grid({
   who: number
   choose: (seat: number) => void
 }) {
+  // The focus matrix can remount a tile during a vote or a phase change.
+  // Compare seats here so a correction of the reason cannot replay the exit.
+  const previous = useRef(v.players)
+  const [departures, markDeparture] = useState<number[]>([])
+  useEffect(() => {
+    const old = previous.current
+    previous.current = v.players
+    if (!v.settings.effects || v.phase === 'GAME_OVER' || v.phase === 'LOBBY') {
+      markDeparture((a) => (a.length ? [] : a))
+      return
+    }
+    const out = v.players
+      .filter((p) => !alive(p) && old.some((o) => o.seat === p.seat && alive(o)))
+      .map((p) => p.seat)
+    if (out.length) markDeparture(out)
+  }, [v.players, v.settings.effects, v.phase])
+  useEffect(() => {
+    if (!departures.length) return
+    const t = setTimeout(() => markDeparture([]), 1550)
+    return () => clearTimeout(t)
+  }, [departures])
   const { hover, gestures } = useSeatDrag(v, act)
   const [markAt, openMark] = useState(0)
   const selected = v.players.find((p) => p.seat === markAt && alive(p))
@@ -506,6 +528,7 @@ export function Grid({
       <Tile
         key={p.seat}
         {...{ v, p, room, edit, span, toggle, act, who, drag }}
+        departing={departures.includes(p.seat)}
         bubble={bubbles[p.seat]}
         mark={notes[p.mediaSeat ?? p.seat]}
         markRole={() => openMark(p.seat)}
@@ -522,16 +545,51 @@ export function Grid({
           v.players.find((p) => !p.seat)!,
         ]
       : v.players
+  // A quarter of the area, not a narrow full-height strip. Distribute
+  // the other cameras over two half rows and two full rows.
+  const large = focus.length === 1 && people.length >= 9
+  const others = people.filter((p) => !focus.includes(p.seat))
+  const upper = Math.round(others.length / 3)
+  const lower = others.length - upper
+  const rows = [Math.floor(upper / 2), Math.ceil(upper / 2), Math.floor(lower / 2), Math.ceil(lower / 2)]
+  const spans = rows.flatMap((count, i) => Array(count).fill((i < 2 ? 30 : 60) / count))
+  const [wideScreen, resize] = useState(
+    () => matchMedia('(min-width: 901px) and (orientation: landscape)').matches,
+  )
+  useEffect(() => {
+    const query = matchMedia('(min-width: 901px) and (orientation: landscape)')
+    const update = () => resize(query.matches)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+  const packed = large && (wideScreen || v.user === 'broadcast')
   return (
     <>
       {markAt > 0 && selected && canAnnotate(v) && (
         <MarkPicker v={v} seat={markAt} mark={notes[id]} save={markRole} close={() => openMark(0)} />
       )}
-      <div {...gestures} className={'stage ' + (focus.length ? 'focus' : '')}>
-        {focus.length > 0 && (
-          <Matrix people={v.players.filter((p) => focus.includes(p.seat))} render={tile} />
+      <div
+        {...gestures}
+        className={
+          'stage ' + (focus.length ? 'focus' : '') + (large ? ' large' : '') + (packed ? ' packed' : '')
+        }
+      >
+        {packed ? (
+          <div className="matrix">
+            {tile(
+              people.find((p) => p.seat === focus[0])!,
+              30,
+            )}
+            {others.map((p, i) => tile(p, spans[i]))}
+          </div>
+        ) : (
+          <>
+            {focus.length > 0 && (
+              <Matrix people={v.players.filter((p) => focus.includes(p.seat))} render={tile} />
+            )}
+            <Matrix people={others} render={tile} />
+          </>
         )}
-        <Matrix people={people.filter((p) => !focus.includes(p.seat))} render={tile} />
       </div>
     </>
   )

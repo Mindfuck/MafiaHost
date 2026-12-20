@@ -4,6 +4,7 @@ import {
   marks,
   roles,
   phases,
+  phaseLabel,
   nights,
   type Mark,
   type Act,
@@ -249,7 +250,13 @@ export function useSeatDrag(v: View, act: Act) {
 
 export function Announcement({ v }: { v: View }) {
   const night = nights.includes(v.phase)
-  const active = v.user === 'host' || v.actors.includes(v.me)
+  const dark = night || v.phase === 'WAKE'
+  const active =
+    v.user === 'host' || v.actors.includes(v.me) || (v.user === 'broadcast' && v.settings.obsNight)
+  // Retain the transition for its whole animation, including clock ticks.
+  const key = [v.phase, v.speaker, v.meeting, v.nightNumber, v.day].join('-')
+  const [entry, update] = useState({ key, dark, change: false })
+  if (entry.key !== key) update({ key, dark, change: dark !== entry.dark })
   if (v.phase === 'CHECK' && v.inspection) {
     const x = v.inspection
     return (
@@ -260,30 +267,41 @@ export function Announcement({ v }: { v: View }) {
       >
         <ScanEye />
         <span>
-          {phases[x.phase]} · №{x.target}
+          {phases[x.phase]} · №{x.actor} → №{x.target}
         </span>
         <strong>{x.result}</strong>
       </section>
     )
   }
-  const role =
-    v.user === 'play' && v.intro && v.phase === 'MAFIA' && v.players.find((p) => p.seat === v.me)?.role
-  if (role && v.settings.effects)
-    return (
-      <div className="announcement reveal-role" data-private role="status">
-        <span data-role={role}>
-          <SymbolForRole role={role} />
-          Ваша роль · {roles[role]}
-        </span>
-      </div>
-    )
-  if (!v.settings.effects || v.phase === 'LOBBY' || v.phase === 'GAME_OVER' || (night && !active))
+  if (
+    !v.settings.effects ||
+    ['LOBBY', 'GAME_OVER'].includes(v.phase) ||
+    (night && !active && !entry.change)
+  )
     return null
+  const role =
+    v.user === 'play' && v.meeting && entry.change && v.players.find((p) => p.seat === v.me)?.role
+  const period = entry.change
+    ? dark
+      ? 'Настає ніч ' + (v.nightNumber || v.day)
+      : 'Настає день ' + v.day
+    : ''
+  const title = night && !active ? '' : phaseLabel(v)
   return (
-    <div className="announcement" aria-hidden="true">
+    <div
+      key={key}
+      className={'announcement' + (entry.change ? (dark ? ' nightfall' : ' daybreak') : '')}
+      aria-hidden="true"
+    >
       <span>
-        {phases[v.phase]}
-        {v.speaker ? ' · №' + v.speaker : ''}
+        {period && <small>{period}</small>}
+        {title}
+        {role && (
+          <b data-private data-role={role}>
+            <SymbolForRole role={role} />
+            Ваша роль · {roles[role]}
+          </b>
+        )}
       </span>
     </div>
   )

@@ -1,5 +1,5 @@
 [
  {"title":"Класична","description":"Спортивні правила","seats":10,"speech":60,"peaceful":true,"reveal":false,"roles":{"don":1,"mafia":2,"sheriff":1,"doctor":0,"maniac":0,"escort":0}},
- {"title":"Міська","description":"Спеціальні ролі","seats":12,"speech":60,"peaceful":false,"reveal":true,"roles":{"don":1,"mafia":2,"sheriff":1,"doctor":1,"maniac":1,"escort":1}},
+ {"title":"Міська","description":"Спеціальні ролі","seats":12,"speech":60,"peaceful":true,"reveal":true,"roles":{"don":1,"mafia":2,"sheriff":1,"doctor":1,"maniac":1,"escort":1}},
  {"title":"Шоу-гра","description":"Швидка партія","seats":8,"speech":45,"peaceful":true,"reveal":true,"roles":{"don":1,"mafia":1,"sheriff":1,"doctor":0,"maniac":0,"escort":0}}
 ]

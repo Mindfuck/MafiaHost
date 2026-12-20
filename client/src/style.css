@@ -786,7 +786,6 @@ time {
   opacity: 0.68;
 }
 .offline,
-.stamp,
 .bubble,
 .deal,
 .lower {
@@ -808,69 +807,6 @@ time {
   top: 32%;
   font-size: 25cqmin;
   animation: pop 0.25s;
-}
-.stamp {
-  display: grid;
-  justify-items: center;
-  width: 100%;
-  padding: 12px;
-  background: #a31d25e8;
-  animation: stamp 2s;
-  font-size: 8cqmin;
-}
-.stamp svg {
-  width: 27cqmin;
-  height: 27cqmin;
-}
-.stamp.variant1 {
-  animation: fall 2s;
-}
-.stamp.ELIMINATED_DISCONNECT {
-  background: #34343d;
-  animation: fade 2s;
-}
-.ELIMINATED_NIGHT,
-.ELIMINATED_VOTE {
-  border-block: 3px solid white;
-}
-@keyframes stamp {
-  0% {
-    scale: 2;
-    opacity: 0;
-  }
-  25%,
-  75% {
-    scale: 1;
-    opacity: 1;
-    rotate: -5deg;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes fall {
-  0% {
-    top: -60%;
-  }
-  15% {
-    top: 60%;
-  }
-  25%,
-  70% {
-    top: 50%;
-  }
-  100% {
-    top: 160%;
-  }
-}
-@keyframes fade {
-  from,
-  to {
-    opacity: 0;
-  }
-  50% {
-    opacity: 1;
-  }
 }
 @keyframes pop {
   from {
@@ -2226,9 +2162,7 @@ button.off:hover:enabled {
 .table[data-theme='midnight'] .tile {
   border-radius: 18px;
 }
-.table[data-theme='midnight'] .stamp {
-  background: #682755e8;
-}
+
 .deal .crest > div {
   animation: unseal 0.65s ease-out;
 }
@@ -2732,25 +2666,6 @@ button.off:hover:enabled {
   outline-offset: -3px;
   background-color: #553717;
 }
-.table .tile .nominate {
-  position: absolute;
-  top: 50%;
-  right: 3%;
-  z-index: 3;
-  min-width: 0;
-  gap: 4px;
-  height: auto;
-  min-height: 28px;
-  padding: 4px 7px;
-  background: #261f18ed;
-  color: #ffdba3;
-  border: 1px solid #937448;
-  font-size: 12px;
-}
-.nominate svg {
-  width: 15px;
-  height: 15px;
-}
 .tile.can-pick {
   cursor: crosshair;
 }
@@ -2821,7 +2736,7 @@ button.off:hover:enabled {
   place-items: center;
   z-index: 6;
   pointer-events: none;
-  animation: phase-in 1.5s both;
+  animation: phase-in 2.8s ease both;
 }
 .announcement span {
   text-align: center;
@@ -2834,21 +2749,37 @@ button.off:hover:enabled {
   background: linear-gradient(90deg, transparent, #100c0af7 12% 88%, transparent);
   text-shadow: 0 2px 8px #000;
 }
-.announcement.reveal-role {
-  animation-duration: 2.7s;
+.announcement:is(.daybreak, .nightfall) {
+  animation-duration: 3.4s;
+  background: radial-gradient(ellipse, #203c5a8c, #0a0d22ce);
 }
-.announcement.reveal-role span {
-  color: var(--ink);
-  border-color: currentColor;
+.announcement.daybreak {
+  background: radial-gradient(ellipse, #e2994680, #431c0b94);
+}
+.announcement.nightfall span {
+  color: #c6e4ff;
+  border-color: #95bedd;
+}
+.announcement span small {
+  display: block;
+  color: inherit;
+  font-size: 0.69em;
+  letter-spacing: 0.08em;
+}
+.announcement span small:only-child {
+  font-size: 1em;
+}
+.announcement b {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 0.4em;
-  font-size: clamp(18px, 4.3vw, 48px);
+  font-size: 0.7em;
+  color: var(--ink);
 }
-.announcement.reveal-role svg {
-  width: 1.3em;
-  height: 1.3em;
-  flex: none;
+.announcement b svg {
+  width: 1.1em;
+  height: 1.1em;
 }
 @keyframes phase-in {
   from {
@@ -2933,13 +2864,8 @@ button.off:hover:enabled {
   }
 }
 @container (max-width:270px) or (max-height:145px) {
-  .my-mark span,
-  .nominate span {
+  .my-mark span {
     display: none;
-  }
-  .table .tile .nominate {
-    top: 45%;
-    padding: 4px;
   }
   .tile .topline .badge {
     max-width: 100%;
@@ -2969,15 +2895,6 @@ button.off:hover:enabled {
 @container (max-height:103px) {
   .vacant small {
     display: none;
-  }
-  .table .tile .nominate {
-    top: 4%;
-    right: 4%;
-    min-height: 22px;
-  }
-  .tile:has(.quick-media) .nominate {
-    top: 39%;
-    right: 36px;
   }
   .tile .turn-tag {
     top: 35%;
@@ -3093,7 +3010,7 @@ button.off:hover:enabled {
   background: #39191e;
 }
 [data-theme='newyear'],
-.art.crest.newyear {
+.art.portrait.newyear {
   --season: url('/assets/seasons/newyear.svg');
   --season-bg: #061f23;
   --season-light: #ffda8d;
@@ -3101,7 +3018,7 @@ button.off:hover:enabled {
   --season-accent: #83edcd;
 }
 [data-theme='halloween'],
-.art.crest.halloween {
+.art.portrait.halloween {
   --season: url('/assets/seasons/halloween.svg');
   --season-bg: #170f24;
   --season-light: #ffbe78;
@@ -3125,7 +3042,10 @@ button.off:hover:enabled {
   text-shadow: 0 2px 6px #000;
 }
 :is(.table, .scene-content .table.obs):is([data-theme='newyear'], [data-theme='halloween']) {
-  background: linear-gradient(180deg, var(--season-bg), #08090e);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--season-bg) 85%, transparent), #08090edd),
+    url('/assets/themes/noir/city.png') center/cover,
+    var(--season-bg);
 }
 .table:is([data-theme='newyear'], [data-theme='halloween']) :is(.bar, .air-header) {
   background: linear-gradient(
@@ -3148,9 +3068,9 @@ button.off:hover:enabled {
     linear-gradient(165deg, var(--season-panel), var(--season-bg) 54%, #100f1a);
 }
 .table:is([data-theme='newyear'], [data-theme='halloween'])
-  :is(.tile.presenter, .stage.focus .matrix:first-child .tile:not(.departed)) {
+  :is(.tile.presenter, .stage.focus .tile.speaker:not(.departed)) {
   background:
-    linear-gradient(#0000 60%, #05050ab3),
+    linear-gradient(#0004, transparent 40%, #05050a80),
     var(--season) center bottom / 100% auto no-repeat,
     var(--sky);
 }
@@ -3195,23 +3115,29 @@ button.off:hover:enabled {
   color: var(--season-accent);
   opacity: 0.67;
 }
-.art.crest:is(.newyear, .halloween) {
-  --foil: var(--season-light);
-  --ink: var(--season-panel);
-  background:
-    var(--season) center/cover,
-    var(--season-bg);
-  box-shadow: inset 0 0 0 2px var(--season-light);
+.portrait {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--season-light);
 }
-.art.crest.newyear > div {
-  border-radius: 50%;
-  width: 64%;
+.portrait:after,
+.portrait:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
-.art.crest.halloween > div {
-  border-radius: 24% 50%;
+.portrait:before {
+  background: linear-gradient(155deg, var(--season-panel), transparent 65%, var(--season-accent));
+  mix-blend-mode: color;
+  opacity: 0.64;
 }
-.art.crest:is(.newyear, .halloween) svg {
-  color: var(--season-light);
+.portrait.newyear:after {
+  background: url(/assets/seasons/newyear-frame.svg) center/cover;
+}
+.portrait.halloween:after {
+  background: url(/assets/seasons/halloween-frame.svg) center/cover;
 }
 @media (max-width: 560px) {
   .scene-fields {
@@ -3232,4 +3158,229 @@ button.off:hover:enabled {
     gap: 3px;
     font-size: 12px;
   }
+}
+
+/* Quarter-area focus with no empty cells below the speaker. */
+.table .stage.focus.large:not(.packed) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 3fr);
+}
+.table .stage.focus.packed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.table .stage.focus.packed .matrix {
+  grid-template-columns: repeat(60, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: -4px;
+}
+.stage.packed .tile {
+  margin: 4px;
+}
+.stage.packed .speaker {
+  grid-row: span 2;
+}
+.stage.large .speaker {
+  --mark: #ffdc92;
+}
+
+/* Keep the number, exit reason and caption in separate bands. */
+.departed .farewell {
+  padding: 18cqh 3cqw 23cqh;
+  gap: 7cqmin;
+}
+.departed .seal {
+  width: 20cqmin;
+  height: 20cqmin;
+  flex: none;
+  outline-offset: 1px;
+}
+.departed .seal svg {
+  width: 14cqmin;
+  height: 14cqmin;
+}
+.departed .farewell strong {
+  max-width: 100%;
+  font-size: clamp(9px, min(7cqh, 5.8cqw), 28px);
+  padding: 2px 4px;
+  line-height: 1.14;
+  letter-spacing: 0.025em;
+}
+.table .departed .caption {
+  flex-wrap: nowrap;
+  gap: 3px;
+  bottom: 4%;
+  max-height: 20cqh;
+}
+.table .departed .caption b {
+  min-width: 0;
+}
+.table .departed .caption em {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 75%;
+}
+.table .departed .caption .art {
+  max-width: 13cqh;
+}
+.tile.departing .farewell,
+.tile.departing .on-air {
+  animation: depart 1.45s ease-out both;
+}
+.tile.departing .seal {
+  animation: imprint 0.78s cubic-bezier(0.2, 0.75, 0.2, 1) both;
+}
+@keyframes depart {
+  0% {
+    filter: brightness(1.9) saturate(0.2);
+  }
+  30% {
+    filter: brightness(0.7);
+  }
+  to {
+    filter: none;
+  }
+}
+@keyframes imprint {
+  0% {
+    opacity: 0;
+    scale: 1.38;
+  }
+  65% {
+    opacity: 1;
+    scale: 0.93;
+  }
+  to {
+    scale: 1;
+  }
+}
+@container (max-height:138px) or (max-width:140px) {
+  .departed .seal {
+    display: none;
+  }
+  .departed .farewell strong {
+    font-size: clamp(9px, 7.2cqw, 13px);
+    letter-spacing: 0;
+  }
+  .table .departed .caption,
+  .table .departed .topline {
+    font-size: clamp(9px, 9.5cqh, 12px);
+  }
+  .table .departed .caption em,
+  .table .departed .topline span {
+    padding: 1px 3px;
+  }
+  .table .departed .caption .art {
+    display: none;
+  }
+}
+@container (max-height:89px) {
+  .departed .farewell strong {
+    font-size: 9px;
+  }
+  .table .departed .caption {
+    bottom: 6%;
+  }
+}
+.night-feed,
+.verdict,
+.nomination-reminder {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  gap: 8px 18px;
+  background: #181622f5;
+  border: 1px solid #806544;
+  border-radius: 9px;
+  color: #ffe3ac;
+  text-align: center;
+}
+.night-feed {
+  font-weight: 700;
+  font-size: 21px;
+}
+.night-feed b {
+  color: #99ecd7;
+  margin-left: 12px;
+}
+.night-feed span + span {
+  padding-left: 18px;
+  border-left: 1px solid #ffffff44;
+}
+.table .nomination-guide,
+.meeting-guide {
+  color: #ffdfa5;
+  text-align: center;
+}
+.nomination-reminder {
+  font-size: 14px;
+}
+.table .options button.confirm-pick {
+  width: auto;
+  min-height: 36px;
+  height: auto;
+  max-width: 100%;
+  color: #abffdf;
+  background: #0d4638;
+}
+.table .topline .shield {
+  color: #a9f8e1;
+  background: #073228ed;
+}
+.obs .announcement span {
+  font-size: 54px;
+}
+.obs .tile.active-turn {
+  --mark: #ffd776;
+}
+.obs .tile.targeted {
+  --mark: #67f6bc;
+}
+.obs .tile.proposed {
+  --mark: #f7a0cd;
+}
+.obs .tile.active-turn .turn-tag,
+.obs .tile.proposed .turn-tag,
+.obs .tile.targeted .turn-tag {
+  font-size: clamp(14px, 8cqmin, 24px);
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) .role-scene {
+  background: transparent;
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) .role-scene .art {
+  opacity: 0.14;
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) :is(.phase, .brand, .air-header > div) {
+  background: var(--season-bg);
+  border-radius: 8px;
+  padding: 3px 7px;
+  color: #fff;
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) .caption b {
+  background: #08090ee0;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) .my-role {
+  background: var(--season-bg);
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) .my-role .art {
+  mask-image: none;
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) .tile:not(.departed) .placeholder {
+  filter: drop-shadow(0 2px 6px #050909);
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) .air-header .brand {
+  justify-self: start;
+}
+.table:has(.logo) .season-trim {
+  display: none;
+}
+.table .phase strong {
+  overflow-wrap: anywhere;
 }

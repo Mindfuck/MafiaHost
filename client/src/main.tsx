@@ -7,10 +7,12 @@ import './style.css'
 import { X } from 'lucide-react'
 const Setup = lazy(() => import('./Setup'))
 const Table = lazy(() => import('./Table'))
-export function Brand() {
+export function Brand({ theme }: { theme?: string } = {}) {
+  const hat =
+    theme === 'newyear' || theme === 'halloween' ? '/assets/seasons/' + theme + '-hat.svg' : '/hat.svg'
   return (
     <div className="brand">
-      <img src="/hat.svg" alt="" />
+      <img src={hat} alt="" />
       Мафія
     </div>
   )

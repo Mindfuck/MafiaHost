@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
+ <defs>
+  <radialGradient id="v"><stop offset=".39" stop-color="#281343" stop-opacity="0"/><stop offset=".89" stop-color="#1d0b2a" stop-opacity=".33"/><stop offset="1" stop-color="#140c22" stop-opacity=".87"/></radialGradient>
+  <path id="bat" d="M0 3Q-11-15-41-12q15 7 11 19 12-5 17 5 10-2 13 11 3-13 13-11 5-10 17-5-4-12 11-19Q11-15 0 3" stroke="#ffb457" fill="#170c28" stroke-width="1.5"/>
+  <g id="web" stroke="#ffe4bd" stroke-width="1.4">
+   <path d="M0 0l11 153M0 0l46 123M0 0l86 86M0 0l123 46M0 0l153 11"/>
+   <path d="M10 142Q15 101 42 112 41 83 78 78 83 41 112 42 101 15 142 10M7 98Q10 74 29 78 29 55 55 55 55 29 78 29 74 10 98 7M5 61Q7 45 18 47 19 34 33 33 34 19 47 18 45 7 61 5"/>
+  </g>
+  <g id="jack">
+   <g fill="#190d21" stroke="#f79340" stroke-width="2"><path d="M0 10Q0 0-8-11" stroke-width="5"/><rect x="-44" width="88" height="65" rx="32"/><ellipse cy="32" rx="29" ry="34"/><ellipse cy="32" rx="15" ry="34"/></g>
+   <path fill="#ffcf68" d="M-25 13-8 28h-24Zm50 0L8 28h24ZM0 22l6 11H-6Zm-33 13 15 7 1 5 8 1v-5H9v5l8-1 1-5 15-7Q24 57 0 57t-33-22Z"/>
+  </g>
+ </defs>
+ <path fill="url(#v)" d="M0 0h400v400H0z"/>
+ <g stroke="#ffb35a" stroke-width="2"><rect x="8" y="8" width="384" height="384" rx="10"/><path d="M18 61 61 18h278l43 43v278l-43 43H61l-43-43Z"/></g>
+ <use href="#web"/><use href="#web" transform="translate(400 400) rotate(180)"/>
+ <use href="#jack" transform="translate(46 327) rotate(-9)"/>
+ <use href="#bat" transform="translate(341 46) rotate(15)"/><use href="#bat" transform="translate(309 347) rotate(-14) scale(.7)"/>
+ <use href="#bat" transform="translate(358 304) rotate(-33) scale(.48)"/>
+</svg>

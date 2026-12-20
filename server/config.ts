@@ -64,6 +64,7 @@ export const settingsSchema = z
     selfHealLimit: z.int().min(0).max(99).default(0),
     selfHeal: flag,
     spoilers: flag,
+    obsNight: flag.default(false),
     effects: flag,
     sfx: flag,
     music: flag,
@@ -101,7 +102,11 @@ export const config = read('host-config', {
   settings: preset() as Settings,
   network: blank,
 })
-config.settings = { ...preset(), ...config.settings }
+config.settings = {
+  ...preset(),
+  ...config.settings,
+  obsNight: config.settings.obsNight ?? config.settings.spoilers ?? false,
+}
 if (config.settings.nightMode === 'HOST_MANUAL') config.settings.nightMode = 'HOST_ASSISTED'
 save('host-config', config)
 export const portable = process.env.MAFIA_PORTABLE === '1'
