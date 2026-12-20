@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440">
+  <defs>
+    <linearGradient id="wall" x2="0" y2="1"><stop stop-color="#142936"/><stop offset="1" stop-color="#392d30"/></linearGradient>
+    <linearGradient id="street" x2="0" y2="1"><stop stop-color="#ffedb7"/><stop offset="1" stop-color="#c4773b"/></linearGradient>
+    <linearGradient id="light" x2="0" y2="1"><stop stop-color="#ffc881"/><stop offset="1" stop-color="#895a41" stop-opacity=".2"/></linearGradient>
+    <pattern id="wood" width="44" height="100" patternUnits="userSpaceOnUse"><path d="M0 0v100" stroke="#926c5c" opacity=".24" stroke-width="3"/></pattern>
+  </defs>
+  <path fill="url(#wall)" d="M0 0h720v440H0z"/>
+  <path fill="url(#wood)" d="M0 0h720v338H0z"/>
+  <path fill="#110f17" d="M0 320h720v120H0z"/>
+  <path fill="#171620" stroke="#956446" stroke-width="6" d="M413 336V34h178v302z"/>
+  <path fill="url(#street)" d="M425 47h154v285H425z"/>
+  <path fill="#533637" d="M425 242v-79h30v-44h28v42h20v44h17v-30h27v-30h34v97z"/>
+  <path fill="#130f18" stroke="#c58754" stroke-width="4" d="M427 47l96 41v266l-96-22z"/>
+  <path fill="none" stroke="#5c3931" stroke-width="4" d="M440 78l69 27v99l-69-20zM440 202l69 20v110l-69-16z"/>
+  <circle cx="507" cy="216" r="6" fill="#ffd285"/>
+  <path fill="url(#light)" d="M523 332h56l141 108H266z"/>
+  <path fill="#0d0f16" d="M102 181h79l-10 76h-57zM136 254h9v96h-9zM54 277h220v11H54zM69 288h13v83H69zM245 288h12v83h-12z"/>
+  <path fill="#f8cf84" d="M105 185h74l-15-36h-45z"/>
+</svg>

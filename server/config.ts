@@ -39,6 +39,9 @@ export const settingsSchema = z
   .object({
     preset: z.int().min(0).max(2),
     voteSeconds: z.int().min(1).max(120).default(5),
+    sequential: flag.default(false),
+    candidateSeconds: z.int().min(3).max(5).default(5),
+    tiePolicy: z.enum(['none', 'all', 'one']).default('none'),
     speech: z.int().min(10).max(600),
     fouls: z.int().min(1).max(4),
     seats: z.int().min(4).max(15),
@@ -180,10 +183,12 @@ export function openTunnel(port: number, quick = false, attempt = 0) {
   }
   proc.on('exit', gone).on('error', gone)
 }
+export let mediaPorts: { tcp: number; udp: number } | undefined
 export async function startLive(port: number, attempt = 0) {
   if (stopping) return
   const tcp = await free(port + 1),
     udp = await free(7882, true)
+  mediaPorts = { tcp, udp }
   // Exclude duplicate addresses (e.g. VPN adapters) to avoid binding the same UDP port twice.
   const seen = new Set<string>()
   const excludes = Object.entries(networkInterfaces())
@@ -203,6 +208,8 @@ export async function startLive(port: number, attempt = 0) {
       tcp_port: tcp,
       udp_port: udp,
       use_external_ip: !localOnly,
+      // Keep same-machine and LAN routes when a router cannot hairpin the public address.
+      advertise_internal_ip: !localOnly,
       enable_loopback_candidate: true,
       interfaces:
         localOnly && process.platform !== 'win32'

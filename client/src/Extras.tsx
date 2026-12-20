@@ -250,11 +250,13 @@ export function Restore({ v, act }: { v: View; act: Act }) {
               value={a?.status ?? 'ALIVE'}
               onChange={(e) => act('restoreStatus', { seat, value: e.target.value })}
             >
-              {Object.entries(statuses).map(([k, r]) => (
-                <option key={k} value={k}>
-                  {r}
-                </option>
-              ))}
+              {Object.entries(statuses)
+                .filter(([k]) => k !== 'LEFT')
+                .map(([k, r]) => (
+                  <option key={k} value={k}>
+                    {r}
+                  </option>
+                ))}
             </Select>
           </div>
         )

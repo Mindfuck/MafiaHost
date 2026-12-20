@@ -30,6 +30,8 @@ export const eventCodes = [
   'mic.error',
   'media.connecting',
   'media.connected',
+  'media.signal',
+  'media.ice.failed',
   'media.disconnected',
   'media.retry',
   'video.publish.error',

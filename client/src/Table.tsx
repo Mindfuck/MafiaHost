@@ -7,7 +7,8 @@ import {
   Drama,
   Vote,
   MessagesSquare,
-  AudioLines,
+  Headset,
+  LogOut,
   CircleHelp,
   Info,
   Music,
@@ -36,6 +37,8 @@ import {
 } from 'lucide-react'
 import {
   alive,
+  tieChoices,
+  voteDuration,
   canBuzz,
   canReact,
   introductions,
@@ -156,7 +159,26 @@ function Choice({
   const host = v.user === 'host',
     day = v.phase === 'VOTE',
     me = v.players.find((p) => p.seat === v.me)
+  if (v.phase === 'RESULTS' && host && v.outcome?.decide) {
+    return (
+      <div className="row wrapline options">
+        <strong>Виключити</strong>
+        {tieChoices(v).map((n) => (
+          <button
+            key={n}
+            className={v.outcome?.selected === n ? 'chosen' : ''}
+            aria-pressed={v.outcome?.selected === n}
+            onClick={() => act('tieBreak', { target: n })}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+    )
+  }
   if (v.meeting) return null
+  if (day && v.voteQueue && !host && v.votes[v.me])
+    return <small className="vote-locked">Ваш голос за №{v.votes[v.me]} зараховано</small>
   const mode = day ? v.settings.dayMode : v.settings.nightMode
   const nomination =
     ['DAY', 'SPEECH'].includes(v.phase) &&
@@ -246,7 +268,7 @@ function Choice({
             <Check /> Підтвердити за №{actor} · {label(v.pending[actor])}
           </button>
         )}
-        {host && !nomination && (
+        {host && !nomination && !(v.voteQueue && v.votes[actor]) && (
           <button title="Прибрати вибір" onClick={() => act('clear', { seat: actor })}>
             <X />
           </button>
@@ -261,9 +283,18 @@ function nextLabel(v: View) {
     if (!v.nominees.length) return 'Почати ніч'
     if (v.nominees.length === 1) return 'До виключення №' + v.nominees[0]
     return (
-      (v.duel.length ? 'Переголосувати' : 'Почати голосування') + ' · ' + v.settings.voteSeconds + ' с'
+      (v.duel.length ? 'Переголосувати' : 'Почати голосування') +
+      (v.settings.sequential ? ' · по ' : ' · ') +
+      voteDuration(v.settings) +
+      ' с'
     )
   }
+  if (v.phase === 'RESULTS' && v.outcome?.decide)
+    return tieChoices(v).length
+      ? v.outcome.selected
+        ? 'Виключити №' + v.outcome.selected
+        : 'Оберіть гравця'
+      : 'Ніхто не вибуває'
   if (v.phase === 'RESULTS')
     return v.winning
       ? 'Завершити гру'
@@ -357,7 +388,13 @@ function Edit({
   const [lock, setLock] = useState(false)
   const p = v.players.find((p) => p.seat === seat)
   if (!p) return <p>Місце вільне</p>
-  if (v.kicked?.includes(seat)) return <p>Гравця виключено. Доступ до кімнати відкликано.</p>
+  if (v.kicked?.includes(seat))
+    return (
+      <p>
+        {p.status === 'LEFT' ? 'Гравець вийшов самостійно.' : 'Гравця виключено.'} Доступ до кімнати
+        відкликано.
+      </p>
+    )
   if (confirming)
     return (
       <div className="editor">
@@ -490,11 +527,13 @@ function Edit({
           <label>
             Статус
             <Select value={p.status} onChange={(e) => act('status', { seat, value: e.target.value })}>
-              {Object.entries(statuses).map(([k, r]) => (
-                <option key={k} value={k}>
-                  {r}
-                </option>
-              ))}
+              {Object.entries(statuses)
+                .filter(([k]) => k !== 'LEFT')
+                .map(([k, r]) => (
+                  <option key={k} value={k}>
+                    {r}
+                  </option>
+                ))}
             </Select>
           </label>
           <div className="row">
@@ -576,7 +615,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const deviceKey = 'devices-' + user + '-' + id
   const [mix, mixer] = useState(false)
   const [capture, setCapture] = useState<Promise<string | null>>()
-  const [kicked, markKicked] = useState(false)
+  const [departure, departed] = useState<'left' | 'kicked'>()
   const [v, set] = useState<View>(),
     [ticket, grant] = useState(''),
     [reportKey, setReportKey] = useState(''),
@@ -609,7 +648,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const [copyText, copied] = useState('')
   const me = v?.players.find((p) => p.seat === v.me)
   const previousDevices = useRef<Devices>({ cam: false, mic: false, video: '', audio: '' })
-  const prejoin = user === 'play' && !v && !returning
+  const prejoin = user === 'play' && !v && !returning && !departure
   useEffect(() => {
     if (me && !alive(me)) toggleClaim(false)
   }, [me?.status])
@@ -813,6 +852,16 @@ export default function Table({ id, user }: { id: string; user: User }) {
         },
       )
     }
+    function endSeat(reason: 'left' | 'kicked') {
+      inactive.current = true
+      localStorage.removeItem(key)
+      clearGame()
+      departed(reason)
+      edit({ cam: false, mic: false, audio: '', video: '' })
+      grant('')
+      set(undefined)
+      sock.disconnect()
+    }
     sock
       .on('connect', start)
       .on('connect_error', () => {
@@ -822,15 +871,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
       .on('freshLobby', (resetAt: number) => {
         clearGame(resetAt)
       })
-      .on('kicked', () => {
-        localStorage.removeItem(key)
-        inactive.current = true
-        markKicked(true)
-        edit({ cam: false, mic: false, audio: '', video: '' })
-        grant('')
-        set(undefined)
-        sock.disconnect()
-      })
+      .on('kicked', () => endSeat('kicked'))
+      .on('left', () => endSeat('left'))
       .on('disconnect', (reason) => {
         setReportKey('')
         note('socket.disconnected')
@@ -909,7 +951,18 @@ export default function Table({ id, user }: { id: string; user: User }) {
         if (inputs.audio.error) inputs.audio.retry()
         if (inputs.video.error) inputs.video.retry()
         retry()
-        explain('Кімната й LiveKit доступні. Перепідключаємо звук і відео…')
+        const ports = info.mediaPorts
+        const path =
+          room?.state === 'connected'
+            ? ''
+            : ports
+              ? ' Перевірте дозвіл на локальну мережу, UDP ' +
+                ports.udp +
+                ', TCP ' +
+                ports.tcp +
+                ' та TURN.'
+              : ' Попросіть ведучого перевірити доступ до медіасервера.'
+        explain('Кімната й LiveKit доступні. Перепідключаємо звук і відео…' + path)
       } else if (room?.state === 'connected') explain('')
     } catch {
       if (session === sock.id) reconnect()
@@ -995,12 +1048,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
     const t = setTimeout(() => warn(''), 4500)
     return () => clearTimeout(t)
   }, [error, v])
-  if (kicked)
+  if (departure)
     return (
       <div className="center">
         <Brand />
-        <h2>Ведучий виключив вас із кімнати</h2>
+        <h2>{departure === 'left' ? 'Ви вийшли з кімнати' : 'Ведучий виключив вас із кімнати'}</h2>
         <small>З’єднання розірвано. Камеру й мікрофон вимкнено.</small>
+        {departure === 'left' && <button onClick={() => location.reload()}>Повернутися до входу</button>}
       </div>
     )
   if (!v && returning && !error)
@@ -1218,6 +1272,31 @@ export default function Table({ id, user }: { id: string; user: User }) {
             <button title="Довідка" onClick={() => show('help')}>
               <CircleHelp />
             </button>
+            <button
+              title="Перевірити з’єднання"
+              aria-label="Перевірити з’єднання"
+              onClick={() => void diagnose()}
+            >
+              <Activity />
+            </button>
+            {user === 'play' && (
+              <button
+                className="leave-room"
+                title="Вийти з кімнати"
+                aria-label="Вийти з кімнати"
+                onClick={() => {
+                  const warning =
+                    v.phase === 'LOBBY'
+                      ? 'Ваше місце звільниться.'
+                      : v.phase === 'DEAL'
+                        ? 'Роздачу буде скасовано, а ваше місце звільниться.'
+                        : 'Ваше місце залишиться з позначкою виходу. Повернутися в цю партію не вдасться.'
+                  if (window.confirm('Вийти з кімнати? ' + warning)) act('leave', { value: v.phase })
+                }}
+              >
+                <LogOut />
+              </button>
+            )}
             <button title="Налаштування" onClick={() => show('settings')}>
               <Settings2 />
             </button>
@@ -1405,11 +1484,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
             >
               {myCam ? <Video /> : <VideoOff />}
             </button>
-            <button title="Перевірити з’єднання" onClick={() => void diagnose()}>
-              <Activity />
-            </button>
-            <button title="Перевірка пристроїв" onClick={checkDevices}>
-              <AudioLines />
+            <button
+              title="Перевірка пристроїв"
+              className="device-test"
+              aria-label="Перевірка пристроїв"
+              onClick={checkDevices}
+            >
+              <Headset />
             </button>
             {receipt && !sender && !final && (
               <small className="receipt" role="status">
@@ -1629,10 +1710,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
                   <p>
                     Під час промови кнопка з бульбашкою на картці дає репліку до кінця ходу. «Дати слово
                     всім» діє на промовах, захисті, перестрілці й голосуванні до повторного натискання.
-                    Після самозахисту дайте час на рішення і запустіть голосування. За{' '}
-                    {v.settings.voteSeconds} с сервер зарахує пропущені голоси останньому виставленому.
-                    Результати залишаться на столі до вашої команди. Після ночі можна запустити хвилину
-                    балагану. Ви самі починаєте промови, коли готові.
+                    Після самозахисту дайте час на рішення і запустіть голосування. Після завершення
+                    таймера сервер зарахує пропущені голоси останньому виставленому. Результати
+                    залишаться на столі до вашої команди. Після ночі можна запустити хвилину балагану. Ви
+                    самі починаєте промови, коли готові.
                   </p>
                   <p>
                     Відкрийте меню картки, щоб змінити фоли, статус або надати імунітет до ночі. Уночі
@@ -1704,7 +1785,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     Перевірити й відновити зв’язок
                   </button>
                   <button onClick={checkDevices}>
-                    <AudioLines />
+                    <Headset />
                     Перевірка пристроїв
                   </button>
                   <button
@@ -1746,7 +1827,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                       >
                         <option value={0}>Немає</option>
                         {v.players
-                          .filter((p) => p.seat && p.status !== 'ELIMINATED_DISCONNECT')
+                          .filter((p) => p.seat && !['ELIMINATED_DISCONNECT', 'LEFT'].includes(p.status))
                           .map((p) => (
                             <option key={p.seat} value={p.seat}>
                               №{p.seat} · {p.name}

@@ -32,7 +32,13 @@ export async function capabilities() {
         type: 'webrtc' as MediaDecodingType,
         video: { contentType, width: 1280, height: 720, bitrate: 2000000, framerate: 30 },
       })
-      if (res.supported && res.powerEfficient && res.smooth) codecs.push(c)
+      // A hardware decoder alone (e.g. AV1 on Apple silicon) is not a usable publisher.
+      if (!res.supported || !res.powerEfficient || !res.smooth) continue
+      const sender = await navigator.mediaCapabilities.encodingInfo({
+        type: 'webrtc' as MediaEncodingType,
+        video: { contentType, width: 1280, height: 720, bitrate: 2000000, framerate: 30 },
+      })
+      if (sender.supported && sender.smooth && sender.powerEfficient) codecs.push(c)
     } catch {
       /* Prefer a widely interoperable codec when capability probing fails. */
     }
@@ -213,6 +219,7 @@ export function useMedia(
     [msg, warn] = useState(''),
     [tries, retry] = useState(0)
   const [budget, adapt] = useState(0)
+  const relayRetry = useRef(false)
   const handheld = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)
   const codec = v?.codec,
     quality = v?.settings.quality,
@@ -256,10 +263,26 @@ export function useMedia(
     const tick = () => {
       if (!dead) bump((x) => x + 1)
     }
+    let signalled = false,
+      connected = false
+    const relay = !!ice && relayRetry.current
+    r.on(RoomEvent.SignalConnected, () => {
+      signalled = true
+      note('media.signal')
+    })
     const failed = () => {
       if (!dead && !timer) {
         note('media.disconnected')
-        warn('Медіазв’язок перервано. Повторюємо…')
+        if (signalled && !connected) note('media.ice.failed')
+        relayRetry.current = !!ice && !relay && !connected
+        warn(
+          signalled && !connected
+            ? 'Лобі доступне, але WebRTC не з’єднався. ' +
+                (relayRetry.current
+                  ? 'Пробуємо через TURN.'
+                  : 'Ведучому варто перевірити доступ до локальної мережі, порти LiveKit та TURN. Повторюємо…')
+            : 'Медіазв’язок перервано. Повторюємо…',
+        )
         timer = window.setTimeout(() => retry((x) => x + 1), 6000)
       }
     }
@@ -287,6 +310,15 @@ export function useMedia(
       tick()
     }
     r.on(RoomEvent.Reconnected, resync)
+    // A user may have left the setup dialog before the media transport was ready.
+    // Unlock playback again on the next explicit gesture when the browser requires it.
+    function unlockPlayback() {
+      if (!dead && r.state === 'connected' && (!r.canPlaybackAudio || !r.canPlaybackVideo)) {
+        void r.startAudio().catch(() => {})
+        void r.startVideo().catch(() => {})
+      }
+    }
+    document.addEventListener('pointerup', unlockPlayback)
     let check = 0
     function wake() {
       clearTimeout(check)
@@ -365,7 +397,7 @@ export function useMedia(
     note('media.connecting')
     r.connect(location.origin.replace(/^http/, 'ws'), ticket, {
       autoSubscribe: true,
-      rtcConfig: ice ? { iceServers: [ice] } : undefined,
+      rtcConfig: ice ? { iceServers: [ice], iceTransportPolicy: relay ? 'relay' : 'all' } : undefined,
       maxRetries: 1,
     })
       .then(() => {
@@ -373,8 +405,11 @@ export function useMedia(
           void r.disconnect()
           return
         }
+        connected = true
+        relayRetry.current = false
         note('media.connected')
         set(r)
+        resync()
         warn('')
         tick()
       })
@@ -387,6 +422,7 @@ export function useMedia(
       network?.removeEventListener('change', restrict)
       window.removeEventListener('online', wake)
       window.removeEventListener('pageshow', wake)
+      document.removeEventListener('pointerup', unlockPlayback)
       document.removeEventListener('visibilitychange', wake)
       set(undefined)
       void r.disconnect()

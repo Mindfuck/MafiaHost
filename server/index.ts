@@ -13,6 +13,7 @@ import {
   data,
   config,
   localOnly,
+  mediaPorts,
   hasTunnel,
   tunnelStatus,
   networkSchema,
@@ -30,6 +31,7 @@ import {
   claims,
   mediaSeat,
   preset,
+  voteDuration,
   reactions,
   canReact,
   nights,
@@ -184,6 +186,7 @@ function watchVote(r: Room) {
     persist(r)
     r.notify()
     void lk.sync(r)
+    if (r.game.phase === 'VOTE') watchVote(r)
     return true
   }
   const handle = setTimeout(
@@ -210,10 +213,10 @@ function room(id: string, init?: RecordData) {
   if (stored.settings.nightMode === 'HOST_MANUAL') stored.settings.nightMode = 'HOST_ASSISTED'
   let persistLegacyVote = false
   if (!init && stored.game.phase === 'VOTE') {
-    if (!stored.game.timer.end || stored.game.timer.seconds !== stored.settings.voteSeconds) {
+    if (!stored.game.timer.end || stored.game.timer.seconds !== voteDuration(stored.settings)) {
       stored.game.timer = {
-        end: Date.now() + stored.settings.voteSeconds * 1000,
-        seconds: stored.settings.voteSeconds,
+        end: Date.now() + voteDuration(stored.settings) * 1000,
+        seconds: voteDuration(stored.settings),
       }
       persistLegacyVote = true
     }
@@ -433,7 +436,7 @@ io.on('connection', (sock) => {
     const r = current
     const live = await lk.health().catch(() => false)
     if (!r.clients.has(sock)) return
-    ack({ live, url: publicUrl })
+    ack({ live, url: publicUrl, mediaPorts: r.clients.get(sock)?.seat === 0 ? mediaPorts : undefined })
     lastHealth = live
     if (live && r.error) void lk.sync(r, true)
   })
@@ -610,9 +613,14 @@ io.on('connection', (sock) => {
       } else if (a.type === 'lock') {
         check(me === 0 && r.game.phase === 'LOBBY' && typeof a.value === 'boolean')
         r.locked = a.value
-      } else if (a.type === 'remove') {
-        const seat = a.seat
-        check(me === 0 && seat && Object.values(r.tokens).includes(seat))
+      } else if (a.type === 'remove' || a.type === 'leave') {
+        const left = a.type === 'leave'
+        if (left) {
+          check(me > 0 && a.seat === undefined)
+          check(a.value === r.game.phase, 'Етап гри змінився. Підтвердьте вихід ще раз.')
+        } else check(me === 0)
+        const seat = left ? me : a.seat
+        check(seat && Object.values(r.tokens).includes(seat))
         if (r.game.phase === 'LOBBY' || r.game.phase === 'DEAL') {
           if (a.value === true) r.locked = true
           r.past = []
@@ -622,12 +630,12 @@ io.on('connection', (sock) => {
         const identity = mediaSeat(r.game, seat)
         delete r.frames[identity]
         const g = structuredClone(r.game)
-        exclude(g, r.settings, seat)
+        exclude(g, r.settings, seat, left)
         r.game = g
         for (const [key, n] of Object.entries(r.tokens)) if (n === seat) delete r.tokens[key]
         for (const [c, m] of r.clients)
           if (m.seat === seat) {
-            c.emit('kicked')
+            c.emit(left ? 'left' : 'kicked')
             c.disconnect(true)
           }
         // Don't let a late SFU removal disconnect the next occupant.
@@ -645,9 +653,10 @@ io.on('connection', (sock) => {
         )
         stack.pop()
         ;(undo ? r.future : r.past).push(snapshot(r))
+        const left = new Set(r.game.players.filter((p) => p.status === 'LEFT').map((p) => p.seat))
         r.game = state.game
         Object.assign(r.settings, state.flags)
-        for (const n of revokedSeats(r)) exclude(r.game, r.settings, n)
+        for (const n of revokedSeats(r)) exclude(r.game, r.settings, n, left.has(n))
       } else {
         if (a.seat && revokedSeats(r).includes(a.seat)) check(false, 'Цього гравця вже виключено')
         const g = structuredClone(r.game),
@@ -684,6 +693,7 @@ io.on('connection', (sock) => {
 })
 function links(r: Room, base: string) {
   return {
+    obsHeight: r.settings.obsHeight,
     id: r.id,
     play: (publicUrl || base) + '/play/' + r.id,
     host: base + '/host/' + r.id + '#' + r.host,
@@ -768,6 +778,7 @@ app.get('/api/setup', async (req) => {
     tunnel: hasTunnel,
     tunnelState: pub ? 'ready' : tunnelStatus(),
     localOnly,
+    mediaPorts,
     settings,
     network: config.network,
     reports: reports.config(),

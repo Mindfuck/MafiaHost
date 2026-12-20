@@ -51,6 +51,7 @@ jobs:
             if curl -fsS -H "x-mafia: setup" "$BASE_URL/api/setup" | grep -q '"live":true'; then break; fi
             sleep 1
           done
+          node tests/duplex.mjs
           node tests/lobby.mjs
           MAFIA_BIN_DIR="$RUNNER_TEMP/MafiaHost/bin" node tests/recovery.mjs
           node tests/browser.mjs
@@ -61,6 +62,7 @@ jobs:
           node tests/scene.mjs
           node tests/ensemble.mjs
           node tests/annotations.mjs
+          node tests/sequential.mjs
           curl -fsS -H "x-mafia: setup" -H "Content-Type: application/json" -d '{}' "$BASE_URL/api/stop"
           wait "$pid"
           trap - EXIT

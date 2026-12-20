@@ -64,7 +64,13 @@ export function LiveVotes({ v, seconds }: { v: View; seconds: number }) {
           <>
             <b>{v.nominees.map((n) => '№' + n).join(' · ')}</b>
             <span>
-              Визначтеся перед стартом. Ведучий запустить голосування на {v.settings.voteSeconds} с.
+              {v.settings.sequential
+                ? 'Голосуємо по черзі, по ' +
+                  v.settings.candidateSeconds +
+                  ' с на кожного. У вас один голос.'
+                : 'Визначтеся перед стартом. Ведучий запустить голосування на ' +
+                  v.settings.voteSeconds +
+                  ' с.'}
             </span>
             <span>Без вибору → №{v.nominees.at(-1)}</span>
           </>
@@ -87,11 +93,20 @@ export function LiveVotes({ v, seconds }: { v: View; seconds: number }) {
   const round = liveRound(v)
   return (
     <section aria-live="polite" aria-label="Хто за кого голосує">
+      {v.voteQueue?.length ? (
+        <div className="vote-current">
+          <b>Голосуємо за №{v.voteQueue[0]}</b>
+          <span>
+            {v.nominees.indexOf(v.voteQueue[0]) + 1} з {v.nominees.length}
+          </span>
+          {v.voteQueue.length > 1 && <span>Далі №{v.voteQueue[1]}</span>}
+        </div>
+      ) : null}
       <progress
         className="vote-time"
         aria-label="Залишилось секунд"
         value={seconds}
-        max={v.settings.voteSeconds}
+        max={v.timer.seconds}
       />
       <Round v={v} round={round} details={false} />
     </section>

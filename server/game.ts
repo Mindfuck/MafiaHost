@@ -17,6 +17,8 @@ import {
   roles,
   statuses,
   talking,
+  tieChoices,
+  voteDuration,
   type Action,
   type Game,
   type NightStep,
@@ -71,6 +73,7 @@ function enter(g: Game, s: Settings, phase: Phase) {
   delete g.confirmed
   delete g.nightSteps
   delete g.outcome
+  delete g.voteQueue
   if (phase === 'GAME_OVER' || phase === 'BUZZ') {
     for (const p of g.players) {
       if (phase === 'GAME_OVER') p.hidden = false
@@ -102,7 +105,9 @@ function enter(g: Game, s: Settings, phase: Phase) {
   }
   if (phase === 'VOTE') {
     g.votes = {}
-    g.timer = { seconds: s.voteSeconds, end: Date.now() + s.voteSeconds * 1000 }
+    if (s.sequential) g.voteQueue = [...g.nominees]
+    const seconds = voteDuration(s)
+    g.timer = { seconds, end: Date.now() + seconds * 1000 }
   }
   if (phase === 'BUZZ') g.timer = { seconds: 60, end: Date.now() + 60000 }
   if (phase === 'DAY' || phase === 'BUZZ') {
@@ -174,7 +179,11 @@ function targets(g: Game, s: Settings, seat: number) {
   const choices = g.players
     .filter(alive)
     .filter((p) => {
-      if (g.phase === 'VOTE') return g.nominees.includes(p.seat)
+      if (g.phase === 'VOTE') {
+        if (!g.nominees.includes(p.seat)) return false
+        if (!g.voteQueue) return true
+        return g.voteQueue[0] === p.seat && g.votes[seat] === undefined
+      }
       // A teammate must also be able to agree to being the target.
       if (g.phase === 'MAFIA') return true
       if (g.phase === 'DOCTOR') return (self || p.seat !== seat) && p.seat !== g.lastHeal
@@ -219,6 +228,7 @@ function eliminate(g: Game, seat: number, status: Status) {
     if (g.interjection === seat) delete g.interjection
     g.nominees = g.nominees.filter((n) => n !== seat)
     g.duel = g.duel.filter((n) => n !== seat)
+    if (g.phase === 'VOTE' && g.voteQueue?.[0] === seat) g.timer.end = Date.now()
     for (const map of [g.votes, g.pending, ...Object.values(g.night)])
       if (map) {
         for (const [a, t] of Object.entries(map)) if (+a === seat || t === seat) delete map[+a]
@@ -227,7 +237,8 @@ function eliminate(g: Game, seat: number, status: Status) {
 }
 // Access revocation survives game undo. Keep dealt seats and their roles,
 // but remove outstanding decisions and advance past a departed speaker.
-export function exclude(g: Game, s: Settings, seat: number) {
+export function exclude(g: Game, s: Settings, seat: number, left = false) {
+  const status = left ? 'LEFT' : 'ELIMINATED_DISCONNECT'
   const p = player(g, seat)
   if (g.streamer === seat) delete g.streamer
   if (g.phase === 'DEAL') {
@@ -244,10 +255,10 @@ export function exclude(g: Game, s: Settings, seat: number) {
     return
   }
   if (alive(p)) {
-    eliminate(g, seat, 'ELIMINATED_DISCONNECT')
+    eliminate(g, seat, status)
     if (g.phase !== 'GAME_OVER' && finish(g, s)) return
   }
-  if (p.status !== 'ELIMINATED_DISCONNECT') eliminate(g, seat, 'ELIMINATED_DISCONNECT')
+  if (p.status !== status) eliminate(g, seat, status)
   if (['SPEECH', 'DEFENSE'].includes(g.phase) && g.speaker === seat) next(g, s)
 }
 function inspect(g: Game, phase: Phase, actor: number, target: number) {
@@ -343,6 +354,9 @@ function following(g: Game) {
     .find((p) => actors(g, p).length && !(phase === 'ESCORT' && p === 'MAFIA' && g.night.MAFIA))
 }
 function nextIssue(g: Game, s: Settings) {
+  const eligible = tieChoices(g)
+  if (eligible.length && !eligible.includes(g.outcome?.selected ?? 0))
+    return 'Оберіть одного з лідерів переголосування для виключення'
   if (g.phase === 'DEAL' && g.players.some((p) => !p.role)) return 'Спершу роздайте всі карти'
   if (
     g.phase === 'SPEECH' &&
@@ -375,9 +389,36 @@ function verdict(g: Game, s: Settings, seat?: number, ballot?: number) {
   enter(g, s, 'RESULTS')
   g.outcome = { message, ballot }
 }
-// Close once, using server time even if the browser or event loop was suspended.
+function repeatedTie(g: Game, s: Settings, best: number[], ballot: number) {
+  const eligible = best.filter((n) => !player(g, n).immune)
+  if (s.tiePolicy === 'none') return verdict(g, s, undefined, ballot)
+  if (s.tiePolicy === 'one' && eligible.length === 1) return verdict(g, s, eligible[0], ballot)
+  if (s.tiePolicy === 'one' && eligible.length > 1) {
+    enter(g, s, 'RESULTS')
+    g.outcome = { ballot, decide: best, message: 'Повторна нічия · Ведучий обирає одного гравця' }
+    return
+  }
+  for (const n of eligible) eliminate(g, n, 'ELIMINATED_VOTE')
+  const message = eligible.length
+    ? 'За повторної нічиєї вибувають ' + eligible.map((n) => '№' + n).join(', ')
+    : 'Усі лідери мають імунітет. Ніхто не вибуває'
+  enter(g, s, 'RESULTS')
+  g.outcome = { ballot, message }
+  record(g, message)
+}
+// Advance only the elapsed windows. The absolute schedule survives a restart.
 export function closeVote(g: Game, s: Settings, now = Date.now()) {
   if (g.phase !== 'VOTE' || !g.timer.end || now < g.timer.end) return false
+  if (g.voteQueue) {
+    while (g.voteQueue.length && now >= g.timer.end) {
+      g.pending = {}
+      g.voteQueue.shift()
+      while (g.voteQueue.length && !g.nominees.includes(g.voteQueue[0])) g.voteQueue.shift()
+      if (g.voteQueue.length) g.timer.end += g.timer.seconds * 1000
+    }
+    if (g.voteQueue.length) return true
+    delete g.voteQueue
+  }
   const voters = actors(g)
   const candidates = [...g.nominees]
   const last = candidates.at(-1)
@@ -422,7 +463,8 @@ export function closeVote(g: Game, s: Settings, now = Date.now()) {
       tie: true,
       message: 'Однаково голосів · ' + best.map((n) => '№' + n).join(', '),
     }
-  } else verdict(g, s, best.length === 1 ? best[0] : undefined, ballot)
+  } else if (best.length > 1) repeatedTie(g, s, best, ballot)
+  else verdict(g, s, best[0], ballot)
   return true
 }
 function confirmTurn(g: Game, s: Settings, next: Phase) {
@@ -465,6 +507,8 @@ function next(g: Game, s: Settings) {
     case 'VOTE':
       throw Error('Голосування завершується автоматично')
     case 'RESULTS':
+      if (g.outcome?.decide)
+        return verdict(g, s, tieChoices(g).length ? g.outcome.selected : undefined, g.outcome.ballot)
       if (finish(g, s)) return
       if (g.outcome?.tie && g.duel.length > 1) return enter(g, s, 'DUEL')
       return startNight(g, s)
@@ -543,6 +587,7 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
     }
     if (a.type === 'clear') {
       check(host)
+      check(!g.voteQueue || votes[seat] === undefined, 'Уже зарахований голос не можна змінити')
       trace('clear', g.pending[seat] ?? votes[seat])
       delete votes[seat]
       delete g.pending[seat]
@@ -570,6 +615,10 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
   }
   check(host, 'Лише для ведучого')
   switch (a.type) {
+    case 'tieBreak':
+      check(g.phase === 'RESULTS' && g.outcome?.decide && a.target && tieChoices(g).includes(a.target))
+      g.outcome.selected = a.target
+      return
     case 'remind':
       check(
         g.phase === 'SPEECH' &&
@@ -631,7 +680,7 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
         const assignment = (draft.assignments[p.mediaSeat ?? p.seat] ??= {})
         check(typeof val === 'string')
         if (a.type === 'restoreStatus') {
-          check(Object.hasOwn(statuses, val))
+          check(val !== 'LEFT' && Object.hasOwn(statuses, val))
           assignment.status = val as Status
         } else {
           check(Object.hasOwn(roles, val))
@@ -717,7 +766,7 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
       player(g, seat).level = val
       return
     case 'streamer':
-      if (seat) check(player(g, seat).status !== 'ELIMINATED_DISCONNECT')
+      if (seat) check(!['ELIMINATED_DISCONNECT', 'LEFT'].includes(player(g, seat).status))
       g.streamer = seat
       return
     case 'winner':
@@ -742,7 +791,7 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
     }
     case 'status':
       check(!['LOBBY', 'DEAL'].includes(g.phase))
-      check(seat && typeof val === 'string' && Object.hasOwn(statuses, val))
+      check(seat && typeof val === 'string' && val !== 'LEFT' && Object.hasOwn(statuses, val))
       eliminate(g, seat, val as Status)
       if (val === 'ALIVE' && player(g, seat).fouls === s.fouls) player(g, seat).fouls = s.fouls - 1
       break
@@ -820,8 +869,10 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
   const roster = [...g.players, { name: 'Ведучий', seat: 0, status: 'ALIVE', fouls: 0 } as Player]
   return {
     phase: g.phase,
-    outcome: g.outcome,
-    winning: host && g.phase === 'RESULTS' ? !!winnerOf(g) : undefined,
+    voteQueue: g.voteQueue,
+    outcome:
+      host || !g.outcome?.decide ? g.outcome : { message: g.outcome.message, ballot: g.outcome.ballot },
+    winning: host && g.phase === 'RESULTS' && !g.outcome?.decide ? !!winnerOf(g) : undefined,
     nightSteps: host || air ? g.nightSteps : undefined,
     confirmed: g.confirmed && (host || air || g.confirmed.actors.includes(me)) ? g.confirmed : undefined,
     draft: host ? g.draft : undefined,

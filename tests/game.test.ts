@@ -744,3 +744,91 @@ test('eliminated roles stay private from active players and from a night-only br
   s.spoilers = false
   assert.equal(obs()[1].role, undefined)
 })
+
+test('sequential votes enforce the current nominee, one vote and an absolute deadline', () => {
+  const { g, s, act } = table()
+  s.sequential = true
+  s.candidateSeconds = 3
+  g.phase = 'DECIDE'
+  g.nominees = [7, 3, 6]
+  act('next')
+  const guest = () => project(g, s, 'play', 1, [])
+  assert.deepEqual(guest().targets, [7])
+  const first = g.timer.end
+  assert.equal(g.timer.seconds, 3)
+  assert.throws(() => act('pick', { target: 3 }, 1))
+  act('pick', { target: 7 }, 1)
+  assert.deepEqual(guest().targets, [])
+  assert.throws(() => act('clear', { seat: 1 }))
+  assert.equal(closeVote(g, s, first - 1), false)
+  assert.ok(closeVote(g, s, first))
+  assert.equal(g.phase, 'VOTE')
+  assert.deepEqual(g.voteQueue, [3, 6])
+  assert.equal(g.timer.end, first + 3000)
+  assert.throws(() => act('pick', { target: 3 }, 1))
+  assert.throws(() => act('pick', { target: 7 }, 2))
+  act('pick', { target: 3 }, 2)
+  assert.ok(closeVote(g, s, first + 6800))
+  assert.equal(g.phase, 'RESULTS')
+  assert.deepEqual(g.ballots?.[0].votes, { 1: 7, 2: 3, 3: 6, 4: 6, 5: 6, 6: 6, 7: 6, 8: 6 })
+  assert.deepEqual(g.ballots?.[0].automatic, [3, 4, 5, 6, 7, 8])
+  assert.equal(g.players[5].status, 'ELIMINATED_VOTE')
+})
+
+test('proposals expire at each window and departing nominees are skipped', () => {
+  const { g, s, act } = table()
+  s.sequential = true
+  s.dayMode = 'HOST_ASSISTED'
+  g.phase = 'DECIDE'
+  g.nominees = [7, 3, 4, 5]
+  act('next')
+  act('pick', { seat: 1, target: 7 })
+  exclude(g, s, 3, true)
+  closeVote(g, s, g.timer.end)
+  assert.deepEqual(g.pending, {})
+  assert.deepEqual(g.voteQueue, [4, 5])
+  assert.throws(() => act('accept', { target: 7 }, 1))
+  exclude(g, s, 4, true)
+  assert.ok(closeVote(g, s))
+  assert.deepEqual(g.voteQueue, [5])
+  assert.equal(g.players[3].status, 'LEFT')
+  closeVote(g, s, g.timer.end)
+  assert.equal(g.ballots?.[0].votes[4], undefined)
+  assert.equal(g.ballots?.[0].votes[1], 5)
+})
+
+test('a first tie always leads to a duel, repeated ties use the chosen policy and respect immunity', () => {
+  for (const tiePolicy of ['none', 'one', 'all'] as const) {
+    for (const shield of [false, true]) {
+      const { s, g, act } = table()
+      s.tiePolicy = tiePolicy
+      g.nominees = [7, 4]
+      g.phase = 'DECIDE'
+      g.players[3].immune = shield
+      function tie() {
+        act('next')
+        for (const n of [1, 2, 3, 4]) act('pick', { target: 7 }, n)
+        closeVote(g, s, g.timer.end)
+      }
+      tie()
+      assert.ok(g.outcome?.tie)
+      act('next')
+      assert.equal(g.phase, 'DUEL')
+      act('next')
+      tie()
+      if (tiePolicy === 'one' && !shield) {
+        assert.throws(() => act('next'), /Оберіть/)
+        assert.throws(() => act('tieBreak', { target: 7 }, 7))
+        assert.throws(() => act('tieBreak', { target: 8 }))
+        act('tieBreak', { target: 4 })
+        act('tieBreak', { target: 7 })
+        assert.equal(project(g, s, 'play', 2, []).outcome?.selected, undefined)
+        act('next')
+      }
+      assert.equal(g.phase, 'RESULTS')
+      assert.equal(g.ballots?.length, 2)
+      assert.equal(g.players[6].status, tiePolicy === 'none' ? 'ALIVE' : 'ELIMINATED_VOTE')
+      assert.equal(g.players[3].status, tiePolicy === 'all' && !shield ? 'ELIMINATED_VOTE' : 'ALIVE')
+    }
+  }
+})

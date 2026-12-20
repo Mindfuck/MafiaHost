@@ -36,6 +36,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: python3 infra/package.py macos
+      - run: npx playwright install chromium --only-shell
       - run: python3 tests/macos.py "release/MafiaHost-macos-${{ matrix.arch }}.zip"
       - uses: actions/upload-artifact@v4
         with:

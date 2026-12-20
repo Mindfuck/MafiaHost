@@ -65,6 +65,7 @@ export const statuses = {
   ELIMINATED_VOTE: 'Вибув за голосами',
   ELIMINATED_FOULS: 'Дискваліфікація',
   ELIMINATED_DISCONNECT: 'Розрив зв’язку',
+  LEFT: 'Вийшов з гри',
   DEAD: 'Вибув',
 }
 export type Status = keyof typeof statuses
@@ -136,6 +137,14 @@ export const roleIcons: Record<Role, string> = {
 }
 export const claims = Object.entries(roles).map(([r, label]) => roleIcons[r as Role] + ' ' + label)
 export type Codec = 'av1' | 'vp9' | 'h264'
+export const tiePolicies = {
+  none: 'Ніхто не вибуває',
+  all: 'Вибувають усі з найбільшою кількістю голосів',
+  one: 'Вибуває один за рішенням ведучого',
+}
+export function voteDuration(s: Settings) {
+  return s.sequential ? s.candidateSeconds : s.voteSeconds
+}
 export function preset(i = 0) {
   const { title, description, ...p } = presets[i]
   return {
@@ -146,6 +155,9 @@ export function preset(i = 0) {
     obsBar: 'large' as keyof typeof barSizes,
     obsHeight: 1080 as keyof typeof scenes,
     voteSeconds: 5,
+    sequential: false,
+    candidateSeconds: 5,
+    tiePolicy: 'none' as keyof typeof tiePolicies,
     dayMode: 'AUTO' as Mode,
     nightMode: 'AUTO' as Mode,
     fouls: 4,
@@ -202,7 +214,8 @@ export interface NightStep {
   kind: 'pick' | 'propose' | 'accept' | 'cancel' | 'clear'
 }
 export interface Game {
-  outcome?: { message: string; ballot?: number; tie?: boolean }
+  voteQueue?: number[]
+  outcome?: { message: string; ballot?: number; tie?: boolean; decide?: number[]; selected?: number }
   nightSteps?: NightStep[]
   confirmed?: { phase: Phase; target: number; actors: number[]; at: number }
   draft?: number[]
@@ -277,6 +290,11 @@ export interface View extends Omit<
 }
 export const isMob = (role?: Role) => role === 'don' || role === 'mafia'
 export const alive = (p: Player) => p.status === 'ALIVE'
+export function tieChoices(g: Pick<Game, 'outcome' | 'players'>) {
+  return (
+    g.outcome?.decide?.filter((n) => g.players.some((p) => p.seat === n && alive(p) && !p.immune)) ?? []
+  )
+}
 export function canBuzz(g: Pick<View, 'phase' | 'meeting' | 'nextNight'>, s: Settings) {
   return g.phase === 'DAWN' || (!!g.meeting && !g.nextNight && s.peaceful)
 }
@@ -350,7 +368,13 @@ export type Action = {
   value?: string | number | boolean
 }
 export type Act = (type: string, extra?: Omit<Action, 'type'>) => void
-export type Links = { id: string; play: string; host: string; broadcast: string }
+export type Links = {
+  obsHeight?: Settings['obsHeight']
+  id: string
+  play: string
+  host: string
+  broadcast: string
+}
 export type Network = { domain: string; token: string; turn: string; username: string; password: string }
 export type Health = {
   reports: import('./reports').ReportConfig
@@ -359,6 +383,7 @@ export type Health = {
   public: boolean
   local: boolean
   localOnly: boolean
+  mediaPorts?: { tcp: number; udp: number }
   tunnel: boolean
   tunnelState: 'local' | 'ready' | 'starting' | 'checking' | 'late' | 'stopped'
   settings: Settings

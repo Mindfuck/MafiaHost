@@ -98,6 +98,33 @@ try {
   await setup.getByLabel('Верхній бар OBS').selectOption('small')
   await setup.getByText(/Вищі роздільні здатності/).waitFor()
   await shot(setup, 'setup-obs')
+  await setup.getByText('Створити кімнату').click()
+  await setup.getByText(/Браузер → 3840 × 2160, 60 FPS/).waitFor()
+  await setup.getByText('Допомога', { exact: true }).click()
+  await setup
+    .locator('.modal')
+    .getByText(/задайте 3840 × 2160 і 60 FPS/)
+    .waitFor()
+  const close = () => setup.getByRole('button', { name: 'Закрити', exact: true }).click()
+  await close()
+  for (const [width, min] of [
+    [1366, 400],
+    [360, 250],
+  ]) {
+    await setup.setViewportSize({ width, height: 800 })
+    for (let i = 0; i < 3; i++) {
+      await setup.getByTitle('Показати QR-код').nth(i).click()
+      const qr = setup.locator('.room-qr svg')
+      const rect = await qr.boundingBox()
+      assert.ok(
+        rect.width >= min &&
+          Math.abs(rect.width - rect.height) < 1 &&
+          rect.x >= 0 &&
+          rect.x + rect.width <= width,
+      )
+      await close()
+    }
+  }
   await setup.close()
   const room = {
     ...settings,
@@ -119,6 +146,10 @@ try {
     { voteSeconds: 0 },
     { voteSeconds: 121 },
     { voteSeconds: 1.5 },
+    { sequential: 'yes' },
+    { candidateSeconds: 2 },
+    { candidateSeconds: 6 },
+    { tiePolicy: 'random' },
     { obsBar: 'huge' },
     { obsHeight: 720 },
     { quality: '4k' },

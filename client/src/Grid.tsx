@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { motion } from 'framer-motion'
 import {
   BadgeX,
+  LogOut,
   Minus,
   Tag,
   Grip,
@@ -37,6 +38,7 @@ import {
   phases,
   roles,
   statuses,
+  tieChoices,
   type View,
   type Role,
 } from '../../shared/model'
@@ -103,15 +105,17 @@ function Tile({
 }) {
   const peer = participant(room, p.mediaSeat ?? p.seat)
   const cause =
-    p.status === 'ELIMINATED_DISCONNECT'
-      ? Cable
-      : p.status === 'ELIMINATED_VOTE'
-        ? Gavel
-        : p.status === 'ELIMINATED_FOULS'
-          ? BadgeX
-          : p.status === 'ELIMINATED_NIGHT'
-            ? Crosshair
-            : Skull
+    p.status === 'LEFT'
+      ? LogOut
+      : p.status === 'ELIMINATED_DISCONNECT'
+        ? Cable
+        : p.status === 'ELIMINATED_VOTE'
+          ? Gavel
+          : p.status === 'ELIMINATED_FOULS'
+            ? BadgeX
+            : p.status === 'ELIMINATED_NIGHT'
+              ? Crosshair
+              : Skull
   const Icon = cause
   const extra = v.interjection === p.seat
   const offer = (extra ? 'Завершити репліку' : 'Дати репліку') + ' · №' + p.seat
@@ -137,6 +141,8 @@ function Tile({
       (v.phase === 'DUEL' && v.duel.includes(p.seat)))
   const options = director ? v.targetsByActor?.[who] : v.targets
   const voting = v.phase === 'VOTE'
+  const tieBreak = director && tieChoices(v).includes(p.seat)
+  const ballotNow = v.voteQueue?.[0] === p.seat
   const mode = voting ? v.settings.dayMode : v.settings.nightMode
   const accept = !director && v.pending[who] === p.seat
   const pick =
@@ -190,7 +196,9 @@ function Tile({
         drag,
         movable ? 'movable' : '',
         active ? 'active-turn' : '',
-        pick || nominate ? 'can-pick' : '',
+        pick || nominate || tieBreak ? 'can-pick' : '',
+        ballotNow ? 'ballot-now' : '',
+        v.outcome?.selected === p.seat ? 'targeted' : '',
         v.speaker === p.seat && !host ? 'speaker' : '',
         pending ? 'proposed' : selected ? 'targeted' : '',
         host ? 'presenter' : '',
@@ -208,7 +216,8 @@ function Tile({
       }}
       onClick={(e) => {
         if ((e.target as Element).closest('button')) return
-        if (pick) act(accept ? 'accept' : 'pick', { seat: who, target: p.seat })
+        if (tieBreak) act('tieBreak', { target: p.seat })
+        else if (pick) act(accept ? 'accept' : 'pick', { seat: who, target: p.seat })
         else if (nominate) act('nominate', { target: p.seat })
         else edit()
       }}
@@ -219,6 +228,7 @@ function Tile({
           aria-label={v.phase === 'DEAL' ? 'Перетягнути роль' : 'Перетягнути гравця'}
         />
       )}
+      {ballotNow && !pending && !selected && <span className="turn-tag">Голосування</span>}
       {(pending || selected || active) && (
         <span data-private className="turn-tag">
           {pending

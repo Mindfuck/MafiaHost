@@ -3543,3 +3543,73 @@ button.off:hover:enabled {
   color: #d3c8b8;
   line-height: 1.5;
 }
+.room-qr {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  text-align: center;
+}
+.room-qr svg {
+  display: block;
+  width: min(100%, 448px, max(180px, calc(88dvh - 170px)));
+  height: auto;
+  aspect-ratio: 1;
+  background: white;
+  stroke-width: 0;
+}
+.table .leave-room {
+  color: #ff9c95;
+  border-color: #80413f;
+}
+.table .device-test svg {
+  width: 22px;
+  height: 22px;
+}
+.vote-current {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  color: #f2d8a2;
+  margin: 0 auto 4px;
+  font-size: 0.9em;
+}
+.vote-current b {
+  color: #ffda83;
+  font-size: 1.16em;
+}
+.vote-locked {
+  color: #93fbd1;
+  text-align: center;
+}
+.table .tile.ballot-now {
+  box-shadow: inset 0 0 0 4px #ffcc65;
+  outline: 3px solid #ffcc65;
+  outline-offset: -3px;
+}
+.ballot-now .turn-tag {
+  background: #ffda85;
+  color: #1b1209;
+}
+.farewell[data-cause='LEFT'] {
+  --scene: url('/assets/departures/left.svg');
+}
+@media (max-width: 500px) {
+  .table .bar > div:last-child {
+    gap: 3px;
+    justify-content: center;
+  }
+  .table .bar button[title]:has(> svg:only-child),
+  .table .bar button[title]:has(> svg + span) {
+    width: 31px;
+    padding: 0;
+  }
+  .table .bar .role-badge {
+    max-width: 105px;
+    font-size: 12px;
+  }
+  .vote-current {
+    font-size: 0.8rem;
+  }
+}

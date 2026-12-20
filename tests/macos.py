@@ -56,6 +56,9 @@ def run_app(app, home, previous):
             links = json.loads(request(base, '/api/create', info['settings']))
         assert b'<!doctype html>' in request(base, '/play/' + links['id'])
         if previous:
+            # The second start uses the saved room and the exact signed application.
+            subprocess.run(['node', 'tests/duplex.mjs'], check=True, timeout=210,
+                           env=dict(os.environ, BASE_URL=base, DUPLEX_RECENT='1'))
             proc.terminate()
         else:
             request(base, '/api/stop', {})

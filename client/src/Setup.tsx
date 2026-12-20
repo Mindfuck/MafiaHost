@@ -29,6 +29,8 @@ import { QRCodeSVG } from 'qrcode.react'
 import { Brand, Modal } from './main'
 import {
   modes,
+  scenes,
+  tiePolicies,
   phases,
   presets,
   preset,
@@ -376,14 +378,25 @@ function TunnelGuide({ port = 3000 }: { port?: number }) {
     </div>
   )
 }
-function Help({ port }: { port?: number }) {
+function Help({
+  port,
+  height,
+  media,
+}: {
+  port?: number
+  height: Settings['obsHeight']
+  media?: Health['mediaPorts']
+}) {
   return (
     <article>
       <h3>1. Запуск</h3>
       <p>
-        Розпакуйте весь архів в окрему теку та запустіть MafiaHost.exe. Дозвольте LiveKit доступ у
-        брандмауері. Дочекайтеся зелених індикаторів і перевірте камеру з іншої мережі. Для прямого
-        зв’язку потрібен доступ до UDP 7882 або TCP 7881. HTTPS-тунель передає сайт і сигналізацію.
+        Відкрийте MafiaHost.app на Mac, MafiaHost.exe на Windows або MafiaHost на Linux. Дозвольте
+        LiveKit доступ у брандмауері. Дочекайтеся зелених індикаторів і перевірте камеру з іншої мережі.
+        Для прямого зв’язку потрібен доступ до UDP {media?.udp ?? 7882} або TCP {media?.tcp ?? 7881}.
+        HTTPS-тунель передає сайт і сигналізацію. На Mac перевірте дозвіл на локальну мережу для
+        застосунку й браузера та вхідні з’єднання LiveKit. Якщо лобі відкрилось, а медіа немає, натисніть
+        «Перевірити з’єднання» у верхній панелі.
       </p>
       <h3>2. Постійна адреса гри</h3>
       <TunnelGuide port={port} />
@@ -395,8 +408,8 @@ function Help({ port }: { port?: number }) {
       </p>
       <h3>4. OBS Studio</h3>
       <p>
-        Додайте джерело «Браузер», вставте приватне посилання сцени, задайте 1920 × 1080 і 60 FPS.
-        Увімкніть «Керувати аудіо через OBS». Надсилайте гостям лише перше посилання.
+        Додайте джерело «Браузер», вставте приватне посилання сцени, задайте {scenes[height]} × {height}{' '}
+        і 60 FPS. Увімкніть «Керувати аудіо через OBS». Надсилайте гостям лише перше посилання.
       </p>
       <h3>5. Власне оформлення</h3>
       <p>
@@ -517,7 +530,8 @@ export default function Setup() {
   }, [h, busy, step, ready, delayed])
   const settings = Object.keys(s.roles) as (keyof Settings['roles'])[]
   const civilians = s.seats - Object.values(s.roles).reduce((a, b) => a + b, 0)
-  const validTime = Number.isInteger(s.voteSeconds) && s.voteSeconds >= 1 && s.voteSeconds <= 120
+  const validTime =
+    s.sequential || (Number.isInteger(s.voteSeconds) && s.voteSeconds >= 1 && s.voteSeconds <= 120)
   const validRoles =
     civilians >= 0 && s.roles.mafia + s.roles.don >= 1 && 2 * (s.roles.mafia + s.roles.don) < s.seats
   const valid = validRoles && validTime
@@ -574,7 +588,9 @@ export default function Setup() {
     {
       icon: Video,
       title: 'Медіасервер LiveKit',
-      sub: 'Відео та звук у реальному часі',
+      sub: h?.mediaPorts
+        ? 'Медіасервер · UDP ' + h.mediaPorts.udp + ' · TCP ' + h.mediaPorts.tcp
+        : 'Відео та звук у реальному часі',
       ok: h?.live,
       status: 'Підключено',
       bad: elapsed < 90 ? 'Запускається…' : 'Перевірте LiveKit',
@@ -812,8 +828,9 @@ export default function Setup() {
                   </button>
                 ))}
                 <small>
-                  Після перезапуску таймер на паузі. Якщо адреса змінилася, у пульті відкрийте картку
-                  відсутнього гравця й скопіюйте приватне посилання.
+                  Після перезапуску промова повернеться на паузі. Час голосування продовжує спливати.
+                  Якщо адреса змінилася, у пульті відкрийте картку відсутнього гравця й скопіюйте
+                  приватне посилання.
                 </small>
               </details>
             )}
@@ -869,7 +886,7 @@ export default function Setup() {
                     <Hint
                       text={
                         f === 'dayMode'
-                          ? 'Гравці голосують самі, підтверджують пропозицію або ведучий вносить голоси вручну. Час на всі голоси спільний.'
+                          ? 'Гравці голосують самі, підтверджують пропозицію або ведучий вносить голоси вручну. За почергового голосування ведучий теж обирає лише поточного підозрюваного.'
                           : 'Гравці обирають самі або підтверджують пропозицію ведучого. Уночі немає таймера. Завершує хід ведучий.'
                       }
                     />
@@ -980,15 +997,66 @@ export default function Setup() {
               </summary>
               <h3>День і голосування</h3>
               <div className="fields">
-                {numberInput('voteSeconds', 'Голосування, секунд', 1, 120)}
+                <label>
+                  Порядок голосування
+                  <Select
+                    aria-label="Порядок голосування"
+                    value={s.sequential ? 'each' : 'all'}
+                    onChange={(e) =>
+                      update({
+                        sequential: e.target.value === 'each',
+                        voteSeconds: validTime ? s.voteSeconds : 5,
+                      })
+                    }
+                  >
+                    <option value="all">За всіх одночасно</option>
+                    <option value="each">За кожного по черзі</option>
+                  </Select>
+                </label>
+                {s.sequential ? (
+                  <label>
+                    Час на підозрюваного
+                    <Select
+                      aria-label="Час на підозрюваного"
+                      value={s.candidateSeconds}
+                      onChange={(e) => update({ candidateSeconds: +e.target.value })}
+                    >
+                      {[3, 4, 5].map((n) => (
+                        <option key={n} value={n}>
+                          {n} с
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : (
+                  numberInput('voteSeconds', 'Голосування, секунд', 1, 120)
+                )}
+                <label>
+                  Повторна нічия
+                  <Select
+                    aria-label="Повторна нічия"
+                    value={s.tiePolicy}
+                    onChange={(e) => update({ tiePolicy: e.target.value as Settings['tiePolicy'] })}
+                  >
+                    {Object.entries(tiePolicies).map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              </div>
+              <div className="fields">
                 {option('mustNominate')}
                 {option('reveal')}
               </div>
               {!validTime && <p className="alert">Вкажіть ціле число від 1 до 120 секунд.</p>}
               <p className="rule-note">
-                Після самозахисту ведучий дає час на рішення й запускає таймер. Пропущені голоси отримає
-                останній виставлений. Якщо підозрюваний один, ведучий підтверджує виключення без
-                голосування.
+                {s.sequential
+                  ? 'У порядку висунення кожен підозрюваний отримує окремий таймер. Голос можна віддати лише раз, за підсвіченого гравця.'
+                  : 'Після самозахисту ведучий запускає спільний таймер. До закінчення часу голос можна змінити.'}{' '}
+                Пропущені голоси отримає останній виставлений. За першої нічиєї — перестрілка й
+                переголосування. Імунітет діє в обох турах.
               </p>
               <h3>Нічні дії</h3>
               <div className="fields">
@@ -1089,7 +1157,8 @@ export default function Setup() {
               </p>
             )}
             <p>
-              OBS Studio → Джерела → Браузер → 1920 × 1080, 60 FPS. Увімкніть керування аудіо через OBS.
+              OBS Studio → Джерела → Браузер → {scenes[links.obsHeight ?? s.obsHeight]} ×{' '}
+              {links.obsHeight ?? s.obsHeight}, 60 FPS. Увімкніть керування аудіо через OBS.
             </p>
           </section>
         )}
@@ -1152,10 +1221,27 @@ export default function Setup() {
               </button>
             </>
           ) : dialog === 'help' ? (
-            <Help port={h?.port} />
+            <Help
+              port={h?.port}
+              height={step >= 2 ? (links?.obsHeight ?? s.obsHeight) : s.obsHeight}
+              media={h?.mediaPorts}
+            />
           ) : (
-            <div className="center">
-              <QRCodeSVG value={dialog} marginSize={4} size={256} />
+            <div className="room-qr">
+              <QRCodeSVG value={dialog} marginSize={4} size={448} level="M" title="QR-код кімнати" />
+              <strong>
+                {dialog === links?.play
+                  ? 'Для гостей'
+                  : dialog === links?.host
+                    ? 'Приватний пульт ведучого'
+                    : 'Приватна сцена OBS'}
+              </strong>
+              {dialog !== links?.play && <small>Не показуйте цей код гравцям і в ефірі.</small>}
+              {dialog.startsWith('http://127.0.0.1') && (
+                <small className="warn">
+                  Це локальна адреса. Для входу з телефона потрібне публічне посилання.
+                </small>
+              )}
             </div>
           )}
         </Modal>

@@ -53,6 +53,8 @@ try {
     { type: 'theme', value: 'halloween' },
     { type: 'lock', value: true },
     { type: 'remove', seat: 1 },
+    { type: 'leave', seat: 1, value: 'LOBBY' },
+    { type: 'leave', value: 'SPEECH' },
   ]) {
     const warning = event(second.socket, 'warning')
     second.socket.emit('act', payload)
