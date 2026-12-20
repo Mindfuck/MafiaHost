@@ -133,6 +133,7 @@ try {
   await obs.waitForFunction(() => document.querySelectorAll('.identity .caption .art').length === 7)
   await shot(obs, 'obs-roles')
   await close(panel)
+  await panel.getByTitle('Увімкнути музику для всіх').click()
   await panel.getByTitle('Вимкнути музику для всіх').click()
   await panel.getByTitle('Увімкнути музику для всіх').waitFor()
   await panel.getByText('Почати промови').click()

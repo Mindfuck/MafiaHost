@@ -1,3 +1,4 @@
+import { rules } from './rules'
 import { Select } from './Select'
 import { useEffect, useState } from 'react'
 import {
@@ -428,6 +429,22 @@ function probeTurn(n: Network) {
       .catch(() => done(false))
   })
 }
+function Hint({ text }: { text: string }) {
+  return (
+    <button
+      type="button"
+      className="rule-hint"
+      aria-label={text}
+      onClick={(e) => e.currentTarget.focus()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') e.currentTarget.blur()
+      }}
+    >
+      <Info />
+      <span role="tooltip">{text}</span>
+    </button>
+  )
+}
 export default function Setup() {
   const [step, go] = useState(0),
     [h, health] = useState<Health>(),
@@ -500,8 +517,10 @@ export default function Setup() {
   }, [h, busy, step, ready, delayed])
   const settings = Object.keys(s.roles) as (keyof Settings['roles'])[]
   const civilians = s.seats - Object.values(s.roles).reduce((a, b) => a + b, 0)
-  const valid =
+  const validTime = Number.isInteger(s.voteSeconds) && s.voteSeconds >= 1 && s.voteSeconds <= 120
+  const validRoles =
     civilians >= 0 && s.roles.mafia + s.roles.don >= 1 && 2 * (s.roles.mafia + s.roles.don) < s.seats
+  const valid = validRoles && validTime
   function next() {
     if (step === 1)
       void run(async () => {
@@ -516,22 +535,17 @@ export default function Setup() {
     if (i === 0) void run(() => refresh())
     go(i)
   }
-  const questions = {
-    peaceful: 'Перша ніч лише для знайомства',
-    reveal: 'Показувати ролі вибулих',
-    mustNominate: 'Перший промовець зобов’язаний висунути підозрюваного',
-    allowPass: 'Мафія може відмовитися від пострілу',
-    selfHeal: 'Лікар може врятувати себе',
-    spoilers: 'OBS · ролі вдень і у фіналі',
-    obsNight: 'OBS · ролі, ходи й перевірки вночі',
-    effects: 'Анімації й переходи',
-    sfx: 'Звукові ефекти',
-    music: 'Фонова музика',
-    compat: 'Лише H.264',
-  }
-  const fields = Object.keys(questions) as (keyof typeof questions)[]
+  const option = (k: keyof typeof rules) => (
+    <div className="row rule-option" key={k}>
+      <label className="row">
+        <input type="checkbox" checked={s[k]} onChange={() => update({ [k]: !s[k] })} />
+        {rules[k][0]}
+      </label>
+      <Hint text={rules[k][1]} />
+    </div>
+  )
   const numberInput = (
-    field: 'seats' | 'fouls' | 'speech' | 'selfHealLimit',
+    field: 'seats' | 'fouls' | 'speech' | 'selfHealLimit' | 'voteSeconds',
     label: string,
     min: number,
     max: number,
@@ -542,6 +556,7 @@ export default function Setup() {
         type="number"
         min={min}
         max={max}
+        placeholder={min === 0 ? '0' : undefined}
         value={s[field] || ''}
         onChange={(e) => update({ [field]: Number(e.target.value) })}
       />
@@ -848,9 +863,22 @@ export default function Setup() {
               {numberInput('speech', 'Промова, секунд', 10, 600)}
               {numberInput('fouls', 'Ліміт фолів', 1, 4)}
               {(['dayMode', 'nightMode'] as const).map((f) => (
-                <label key={f}>
-                  {f === 'dayMode' ? 'Голосування вдень' : 'Дії вночі'}
-                  <Select value={s[f]} onChange={(e) => update({ [f]: e.target.value })}>
+                <div className="mode-picker" key={f}>
+                  <div className="row between">
+                    {f === 'dayMode' ? 'Голосування вдень' : 'Дії вночі'}
+                    <Hint
+                      text={
+                        f === 'dayMode'
+                          ? 'Гравці голосують самі, підтверджують пропозицію або ведучий вносить голоси вручну. Час на всі голоси спільний.'
+                          : 'Гравці обирають самі або підтверджують пропозицію ведучого. Уночі немає таймера. Завершує хід ведучий.'
+                      }
+                    />
+                  </div>
+                  <Select
+                    aria-label={f === 'dayMode' ? 'Голосування вдень' : 'Дії вночі'}
+                    value={s[f]}
+                    onChange={(e) => update({ [f]: e.target.value })}
+                  >
                     {Object.entries(modes)
                       .filter(([k]) => f === 'dayMode' || k !== 'HOST_MANUAL')
                       .map(([k, v]) => (
@@ -859,7 +887,7 @@ export default function Setup() {
                         </option>
                       ))}
                   </Select>
-                </label>
+                </div>
               ))}
               <label>
                 Якість відео
@@ -904,7 +932,7 @@ export default function Setup() {
                 )}
               </div>
             )}
-            <details open={!valid}>
+            <details open={!validRoles}>
               <summary>
                 <Users />
                 Склад ролей <small>Мирні · {civilians}</small>
@@ -925,7 +953,7 @@ export default function Setup() {
                 ))}
               </div>
             </details>
-            {!valid && (
+            {!validRoles && (
               <p className="alert">
                 Зменште кількість спецролей або змініть кількість місць. Потрібна принаймні одна мафія,
                 разом з Доном їх має бути менше половини.
@@ -947,17 +975,40 @@ export default function Setup() {
               <summary>
                 <SlidersHorizontal />
                 Правила, звук та оформлення
+                {!validTime && <small className="alert">Перевірте час голосування</small>}
                 <ChevronDown className="end" />
               </summary>
+              <h3>День і голосування</h3>
               <div className="fields">
+                {numberInput('voteSeconds', 'Голосування, секунд', 1, 120)}
+                {option('mustNominate')}
+                {option('reveal')}
+              </div>
+              {!validTime && <p className="alert">Вкажіть ціле число від 1 до 120 секунд.</p>}
+              <p className="rule-note">
+                Після самозахисту ведучий дає час на рішення й запускає таймер. Пропущені голоси отримає
+                останній виставлений. Якщо підозрюваний один, ведучий підтверджує виключення без
+                голосування.
+              </p>
+              <h3>Нічні дії</h3>
+              <div className="fields">
+                {option('peaceful')}
+                {option('allowPass')}
+                {option('selfHeal')}
                 {s.selfHeal &&
-                  numberInput('selfHealLimit', 'Самолікування за гру · 0 без обмежень', 0, 99)}
-                {fields.map((k) => (
-                  <label className="row" key={k}>
-                    <input type="checkbox" checked={s[k]} onChange={() => update({ [k]: !s[k] })} />
-                    {questions[k]}
-                  </label>
-                ))}
+                  numberInput('selfHealLimit', 'Самолікувань за гру · 0 без обмежень', 0, 99)}
+              </div>
+              <h3>Видимість в OBS та сумісність</h3>
+              <div className="fields">
+                {option('spoilers')}
+                {option('obsNight')}
+                {option('compat')}
+              </div>
+              <h3>Звук та оформлення</h3>
+              <div className="fields">
+                {option('music')}
+                {option('sfx')}
+                {option('effects')}
               </div>
               <div className="fields">
                 <label>

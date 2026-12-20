@@ -31,6 +31,7 @@ const close = (p) => p.getByRole('button', { name: 'Закрити', exact: true
 const room = {
   ...settings,
   seats: 5,
+  voteSeconds: 8,
   effects: false,
   dayMode: 'AUTO',
   peaceful: true,
@@ -170,8 +171,12 @@ try {
     await panel.getByText('Не чекати · ' + title, { exact: true }).click()
   }
   await panel.getByText('Слово №4').click()
-  await panel.getByText('Почати голосування').click()
-  await guest.locator('.options').getByText('3', { exact: true }).click()
+  await panel.getByText('Перейти до рішення').click()
+  await guest.locator('.verdict').getByText('Без вибору → №4').waitFor()
+  assert.equal(await guest.locator('.options').count(), 0)
+  await shot(guest, 'before-vote')
+  await panel.getByText('Почати голосування · 8 с').click()
+  await guest.locator('.stage [data-seat="3"].can-pick').click()
   a.emit('act', { type: 'pick', target: 3 })
   c.emit('act', { type: 'pick', target: 4 })
   d.emit('act', { type: 'pick', target: 3 })
@@ -181,7 +186,10 @@ try {
   await shot(guest, 'voting-phone')
   await fits(panel)
   await fits(guest)
-  await panel.getByText('Підрахувати голоси').click()
+  await panel.locator('.results').getByText('авто', { exact: true }).waitFor()
+  await guest.locator('.results').getByText('Проголосували 5/5').waitFor()
+  await shot(panel, 'results')
+  await shot(guest, 'results-phone')
   await panel.locator('[data-seat="3"] .farewell').waitFor()
   await guest.locator('[data-seat="3"] .farewell').waitFor()
   const ended = await panel.locator('.victor').count()

@@ -17,7 +17,9 @@ export const phases = {
   BUZZ: 'Балаган',
   SPEECH: 'Промови',
   DEFENSE: 'Самозахист',
+  DECIDE: 'Час на рішення',
   VOTE: 'Голосування',
+  RESULTS: 'Результати голосування',
   EXCLUSION: 'Виключення',
   DUEL: 'Перестрілка',
   MAFIA: 'Хід мафії',
@@ -43,7 +45,9 @@ export const introductions: Partial<Record<Phase, string>> = {
   DOCTOR: 'Знайомство з лікарем',
   MANIAC: 'Знайомство з маніяком',
 }
-export function phaseLabel(v: Pick<Game, 'phase' | 'speaker' | 'meeting'>) {
+export function phaseLabel(v: Pick<Game, 'phase' | 'speaker' | 'meeting' | 'outcome' | 'duel'>) {
+  if (v.phase === 'RESULTS' && v.outcome?.ballot === undefined) return 'Рішення ведучого'
+  if (v.phase === 'VOTE' && v.duel.length) return 'Переголосування'
   if (v.meeting) return introductions[v.phase] ?? phases[v.phase]
   if (v.speaker && (v.phase === 'SPEECH' || v.phase === 'DEFENSE'))
     return (v.phase === 'SPEECH' ? 'Промова' : 'Самозахист') + ' гравця №' + v.speaker
@@ -98,7 +102,7 @@ export const reactions = Object.keys(reactionLabels)
 export const reactionDuration = 4000
 export const reactionWait = 'Дочекайтесь завершення попередньої реакції'
 export function reactionPhase(phase: Phase) {
-  return ['DAY', 'BUZZ', 'SPEECH', 'DEFENSE', 'VOTE', 'DUEL'].includes(phase)
+  return ['DAY', 'BUZZ', 'SPEECH', 'DEFENSE', 'DECIDE', 'VOTE', 'RESULTS', 'DUEL'].includes(phase)
 }
 export function canReact(phase: Phase, player?: Player) {
   return (
@@ -141,6 +145,7 @@ export function preset(i = 0) {
     obsOnly1080: true,
     obsBar: 'large' as keyof typeof barSizes,
     obsHeight: 1080 as keyof typeof scenes,
+    voteSeconds: 5,
     dayMode: 'AUTO' as Mode,
     nightMode: 'AUTO' as Mode,
     fouls: 4,
@@ -155,7 +160,7 @@ export function preset(i = 0) {
     obsNight: false,
     effects: true,
     sfx: true,
-    music: true,
+    music: false,
     compat: false,
   }
 }
@@ -191,7 +196,15 @@ export interface Ballot {
   candidates: number[]
   votes: Record<number, number>
 }
+export interface NightStep {
+  actor: number
+  target?: number
+  kind: 'pick' | 'propose' | 'accept' | 'cancel' | 'clear'
+}
 export interface Game {
+  outcome?: { message: string; ballot?: number; tie?: boolean }
+  nightSteps?: NightStep[]
+  confirmed?: { phase: Phase; target: number; actors: number[]; at: number }
   draft?: number[]
   inspection?: Visit & { actor: number }
   ballots?: Ballot[]
@@ -243,6 +256,7 @@ export interface View extends Omit<
   history: Visit[]
   targetsByActor?: Record<number, number[]>
   dealOptions?: Role[]
+  winning?: boolean
   nextIssue?: string
   nextNight?: Phase
   nightSummary?: string[]
@@ -270,7 +284,7 @@ export function onAirRoles(phase: Phase, s: Settings) {
   return nights.includes(phase) || phase === 'WAKE' ? s.obsNight : s.spoilers
 }
 export function floorControl(phase: Phase) {
-  return ['SPEECH', 'DEFENSE', 'DUEL', 'VOTE'].includes(phase)
+  return ['SPEECH', 'DEFENSE', 'DUEL', 'DECIDE', 'VOTE', 'RESULTS'].includes(phase)
 }
 export function hasFloor(g: Pick<Game, 'phase' | 'speaker' | 'duel'>, seat: number) {
   return g.phase === 'DUEL' ? g.duel.includes(seat) : g.speaker === seat

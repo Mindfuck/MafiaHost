@@ -38,6 +38,7 @@ const count = z.int().min(0).max(14),
 export const settingsSchema = z
   .object({
     preset: z.int().min(0).max(2),
+    voteSeconds: z.int().min(1).max(120).default(5),
     speech: z.int().min(10).max(600),
     fouls: z.int().min(1).max(4),
     seats: z.int().min(4).max(15),
@@ -67,7 +68,7 @@ export const settingsSchema = z
     obsNight: flag.default(false),
     effects: flag,
     sfx: flag,
-    music: flag,
+    music: flag.default(false),
     compat: flag,
     theme: z.string().regex(/^[a-z0-9_-]{1,40}$/),
     accent: z.string().regex(/^#[a-f0-9]{6}$/i),
@@ -105,6 +106,8 @@ export const config = read('host-config', {
 config.settings = {
   ...preset(),
   ...config.settings,
+  // Before timed voting the wizard saved music on even without a user choice.
+  music: config.settings.voteSeconds !== undefined && !!config.settings.music,
   obsNight: config.settings.obsNight ?? config.settings.spoilers ?? false,
 }
 if (config.settings.nightMode === 'HOST_MANUAL') config.settings.nightMode = 'HOST_ASSISTED'

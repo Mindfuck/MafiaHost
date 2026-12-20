@@ -72,6 +72,18 @@ try {
   const setup = await open(base + '/setup')
   await setup.getByText('Підключено', { exact: true }).waitFor()
   await setup.getByText('Далі').click()
+  const rules = setup.locator('summary').filter({ hasText: 'Правила, звук та оформлення' })
+  await rules.click()
+  const seconds = setup.getByLabel('Голосування, секунд')
+  assert.equal(await seconds.inputValue(), String(settings.voteSeconds))
+  await seconds.fill('0')
+  await setup.getByText(/Вкажіть ціле число/).waitFor()
+  await seconds.fill('5')
+  await setup.getByLabel('Фонова музика', { exact: true }).waitFor()
+  await setup.locator('.rule-option').filter({ hasText: 'Вибулі бачать' }).locator('button').hover()
+  await setup.getByRole('tooltip').filter({ hasText: 'Живі гравці' }).waitFor()
+  await shot(setup, 'rules')
+  await rules.click()
   const video = setup.getByLabel('Якість відео')
   await video.selectOption('stream')
   const only = setup.getByLabel('1080p тільки для OBS')
@@ -103,7 +115,15 @@ try {
   }
   const create = async (s) =>
     fetch(base + '/api/create', { method: 'POST', headers, body: JSON.stringify(s) })
-  for (const invalid of [{ obsBar: 'huge' }, { obsHeight: 720 }, { quality: '4k' }, { obsOnly1080: 0 }])
+  for (const invalid of [
+    { voteSeconds: 0 },
+    { voteSeconds: 121 },
+    { voteSeconds: 1.5 },
+    { obsBar: 'huge' },
+    { obsHeight: 720 },
+    { quality: '4k' },
+    { obsOnly1080: 0 },
+  ])
     assert.equal((await create({ ...room, ...invalid })).status, 400)
   const links = await (await create(room)).json()
   async function join(name, user = 'play') {

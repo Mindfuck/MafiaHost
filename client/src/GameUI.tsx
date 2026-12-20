@@ -248,6 +248,30 @@ export function useSeatDrag(v: View, act: Act) {
   }
 }
 
+function Confirmed({ v }: { v: View }) {
+  const [expired, hide] = useState(false)
+  const choice = v.confirmed!
+  const left = 3600 - Math.max(0, v.serverTime - choice.at)
+  useEffect(() => {
+    const timer = setTimeout(() => hide(true), Math.max(0, left))
+    return () => clearTimeout(timer)
+  }, [left])
+  if (expired || left <= 0) return null
+  return (
+    <div
+      className={'decision-flash' + (v.settings.effects ? ' animate' : '')}
+      data-private
+      role="status"
+    >
+      <span>Ведучий підтвердив · {phases[choice.phase]}</span>
+      <strong>
+        {choice.actors.map((n) => '№' + n).join(', ')} →{' '}
+        {choice.target ? '№' + choice.target : 'Без пострілу'}
+      </strong>
+    </div>
+  )
+}
+
 export function Announcement({ v }: { v: View }) {
   const night = nights.includes(v.phase)
   const dark = night || v.phase === 'WAKE'
@@ -267,15 +291,16 @@ export function Announcement({ v }: { v: View }) {
       >
         <ScanEye />
         <span>
-          {phases[x.phase]} · №{x.actor} → №{x.target}
+          Ведучий підтвердив · {phases[x.phase]} · №{x.actor} → №{x.target}
         </span>
         <strong>{x.result}</strong>
       </section>
     )
   }
+  if (v.confirmed) return <Confirmed key={v.confirmed.at} v={v} />
   if (
     !v.settings.effects ||
-    ['LOBBY', 'GAME_OVER'].includes(v.phase) ||
+    ['LOBBY', 'GAME_OVER', 'VOTE', 'RESULTS', 'DECIDE'].includes(v.phase) ||
     (night && !active && !entry.change)
   )
     return null

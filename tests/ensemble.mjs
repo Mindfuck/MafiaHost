@@ -30,14 +30,12 @@ async function join(name, user = 'play') {
   const socket = io(base, { transports: ['websocket'], forceNew: true, reconnection: false })
   sockets.push(socket)
   socket.on('warning', (message) => warnings.push(message))
-  const result = await socket
-    .timeout(15000)
-    .emitWithAck('join', {
-      id: links.id,
-      name,
-      user,
-      token: user === 'play' ? '' : new URL(links[user]).hash.slice(1),
-    })
+  const result = await socket.timeout(15000).emitWithAck('join', {
+    id: links.id,
+    name,
+    user,
+    token: user === 'play' ? '' : new URL(links[user]).hash.slice(1),
+  })
   assert.ok(result.ticket, result.error)
   return socket
 }
@@ -104,7 +102,7 @@ try {
   const feed = page.locator('.night-feed')
   await feed.getByText(/Спокусниця №4/).waitFor()
   assert.deepEqual(received.sort(), [1, 2])
-  assert.equal(await page.locator('.tile.identity').count(), 15)
+  assert.equal(await page.locator('.tile.identity').count(), 11)
   assert.equal(await page.locator('.departed').count(), 4)
   act('pick', 4, undefined, 3)
   await feed.getByText('Пропозиція → №3').waitFor()
@@ -113,6 +111,9 @@ try {
   await shot(page, 'obs-escort')
   act('next')
   await feed.getByText(/Мафія №2/).waitFor()
+  await page.locator('.decision-flash').getByText('№4 → №3').waitFor()
+  sockets[1].emit('act', { type: 'pick', target: 2 })
+  await feed.getByText('→ №2', { exact: true }).waitFor()
   sockets[1].emit('act', { type: 'pick', target: 5 })
   sockets[2].emit('act', { type: 'pick', target: 5 })
   await page.waitForFunction(
@@ -120,16 +121,26 @@ try {
       document.querySelectorAll('.night-feed b').length === 2 &&
       [...document.querySelectorAll('.night-feed b')].every((x) => x.innerText.includes('№5')),
   )
+  await page.locator('.night-trace').getByText('Вибір · №1 → №2').waitFor()
+  await page.locator('.night-trace').getByText('Вибір · №1 → №5').waitFor()
+  await page.locator('.decision-flash').waitFor({ state: 'hidden' })
   await shot(page, 'obs-night')
   act('next')
   await feed.getByText(/Дон №1/).waitFor()
+  await page.locator('.decision-flash').getByText('№1, №2 → №5').waitFor()
+  await shot(page, 'confirmed')
   act('pick', 1, undefined, 3)
   act('accept', 1, undefined, 3)
   act('next')
   await page.locator('.inspection strong').filter({ hasText: 'Шериф' }).waitFor()
   act('obsNight')
   await page.locator('.inspection').waitFor({ state: 'hidden' })
-  assert.equal(await page.locator('.tile.identity,.active-turn,.turn-tag,.night-feed').count(), 0)
+  assert.equal(
+    await page
+      .locator('.tile.identity,.active-turn,.turn-tag,.night-feed,.decision-flash,.night-trace')
+      .count(),
+    0,
+  )
   act('obsNight')
   await page.locator('.inspection').waitFor()
   for (const [actor, target] of [
@@ -154,6 +165,9 @@ try {
   await page.locator('.daybreak').waitFor()
   await page.waitForFunction(() => window.exits.length > 0)
   assert.deepEqual(await page.evaluate(() => window.exits), ['6'])
+  const stamp = page.locator('[data-seat="6"] [data-departing]')
+  assert.match(await stamp.getAttribute('data-departing'), /№6 · Вбито вночі/)
+  assert.equal(await stamp.evaluate((el) => getComputedStyle(el, '::after').animationName), 'exit-seal')
   assert.equal(await page.locator('.tile.identity,.night-feed').count(), 0)
   act('status', 6, 'DEAD')
   act('theme', undefined, 'halloween')

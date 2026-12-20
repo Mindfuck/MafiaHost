@@ -102,7 +102,7 @@ try {
   await guest.locator('[data-seat="3"].proposed').waitFor()
   const next = host.getByText(/Підтвердити →/)
   assert.ok(await next.isDisabled())
-  await guest.locator('.proposal button').first().tap()
+  await guest.locator('[data-seat="3"].proposed.can-pick').tap()
   await tile(3).locator('.turn-tag').filter({ hasText: 'Обрано' }).waitFor()
   await next.click()
   await guest.locator('.phase').getByText('Перевірка Дона').waitFor()

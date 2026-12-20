@@ -4,7 +4,7 @@ import { Server, type Socket } from 'socket.io'
 import { z } from 'zod'
 import { existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { apply, check, exclude, lobby, project } from './game'
+import { apply, check, closeVote, exclude, lobby, project } from './game'
 import { media } from './media'
 import { registerReports } from './reportRoutes'
 import { registerUpdates } from './updates'
@@ -169,6 +169,33 @@ setInterval(() => {
     if (failed !== r.saveError) r.notify()
   }
 }, 5000).unref()
+// These timers are transient. Only the absolute deadline is persisted.
+// Every command rechecks the deadline in case the process was asleep.
+const ballotTimers = new WeakMap<Room, { end: number; handle: NodeJS.Timeout }>()
+function watchVote(r: Room) {
+  const old = ballotTimers.get(r)
+  const end = r.game.phase === 'VOTE' ? r.game.timer.end : 0
+  if (old && (old.end !== end || end <= Date.now())) {
+    clearTimeout(old.handle)
+    ballotTimers.delete(r)
+  }
+  if (!end || ballotTimers.has(r)) return false
+  if (closeVote(r.game, r.settings)) {
+    persist(r)
+    r.notify()
+    void lk.sync(r)
+    return true
+  }
+  const handle = setTimeout(
+    () => {
+      ballotTimers.delete(r)
+      watchVote(r)
+    },
+    Math.max(1, end - Date.now()),
+  ).unref()
+  ballotTimers.set(r, { end, handle })
+  return false
+}
 function room(id: string, init?: RecordData) {
   check(/^[a-f0-9]{12}$/.test(id), 'Некоректне посилання')
   const existing = rooms.get(id)
@@ -181,7 +208,16 @@ function room(id: string, init?: RecordData) {
     obsNight: stored.settings.obsNight ?? stored.settings.spoilers ?? false,
   }
   if (stored.settings.nightMode === 'HOST_MANUAL') stored.settings.nightMode = 'HOST_ASSISTED'
-  if (!init && stored.game.timer.end) {
+  let persistLegacyVote = false
+  if (!init && stored.game.phase === 'VOTE') {
+    if (!stored.game.timer.end || stored.game.timer.seconds !== stored.settings.voteSeconds) {
+      stored.game.timer = {
+        end: Date.now() + stored.settings.voteSeconds * 1000,
+        seconds: stored.settings.voteSeconds,
+      }
+      persistLegacyVote = true
+    }
+  } else if (!init && stored.game.timer.end) {
     const timer = stored.game.timer
     timer.seconds = Math.max(0, Math.ceil((timer.end - (stored.savedAt || Date.now())) / 1000))
     timer.end = 0
@@ -213,8 +249,8 @@ function room(id: string, init?: RecordData) {
           id,
           resetAt: r.resetAt,
           codec,
-          undo: seat === 0 && !!r.past.length,
-          redo: seat === 0 && !!r.future.length,
+          undo: seat === 0 && r.game.phase !== 'VOTE' && !!r.past.length,
+          redo: seat === 0 && r.game.phase !== 'VOTE' && !!r.future.length,
           mediaError: r.error,
           frames: r.frames,
           saveError: seat === 0 && r.saveError,
@@ -226,6 +262,8 @@ function room(id: string, init?: RecordData) {
     },
   }
   rooms.set(id, r)
+  if (persistLegacyVote) persist(r)
+  watchVote(r)
   return r
 }
 function revokedSeats(r: Room) {
@@ -471,6 +509,10 @@ io.on('connection', (sock) => {
     }
     try {
       const a = command.parse(payload)
+      if (watchVote(r) && ['next', 'pick', 'accept', 'cancel', 'clear'].includes(a.type))
+        throw Error('Час голосування минув')
+      if (r.game.phase === 'VOTE')
+        check(!['undo', 'redo'].includes(a.type), 'Дочекайтеся завершення голосування')
       if (a.type === 'newGame') {
         check(me === 0 && r.game.phase === 'GAME_OVER' && a.value === true)
         return newGame(r)
@@ -613,13 +655,16 @@ io.on('connection', (sock) => {
         apply(g, settings, me, a)
         // Once dealt cards are shown, undo must not reopen the role draft.
         if (r.game.phase === 'DEAL' && g.phase !== 'DEAL') r.past = []
-        else r.past.push(snapshot(r))
+        // A timed ballot is a single undo step. Undo returns to deliberation,
+        // never to a partially counted ballot with an expired deadline.
+        else if (r.game.phase !== 'VOTE') r.past.push(snapshot(r))
         if (r.past.length > 100) r.past.shift()
         r.future = []
         r.game = g
         r.settings = settings
         if (g.phase !== 'LOBBY') r.locked = true
       }
+      if (watchVote(r)) return
       persist(r)
       r.notify()
       void lk.sync(r)

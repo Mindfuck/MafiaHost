@@ -115,7 +115,9 @@ function Tile({
   const Icon = cause
   const extra = v.interjection === p.seat
   const offer = (extra ? 'Завершити репліку' : 'Дати репліку') + ' · №' + p.seat
-  const votes = Object.values(v.votes).filter((x) => x === p.seat).length
+  const ballot = v.outcome?.ballot
+  const choices = ballot === undefined ? v.votes : (v.ballots?.[ballot]?.votes ?? {})
+  const votes = Object.values(choices).filter((x) => x === p.seat).length
   const obs = v.user === 'broadcast',
     host = p.seat === 0
   const out = !alive(p),
@@ -134,15 +136,20 @@ function Tile({
       v.speaker === p.seat ||
       (v.phase === 'DUEL' && v.duel.includes(p.seat)))
   const options = director ? v.targetsByActor?.[who] : v.targets
+  const voting = v.phase === 'VOTE'
+  const mode = voting ? v.settings.dayMode : v.settings.nightMode
+  const accept = !director && v.pending[who] === p.seat
   const pick =
-    night &&
+    (night || voting) &&
+    !obs &&
     !host &&
     !out &&
-    (director || (v.settings.nightMode === 'AUTO' && v.pending[who] === undefined)) &&
+    (director || accept || (mode === 'AUTO' && v.pending[who] === undefined)) &&
     options?.includes(p.seat)
-  const pending = night && (obs ? Object.values(v.pending).includes(p.seat) : v.pending[who] === p.seat)
+  const pending =
+    (night || voting) && (obs ? Object.values(v.pending).includes(p.seat) : v.pending[who] === p.seat)
   const selected =
-    night &&
+    (night || (voting && !obs)) &&
     (v.inspection?.target === p.seat ||
       (obs &&
         Object.entries(v.actions).some(
@@ -154,8 +161,7 @@ function Tile({
     !host &&
     !out &&
     (director || ((v.phase === 'DAY' || v.speaker === v.me) && canAnnotate(v))) &&
-    p.seat !== (director ? v.speaker : v.me) &&
-    !v.nominees.includes(p.seat)
+    p.seat !== (director ? v.speaker : v.me)
   const movable = director && !host && (v.phase === 'LOBBY' || v.draft?.includes(p.seat))
   const own = v.players.find((x) => x.seat === v.me)
   const visits = v.history.filter((x) => x.target === p.seat)
@@ -202,7 +208,7 @@ function Tile({
       }}
       onClick={(e) => {
         if ((e.target as Element).closest('button')) return
-        if (pick) act('pick', { seat: who, target: p.seat })
+        if (pick) act(accept ? 'accept' : 'pick', { seat: who, target: p.seat })
         else if (nominate) act('nominate', { target: p.seat })
         else edit()
       }}
@@ -327,9 +333,12 @@ function Tile({
               {p.name}
             </b>
           )}
-          {v.phase === 'VOTE' && !!v.votes[p.seat] && (
-            <em className="cast-vote">→ №{v.votes[p.seat]}</em>
+          {out && !p.role && last?.result === 'Мафія' && (
+            <em data-private data-role="mafia">
+              Мафія
+            </em>
           )}
+          {!!choices[p.seat] && <em className="cast-vote">→ №{choices[p.seat]}</em>}
           {p.role && (!obs || reveal) && (
             <em data-private data-role={p.role}>
               {reveal && <Art role={p.role} seat={p.seat} theme={v.settings.theme} />}
@@ -454,7 +463,7 @@ export function Grid({
     for (const p of v.players) {
       if (alive(p) || !old.some((o) => o.seat === p.seat && alive(o))) continue
       const exit = stage.current?.querySelector('[data-seat="' + p.seat + '"] :is(.farewell, .on-air)')
-      exit?.setAttribute('data-departing', '')
+      exit?.setAttribute('data-departing', '№' + p.seat + ' · ' + statuses[p.status])
     }
   }, [v.players, v.settings.effects, v.phase])
   const { hover, gestures } = useSeatDrag(v, act)

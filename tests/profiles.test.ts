@@ -12,7 +12,7 @@ test('only living players can react in the six daytime phases', () => {
   for (const phase of Object.keys(phases) as Phase[]) {
     assert.equal(
       canReact(phase, p),
-      ['DAY', 'SPEECH', 'DEFENSE', 'BUZZ', 'VOTE', 'DUEL'].includes(phase),
+      ['DAY', 'SPEECH', 'DEFENSE', 'BUZZ', 'DECIDE', 'VOTE', 'RESULTS', 'DUEL'].includes(phase),
       phase,
     )
     assert.ok(!canReact(phase, { ...p, status: 'ELIMINATED_VOTE' }))

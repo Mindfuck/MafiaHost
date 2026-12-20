@@ -57,6 +57,7 @@ import {
   type View,
 } from '../../shared/model'
 import { BroadcastViewport, SceneSettings, SeasonTrim } from './Scene'
+import { rules } from './rules'
 import { BallotHistory, LiveVotes } from './Ballots'
 import { Composition, SwapRoles, Announcement, Finale } from './GameUI'
 import { useOutputDevice } from './output'
@@ -78,12 +79,35 @@ const names = {
   DAY: 'Почати промови',
   BUZZ: 'Почати промови',
   SPEECH: 'Наступний',
-  VOTE: 'Підрахувати голоси',
-  DUEL: 'Переголосувати',
+  DUEL: 'Перейти до рішення',
   DAWN: 'Почати день',
   GAME_OVER: 'Фінал',
 }
 const label = (n: number | undefined) => (n === 0 ? 'Без пострілу' : n ? '№' + n : '…')
+const stepNames = {
+  propose: 'Пропозиція',
+  accept: 'Підтверджено',
+  cancel: 'Відхилено',
+  pick: 'Вибір',
+  clear: 'Скинуто',
+}
+function NightTrace({ v }: { v: View }) {
+  const steps = v.nightSteps
+  if (!steps?.length) return null
+  return (
+    <div className="night-trace" data-private aria-label="Перебіг ходу">
+      {steps
+        .slice(-6)
+        .reverse()
+        .map((step, i) => (
+          <span key={i}>
+            {stepNames[step.kind]} · №{step.actor}
+            {step.target !== undefined && ' → ' + label(step.target)}
+          </span>
+        ))}
+    </div>
+  )
+}
 function NightFeed({ v }: { v: View }) {
   if (!v.settings.obsNight || v.inspection) return null
   if (v.nightSummary?.length)
@@ -233,6 +257,19 @@ function Choice({
 }
 
 function nextLabel(v: View) {
+  if (v.phase === 'DECIDE') {
+    if (!v.nominees.length) return 'Почати ніч'
+    if (v.nominees.length === 1) return 'До виключення №' + v.nominees[0]
+    return (
+      (v.duel.length ? 'Переголосувати' : 'Почати голосування') + ' · ' + v.settings.voteSeconds + ' с'
+    )
+  }
+  if (v.phase === 'RESULTS')
+    return v.winning
+      ? 'Завершити гру'
+      : v.outcome?.tie && v.duel.length > 1
+        ? 'Почати перестрілку'
+        : 'Почати ніч'
   if (v.meeting)
     return v.nextNight
       ? 'Далі → ' + introductions[v.nextNight]
@@ -251,7 +288,7 @@ function nextLabel(v: View) {
     if (another) return 'Слово №' + another
     if (!v.nominees.length) return 'Почати ніч'
     if (v.phase === 'SPEECH') return 'Почати самозахист'
-    return v.nominees.length === 1 ? 'До виключення №' + v.nominees[0] : 'Почати голосування'
+    return v.nominees.length === 1 ? 'До виключення №' + v.nominees[0] : 'Перейти до рішення'
   }
   if (v.phase === 'CHECK') return v.nextNight ? 'Далі → ' + phases[v.nextNight] : 'Розбудити місто'
   if (v.phase === 'DON' || v.phase === 'SHERIFF') return 'Підтвердити й показати результат'
@@ -928,11 +965,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
       if (
         e.code === 'Space' &&
         !nights.includes(v!.phase) &&
-        !['WAKE', 'EXCLUSION'].includes(v!.phase)
+        !['WAKE', 'EXCLUSION', 'DECIDE', 'RESULTS', 'VOTE', 'DEAL', 'LOBBY', 'GAME_OVER'].includes(
+          v!.phase,
+        )
       ) {
         e.preventDefault()
         act('timer')
-      } else if (e.code === 'KeyN' && !v?.restore) act('next')
+      } else if (e.code === 'KeyN' && !v?.restore && v?.phase !== 'VOTE') act('next')
       else if (e.code === 'KeyZ' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         act(e.shiftKey ? 'redo' : 'undo')
@@ -992,7 +1031,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
     ['OBS', obsLink.current],
   ]
   const untimed =
-    v.phase === 'EXCLUSION' || night || v.phase === 'WAKE' || v.phase === 'DEAL' || v.phase === 'LOBBY'
+    ['EXCLUSION', 'DECIDE', 'RESULTS'].includes(v.phase) ||
+    night ||
+    v.phase === 'WAKE' ||
+    v.phase === 'DEAL' ||
+    v.phase === 'LOBBY'
   const first =
     v.settings.mustNominate && v.phase === 'SPEECH' && v.first === v.speaker && !v.firstNomination
   const prompt =
@@ -1009,8 +1052,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
         ? 'Ніч ' + (v.nightNumber || v.day)
         : 'День ' + v.day
   const floorLabel = v.openFloor ? 'Вільна розмова' : v.interjection ? 'Репліка №' + v.interjection : ''
-  const restrict =
-    v.phase === 'VOTE' ? 'Тиша на голосуванні' : v.phase === 'DUEL' ? 'Лише дуелянти' : 'Лише промовець'
+  const restrict = ['VOTE', 'DECIDE', 'RESULTS'].includes(v.phase)
+    ? 'Тиша за столом'
+    : v.phase === 'DUEL'
+      ? 'Лише дуелянти'
+      : 'Лише промовець'
   const activePlayers = v.players.filter((p) => p.seat && alive(p))
   const blockedMedia = (me?.muted || me?.hidden) && v.broadcasting
   const myMic = !!inputs.audio.track
@@ -1189,7 +1235,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
         </div>
       )}
       {obs && <NightFeed v={v} />}
-      {v.phase === 'VOTE' && <LiveVotes v={v} />}
+      {(host || obs) && <NightTrace v={v} />}
+      <LiveVotes v={v} seconds={seconds} />
       {final && !obs && summary ? (
         <Summary v={v} award={(seat) => act('mvp', { seat })} />
       ) : (
@@ -1432,7 +1479,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 {v.phase === 'LOBBY' && !v.restore && (
                   <button onClick={() => act('manualDeal')}>Роздати ролі по черзі</button>
                 )}
-                {!final && !v.restore && (
+                {!final && !v.restore && v.phase !== 'VOTE' && (
                   <>
                     {!untimed && (
                       <>
@@ -1582,7 +1629,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
                   <p>
                     Під час промови кнопка з бульбашкою на картці дає репліку до кінця ходу. «Дати слово
                     всім» діє на промовах, захисті, перестрілці й голосуванні до повторного натискання.
-                    Після ночі можна запустити хвилину балагану. Ви самі починаєте промови, коли готові.
+                    Після самозахисту дайте час на рішення і запустіть голосування. За{' '}
+                    {v.settings.voteSeconds} с сервер зарахує пропущені голоси останньому виставленому.
+                    Результати залишаться на столі до вашої команди. Після ночі можна запустити хвилину
+                    балагану. Ви самі починаєте промови, коли готові.
                   </p>
                   <p>
                     Відкрийте меню картки, щоб змінити фоли, статус або надати імунітет до ночі. Уночі
@@ -1707,17 +1757,15 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     <button onClick={() => normalize(!balance)}>
                       {balance && <Check />} Вирівняти гучність усіх
                     </button>
-                    {(['compat', 'spoilers', 'obsNight', 'effects'] as const).map((k, i) => (
-                      <button key={k} onClick={() => act(k)}>
+                    {(['compat', 'spoilers', 'obsNight', 'effects'] as const).map((k) => (
+                      <button
+                        key={k}
+                        title={rules[k][1]}
+                        aria-pressed={settings[k]}
+                        onClick={() => act(k)}
+                      >
                         {settings[k] && <Check />}
-                        {
-                          [
-                            'Лише H.264',
-                            'OBS · ролі вдень і у фіналі',
-                            'OBS · ролі, ходи й перевірки вночі',
-                            'Анімації й переходи',
-                          ][i]
-                        }
+                        {rules[k][0]}
                       </button>
                     ))}
                     {v.phase !== 'LOBBY' && v.phase !== 'DEAL' && (

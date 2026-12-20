@@ -27,7 +27,7 @@ function Round({ v, round, details }: { v: View; round: Ballot; details: boolean
       </strong>
       {rows.map(
         ({ target, from }) =>
-          (details || !!from.length) && (
+          (details || v.phase === 'RESULTS' || !!from.length) && (
             <div key={target} className="ballot-pair">
               <div>{from.length ? seats(from, true) : '—'}</div>
               <ArrowRight aria-label="за" />
@@ -56,10 +56,43 @@ function liveRound(v: View): Ballot {
   }
 }
 
-export function LiveVotes({ v }: { v: View }) {
+export function LiveVotes({ v, seconds }: { v: View; seconds: number }) {
+  if (v.phase === 'DECIDE')
+    return (
+      <section className="verdict" role="status">
+        {v.nominees.length > 1 ? (
+          <>
+            <b>{v.nominees.map((n) => '№' + n).join(' · ')}</b>
+            <span>
+              Визначтеся перед стартом. Ведучий запустить голосування на {v.settings.voteSeconds} с.
+            </span>
+            <span>Без вибору → №{v.nominees.at(-1)}</span>
+          </>
+        ) : (
+          'Для голосування потрібно щонайменше двоє підозрюваних.'
+        )}
+      </section>
+    )
+  if (v.phase === 'RESULTS') {
+    const index = v.outcome?.ballot
+    const result = index === undefined ? undefined : v.ballots?.[index]
+    return (
+      <section className="verdict results" role="status">
+        <strong data-private>{v.outcome?.message}</strong>
+        {result && <Round v={v} round={result} details={false} />}
+      </section>
+    )
+  }
+  if (v.phase !== 'VOTE') return null
   const round = liveRound(v)
   return (
     <section aria-live="polite" aria-label="Хто за кого голосує">
+      <progress
+        className="vote-time"
+        aria-label="Залишилось секунд"
+        value={seconds}
+        max={v.settings.voteSeconds}
+      />
       <Round v={v} round={round} details={false} />
     </section>
   )
