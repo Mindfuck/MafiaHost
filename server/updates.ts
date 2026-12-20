@@ -19,10 +19,12 @@ export function newer(tag: string, current: string) {
   for (let i = 0; i < 3; i++) if (parts[i] !== other[i]) return parts[i] > other[i]
   return false
 }
-export function assetName(os: string, arch: string) {
-  if (os === 'darwin' && (arch === 'x64' || arch === 'arm64')) return 'MafiaHost-macos-' + arch + '.zip'
+export function assetName(os: string, arch: string, tag?: string) {
+  if (tag !== undefined && !safeVersion.test(tag)) return
+  const prefix = tag ? 'MafiaHost-' + tag + '-' : 'MafiaHost-'
+  if (os === 'darwin' && (arch === 'x64' || arch === 'arm64')) return prefix + 'macos-' + arch + '.zip'
   if (arch === 'x64' && (os === 'linux' || os === 'win32'))
-    return 'MafiaHost-' + (os === 'win32' ? 'win' : 'linux') + '.zip'
+    return prefix + (os === 'win32' ? 'win' : 'linux') + '.zip'
 }
 const metadata = z.object({
   tag_name: z.string().regex(safeVersion),
@@ -36,10 +38,12 @@ const metadata = z.object({
 export function releaseFrom(value: unknown, current: string, os: string, arch: string) {
   const release = metadata.parse(value)
   const tag = release.tag_name
-  const name = assetName(os, arch)
-  const asset = release.assets.find((a) => a.name === name && a.state === 'uploaded')
+  const tagged = release.assets.find((a) => a.name === assetName(os, arch, tag))
+  // Only fall back for older releases. An invalid versioned asset must fail verification.
+  const asset = tagged ?? release.assets.find((a) => a.name === assetName(os, arch))
   const valid =
     asset &&
+    asset.state === 'uploaded' &&
     asset.size > 0 &&
     asset.size <= 512 * 1024 * 1024 &&
     asset.digest &&
@@ -50,7 +54,7 @@ export function releaseFrom(value: unknown, current: string, os: string, arch: s
     notes: release.body?.trim().slice(0, 6000) || '',
     package: valid
       ? {
-          url: 'https://github.com/' + repo + '/releases/download/' + tag + '/' + name,
+          url: 'https://github.com/' + repo + '/releases/download/' + tag + '/' + asset.name,
           size: asset.size,
           hash: asset.digest!.slice(7),
         }

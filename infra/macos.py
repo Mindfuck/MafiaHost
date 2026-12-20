@@ -40,8 +40,8 @@ def build_app(root, release, download, copy_resources):
         raise SystemExit('Run the macOS build on an Apple Silicon or Intel Mac.')
     goarch = 'arm64' if arch == 'arm64' else 'amd64'
     name = 'arm64' if arch == 'arm64' else 'x64'
-    archive = release / f'MafiaHost-macos-{name}.zip'
     version = json.loads((root / 'package.json').read_text())['version']
+    archive = release / f'MafiaHost-v{version}-macos-{name}.zip'
     # Both the AppKit menu and LiveKit's go-osstat CPU monitor require CGo on Darwin.
     env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET='13.0', GOARCH=goarch, CGO_ENABLED='1')
 

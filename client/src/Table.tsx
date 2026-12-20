@@ -111,6 +111,20 @@ function NightTrace({ v }: { v: View }) {
     </div>
   )
 }
+function volumeTrack(value: number, max = 100) {
+  return {
+    className: 'volume-track',
+    min: 0,
+    max,
+    value,
+    'aria-valuetext': value + '%',
+    style: {
+      '--volume': (100 * value) / max + '%',
+      '--unity': 10000 / max + '%',
+    } as CSSProperties,
+  }
+}
+
 function NightFeed({ v }: { v: View }) {
   if (!v.settings.obsNight || v.inspection) return null
   if (v.nightSummary?.length)
@@ -225,7 +239,10 @@ function Choice({
       {showAgreement && overview}
       {nomination && (
         <small className="nomination-guide">
-          Щоб виставити гравця, натисніть його номер або картку.
+          Натисніть номер або картку.{' '}
+          {v.nominated
+            ? 'Вибір №' + v.nominated + ' можна змінити до підтвердження ведучим.'
+            : 'Можна виставити одного гравця.'}
         </small>
       )}
       <div className="row wrapline options" data-private={(!nomination && !day) || undefined}>
@@ -245,10 +262,10 @@ function Choice({
           <button
             key={n}
             aria-pressed={
-              nomination ? v.nominees.includes(n) : v.actions[actor] === n || v.pending[actor] === n
+              nomination ? v.nominated === n : v.actions[actor] === n || v.pending[actor] === n
             }
             className={
-              (nomination ? v.nominees.includes(n) : v.actions[actor] === n || v.pending[actor] === n)
+              (nomination ? v.nominated === n : v.actions[actor] === n || v.pending[actor] === n)
                 ? 'chosen'
                 : ''
             }
@@ -259,6 +276,13 @@ function Choice({
             {n || 'Без пострілу'}
           </button>
         ))}
+        {nomination &&
+          !!v.nominated &&
+          !(v.phase === 'SPEECH' && v.speaker === v.first && v.settings.mustNominate) && (
+            <button className="cancel-nomination" onClick={() => act('passNomination')}>
+              <X /> Скасувати виставлення
+            </button>
+          )}
         {host && !nomination && v.pending[actor] !== undefined && (
           <button
             className="confirm-pick"
@@ -317,7 +341,7 @@ function nextLabel(v: View) {
   const another = v.queue?.slice(1).find((n) => v.players.some((p) => p.seat === n && alive(p)))
   if (v.phase === 'SPEECH' || v.phase === 'DEFENSE') {
     if (another) return 'Слово №' + another
-    if (!v.nominees.length) return 'Почати ніч'
+    if (!v.nominees.length && !v.nominated) return 'Почати ніч'
     if (v.phase === 'SPEECH') return 'Почати самозахист'
     return v.nominees.length === 1 ? 'До виключення №' + v.nominees[0] : 'Перейти до рішення'
   }
@@ -456,10 +480,8 @@ function Edit({
         Гучність гравця для всіх · {level ?? p.level ?? 100}%
         <input
           type="range"
-          min={0}
-          max={100}
           step={5}
-          value={level ?? p.level ?? 100}
+          {...volumeTrack(level ?? p.level ?? 100)}
           onChange={(e) => {
             const value = +e.target.value
             adjust(value)
@@ -550,7 +572,7 @@ function Edit({
           </div>
         </>
       )}
-      {v.phase === 'SPEECH' && (
+      {v.phase === 'SPEECH' && v.speaker !== seat && alive(p) && (
         <button
           onClick={() => {
             act('speaker', { seat })
@@ -735,7 +757,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
         socket.current.emit('act', { type: 'remind', seat: v.speaker })
         return
       }
-      socket.current.emit('act', { type, ...extra })
+      const approval =
+        host && v?.phase === 'SPEECH' && (type === 'next' || type === 'speaker')
+          ? { target: v.nominated ?? 0, value: v.speaker }
+          : {}
+      socket.current.emit('act', { type, ...extra, ...approval })
     } else warn('Немає зв’язку. Після відновлення повторіть дію.')
   }
   function clearGame(resetAt?: number) {
@@ -1090,8 +1116,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     v.phase === 'WAKE' ||
     v.phase === 'DEAL' ||
     v.phase === 'LOBBY'
-  const first =
-    v.settings.mustNominate && v.phase === 'SPEECH' && v.first === v.speaker && !v.firstNomination
+  const first = v.settings.mustNominate && v.phase === 'SPEECH' && v.first === v.speaker && !v.nominated
   const prompt =
     v.phase === 'SPEECH' && !v.passed && !v.nominated && (v.reminder || (!!v.timer.end && seconds === 0))
   const sole = v.phase === 'EXCLUSION' && v.players.find((p) => p.seat === v.nominees[0])
@@ -1120,33 +1145,33 @@ export default function Table({ id, user }: { id: string; user: User }) {
       {v.players.map((p) => {
         const n = mediaSeat(v, p.seat)
         return (
-          <label className="row" key={n}>
-            {p.seat === v.me ? 'Мій мікрофон' : p.seat ? '№' + p.seat + ' · ' + p.name : 'Ведучий'}
+          <div className="row" key={n}>
+            <label htmlFor={'volume-' + n}>
+              {p.seat === v.me ? 'Мій мікрофон' : p.seat ? '№' + p.seat + ' · ' + p.name : 'Ведучий'}
+            </label>
             <input
+              id={'volume-' + n}
               type="range"
-              min="0"
-              max={p.seat === v.me ? 150 : 100}
-              value={volumes[n] ?? 100}
+              {...volumeTrack(volumes[n] ?? 100, p.seat === v.me ? 150 : 100)}
               onChange={(e) => setVolumes((old) => ({ ...old, [n]: +e.target.value }))}
             />
             <button onClick={() => setVolumes((old) => ({ ...old, [n]: (old[n] ?? 100) ? 0 : 100 }))}>
               {volumes[n] ?? 100}%
             </button>
-          </label>
+          </div>
         )
       })}
       {(['sfx', 'music'] as const).map((k) => (
-        <label key={k} className="row">
-          {k === 'sfx' ? 'Ефекти' : 'Музика'}
+        <div key={k} className="row">
+          <label htmlFor={'volume-' + k}>{k === 'sfx' ? 'Ефекти' : 'Музика'}</label>
           <input
+            id={'volume-' + k}
             type="range"
-            min={0}
-            max={100}
-            value={levels[k]}
+            {...volumeTrack(levels[k])}
             onChange={(e) => volume(k, +e.target.value)}
           />
           <button onClick={() => volume(k, levels[k] ? 0 : k === 'sfx' ? 40 : 17)}>{levels[k]}%</button>
-        </label>
+        </div>
       ))}
     </div>
   )
@@ -1162,17 +1187,24 @@ export default function Table({ id, user }: { id: string; user: User }) {
           <Art role={me.role} theme={settings.theme} seat={me.seat} />
         </div>
       )}
-      {v.players
-        .filter((p) => p.mic && p.seat !== v.me)
-        .map((p) => (
-          <Voice
-            key={p.seat}
-            p={participant(room, mediaSeat(v, p.seat))}
-            output={devices.output}
-            balance={balance}
-            volume={((p.level ?? 100) * (volumes[mediaSeat(v, p.seat)] ?? 100)) / 100}
-          />
-        ))}
+      {v.players.map((p) => {
+        if (!room || !p.mic || p.seat === v.me) return null
+        // Seat numbers can change without a new LiveKit connection.
+        const identity = String(mediaSeat(v, p.seat))
+        if (identity === room.localParticipant.identity) return null
+        const remote = room.remoteParticipants.get(identity)
+        return (
+          remote && (
+            <Voice
+              key={identity}
+              p={remote}
+              output={devices.output}
+              balance={balance}
+              volume={((p.level ?? 100) * (volumes[+identity] ?? 100)) / 100}
+            />
+          )
+        )
+      })}
       {obs && (
         <header className="air-header">
           <SeasonTrim theme={settings.theme} />
@@ -1581,6 +1613,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     )}
                     <button className="primary" disabled={!!v.nextIssue} onClick={() => act('next')}>
                       {v.reminder && !v.passed && !v.nominated && !first ? 'Не чекати · ' : ''}
+                      {v.phase === 'SPEECH' && !!v.nominated && 'Затвердити №' + v.nominated + ' · '}
                       {nextLabel(v)}
                       <SkipForward />
                     </button>
@@ -1710,10 +1743,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
                   <p>
                     Під час промови кнопка з бульбашкою на картці дає репліку до кінця ходу. «Дати слово
                     всім» діє на промовах, захисті, перестрілці й голосуванні до повторного натискання.
-                    Після самозахисту дайте час на рішення і запустіть голосування. Після завершення
-                    таймера сервер зарахує пропущені голоси останньому виставленому. Результати
-                    залишаться на столі до вашої команди. Після ночі можна запустити хвилину балагану. Ви
-                    самі починаєте промови, коли готові.
+                    Передача слова затверджує одного підозрюваного. До цього промовець може змінити свій
+                    вибір. Після самозахисту дайте час на рішення і запустіть голосування. Після
+                    завершення таймера сервер зарахує пропущені голоси останньому виставленому.
+                    Результати залишаться на столі до вашої команди. Після ночі можна запустити хвилину
+                    балагану. Ви самі починаєте промови, коли готові.
                   </p>
                   <p>
                     Відкрийте меню картки, щоб змінити фоли, статус або надати імунітет до ночі. Уночі
@@ -1727,9 +1761,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 </>
               ) : (
                 <p>
-                  Натисніть мітку на картці, щоб обрати приватну позначку. Для нічного вибору натисніть
-                  саму картку. Живі гравці можуть натиснути «Заявити». Удень заяви бачать усі, вночі вони
-                  доступні лише живим мафіозі та Дону.
+                  За промову можна виставити одного гравця. Змініть номер або скасуйте необов’язкове
+                  виставлення до передачі слова. Натисніть мітку на картці, щоб обрати приватну позначку.
+                  Для нічного вибору натисніть саму картку. Живі гравці можуть натиснути «Заявити». Удень
+                  заяви бачать усі, вночі вони доступні лише живим мафіозі та Дону.
                 </p>
               )
             ) : dialog === 'role' ? (
@@ -1771,7 +1806,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 )}
                 <h3>Звук</h3>
                 <small>
-                  Мій мікрофон змінює гучність для інших. Решта повзунків змінює лише те, що чую я.
+                  «Мій мікрофон» змінює звук для інших. Золота частина шкали — підсилення понад 100%.
+                  Решта повзунків діє лише для вас.
                 </small>
                 {sound}
                 <div className="row wrapline device-actions">
@@ -1841,12 +1877,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     {(['compat', 'spoilers', 'obsNight', 'effects'] as const).map((k) => (
                       <button
                         key={k}
+                        className="rule-toggle"
                         title={rules[k][1]}
                         aria-pressed={settings[k]}
                         onClick={() => act(k)}
                       >
                         {settings[k] && <Check />}
-                        {rules[k][0]}
+                        <span>{rules[k][0]}</span>
                       </button>
                     ))}
                     {v.phase !== 'LOBBY' && v.phase !== 'DEAL' && (

@@ -35,6 +35,16 @@ async function open(url) {
         connections.add(this)
       }
     }
+    // An audio element with a live stream must contain only peer receiver tracks.
+    window.outputPeers = () => {
+      const remote = new Set([...connections].flatMap((pc) => pc.getReceivers().map((r) => r.track)))
+      const outputs = [...document.querySelectorAll('audio')].filter(
+        (el) => el.srcObject?.active && !el.paused && !el.muted,
+      )
+      if (outputs.some((el) => el.srcObject.getAudioTracks().some((t) => !remote.has(t))))
+        return ['loopback']
+      return outputs.map((el) => el.dataset.peer).sort()
+    }
     window.received = async () => {
       let audio = 0,
         video = 0
@@ -54,24 +64,18 @@ async function open(url) {
   return p
 }
 async function streams(page, remote) {
-  await page.waitForFunction(async (seat) => {
+  await page.waitForFunction((seat) => {
     const video = document.querySelector('[data-seat="' + seat + '"] video')
-    const sound = document.querySelector('.table > audio')
-    const { audio, video: frames } = await window.received()
-    return (
-      audio > 0 &&
-      frames > 0 &&
-      video?.videoWidth > 0 &&
-      !video.hidden &&
-      sound?.srcObject?.active &&
-      !sound.paused
-    )
+    return video?.videoWidth > 0 && !video.hidden && window.outputPeers().includes(String(seat))
   }, remote)
-  const snapshot = await page.evaluate(() => window.received())
-  await page.waitForFunction(async (before) => {
-    const current = await window.received()
-    return current.audio > before.audio && current.video > before.video
-  }, snapshot)
+  const start = await page.evaluate(() => window.received())
+  const end = Date.now() + 45000
+  do {
+    await page.waitForTimeout(250)
+    const current = await page.evaluate(() => window.received())
+    if (current.audio > start.audio && current.video > start.video) return
+  } while (Date.now() < end)
+  assert.fail('Audio samples and decoded frames did not advance for seat ' + remote)
 }
 try {
   const panel = await open(links.host)
@@ -80,11 +84,28 @@ try {
   await guest.getByPlaceholder('Введіть ім’я').fill('Гість')
   await guest.getByText('Сісти за стіл', { exact: true }).click()
   await Promise.all([streams(panel, 1), streams(guest, 0)])
-  console.log('Both peers decoded moving remote audio and video through LiveKit')
+  assert.deepEqual(await guest.evaluate(() => window.outputPeers()), ['0'])
+  assert.deepEqual(await panel.evaluate(() => window.outputPeers()), ['1'])
+  const obs = await open(links.broadcast)
+  await obs.waitForFunction(() => window.outputPeers().length === 2)
+  assert.deepEqual(await obs.evaluate(() => window.outputPeers()), ['0', '1'])
+  await guest.getByTitle('Налаштування', { exact: true }).click()
+  const mic = guest.getByRole('slider', { name: 'Мій мікрофон' })
+  await mic.fill('145')
+  await guest.getByText('145%', { exact: true }).waitFor()
+  await guest.getByRole('button', { name: 'Закрити', exact: true }).click()
+  await streams(panel, 1)
+  assert.deepEqual(await guest.evaluate(() => window.outputPeers()), ['0'])
+  await obs.close()
+  console.log(
+    'Both peers decoded moving remote audio and video through LiveKit. OBS receives both, no local monitor with mic boost.',
+  )
   await panel.locator('.bar').getByTitle('Перевірити з’єднання').click()
   await panel.getByText(/Кімната й LiveKit доступні/).waitFor()
   await guest.getByText('Пульт отримує відео').waitFor()
   await Promise.all([streams(panel, 1), streams(guest, 0)])
+  assert.deepEqual(await guest.evaluate(() => window.outputPeers()), ['0'])
+  assert.deepEqual(await panel.evaluate(() => window.outputPeers()), ['1'])
   guest.once('dialog', (d) => d.accept())
   await guest.getByTitle('Вийти з кімнати').click()
   await guest.getByText('Ви вийшли з кімнати').waitFor()

@@ -65,6 +65,13 @@ try {
     bots.push(await bot(links.id, name))
   const panel = await open(links.host, 1440, 920)
   await close(panel)
+  const hoverFrame = async (selector) => {
+    const tile = panel.locator(selector).first()
+    await tile.hover()
+    assert.equal(await tile.evaluate((el) => getComputedStyle(el).outlineOffset), '-5px')
+  }
+  await hoverFrame('.tile.presenter')
+  await hoverFrame('.tile.vacant')
   await shot(panel, 'director')
   assert.equal(await panel.locator('.phase').innerText(), 'Лобі')
   await panel.getByText('Відновити партію').click()
@@ -79,6 +86,8 @@ try {
   await panel.getByText('Підтвердити відновлення').click()
   await panel.getByText('День 4').waitFor()
   await guest.locator('.departed .farewell').waitFor()
+  await hoverFrame('.tile.departed')
+  await hoverFrame('.tile.can-pick')
   await guest.getByRole('button', { name: 'Мітка №2' }).click()
   await guest.getByRole('button', { name: 'Позначити №2 · Сірий гравець' }).click()
   await shot(guest, 'table-phone')
@@ -129,6 +138,23 @@ try {
   assert.equal(await obs.locator('.identity,.caption em').count(), 0)
   await shot(obs, 'obs-hidden')
   await panel.getByTitle('Налаштування').click()
+  const music = panel.locator('#volume-music')
+  for (const n of [0, 100]) {
+    await music.fill(String(n))
+    assert.equal(
+      await music.evaluate((el) => getComputedStyle(el).getPropertyValue('--volume')),
+      n + '%',
+    )
+  }
+  await panel.locator('#volume-0').fill('135')
+  await panel.locator('#volume-sfx').fill('0')
+  assert.ok(
+    await panel
+      .locator('#volume-0')
+      .evaluate((el) => getComputedStyle(el).backgroundImage.includes('linear-gradient')),
+  )
+  if (process.env.SHOTS)
+    await panel.locator('.sound-mixer').screenshot({ path: process.env.SHOTS + '/sound-levels.png' })
   await panel.getByText('OBS · ролі вдень і у фіналі').click()
   await obs.waitForFunction(() => document.querySelectorAll('.identity .caption .art').length === 7)
   await shot(obs, 'obs-roles')

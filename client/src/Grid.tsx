@@ -2,6 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { motion } from 'framer-motion'
 import {
   BadgeX,
+  HeartPulse,
+  ScanEye,
+  Ban,
+  Search,
+  Swords,
   LogOut,
   Minus,
   Tag,
@@ -34,6 +39,7 @@ import {
   isMob,
   marks,
   type Mark,
+  type NightMark,
   type ReactionData,
   phases,
   roles,
@@ -76,6 +82,47 @@ export function Art({ role, seat, theme }: { role?: Role; seat: number; theme: s
   )
 }
 type Person = View['players'][number]
+const nightIcons = {
+  DOCTOR: [HeartPulse, 'Лікування'],
+  ESCORT: [Ban, 'Блокування'],
+  MAFIA: [Crosshair, 'Постріл'],
+  DON: [Search, 'Дон'],
+  SHERIFF: [ScanEye, 'Шериф'],
+  MANIAC: [Swords, 'Напад'],
+} as const
+
+function Visits({ marks }: { marks: NightMark[] }) {
+  if (!marks.length) return null
+  const items = marks.map(({ night, phase, actors, result, state }) => {
+    const [Icon, action] = nightIcons[phase as keyof typeof nightIcons]
+    const label = result && result !== action ? action + ' · ' + result : action
+    const status = state === 'proposal' ? 'Пропозиція' : state === 'choice' ? 'Вибір' : 'Затверджено'
+    const title =
+      'Ніч ' +
+      night +
+      ' · ' +
+      status +
+      ' · ' +
+      phases[phase] +
+      ' · №' +
+      actors.join(', №') +
+      ' · ' +
+      label
+    return { Icon, title, night, phase, label, state }
+  })
+  return (
+    <div data-private className="visits" title={items.map((x) => x.title).join('\n')}>
+      {items.map(({ Icon, title, night, phase, label, state }) => (
+        <span key={title} data-action={phase} data-state={state} aria-label={title}>
+          <Icon aria-hidden />
+          {state === 'proposal' ? '?' : state === 'choice' ? '…' : night}
+          <b>{label}</b>
+        </span>
+      ))}
+    </div>
+  )
+}
+
 function Tile({
   v,
   p,
@@ -197,6 +244,7 @@ function Tile({
         movable ? 'movable' : '',
         active ? 'active-turn' : '',
         pick || nominate || tieBreak ? 'can-pick' : '',
+        v.nominated === p.seat ? 'proposed' : '',
         ballotNow ? 'ballot-now' : '',
         v.outcome?.selected === p.seat ? 'targeted' : '',
         v.speaker === p.seat && !host ? 'speaker' : '',
@@ -228,20 +276,23 @@ function Tile({
           aria-label={v.phase === 'DEAL' ? 'Перетягнути роль' : 'Перетягнути гравця'}
         />
       )}
-      {ballotNow && !pending && !selected && <span className="turn-tag">Голосування</span>}
-      {(pending || selected || active) && (
-        <span data-private className="turn-tag">
-          {pending
-            ? obs
-              ? 'Пропозиція'
-              : 'Підтвердити?'
-            : selected
-              ? 'Обрано'
-              : v.meeting
-                ? 'Знайомство'
-                : 'Хід'}
-        </span>
-      )}
+      <div className="turn-info">
+        {ballotNow && !pending && !selected && <span className="turn-tag">Голосування</span>}
+        {(pending || selected || active) && (
+          <span data-private className="turn-tag">
+            {pending
+              ? obs
+                ? 'Пропозиція'
+                : 'Підтвердити?'
+              : selected
+                ? 'Обрано'
+                : v.meeting
+                  ? 'Знайомство'
+                  : 'Хід'}
+          </span>
+        )}
+        <Visits marks={v.nightMarks.filter((x) => x.target === p.seat)} />
+      </div>
       {out && !live ? (
         <div className="farewell" data-cause={p.status}>
           <div className="seal">
@@ -333,6 +384,8 @@ function Tile({
                 {votes}
                 <Vote />
               </span>
+            ) : v.proposals?.includes(p.seat) ? (
+              <span className="badge draft-badge">Вибір</span>
             ) : (
               v.nominees.includes(p.seat) && <span className="badge">Підозрюваний</span>
             ))}
@@ -371,19 +424,7 @@ function Tile({
         </div>
       </>
       {!obs && alive(p) && !p.online && <div className="offline">Перепідключення…</div>}
-      {!out && last && (
-        <div
-          data-private
-          className="visits"
-          title={visits.map((x) => 'Ніч ' + x.night + ' · ' + x.result).join(' · ')}
-        >
-          {visits.map((x) => (
-            <span key={x.phase + x.night}>
-              {x.night} · {x.result}
-            </span>
-          ))}
-        </div>
-      )}
+
       {bubble &&
         canReact(v.phase, p) &&
         !!bubble.privateTeam === night &&

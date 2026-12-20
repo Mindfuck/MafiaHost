@@ -1379,8 +1379,13 @@ time {
   max-height: 240px;
   overflow: auto;
 }
+.updates button.small {
+  height: auto;
+  min-height: 36px;
+  padding-block: 6px;
+}
 .updates button.primary.small {
-  height: 36px;
+  height: auto;
   padding: 0 13px;
   gap: 10px;
 }
@@ -1392,7 +1397,7 @@ time {
     width: 100%;
   }
   .updates button {
-    flex: 1;
+    flex: 1 1 200px;
   }
 }
 
@@ -1557,38 +1562,86 @@ time {
   background: #5e3b31;
   color: #ffdcb2;
 }
-.visits {
+.turn-info {
   position: absolute;
-  z-index: 1;
-  display: flex;
-  gap: 3px;
-  bottom: calc(7% + clamp(14px, 8cqmin, 24px));
-  right: 3%;
-  max-width: 94%;
-  overflow: auto;
-  scrollbar-width: thin;
-  border-radius: 8px;
-  background: #0c0b0ed6;
-  padding: 3px;
-}
-.table .note-strip button:hover,
-.visits {
-  top: calc(5% + clamp(22px, 9cqmin, 36px));
-  bottom: auto;
+  z-index: 2;
   left: 3%;
-  right: auto;
-  color: #f7d6a6;
-  font-size: clamp(10px, 6cqmin, 15px);
+  right: 3%;
+  top: calc(5% + clamp(26px, 15cqmin, 40px));
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.visits {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
   white-space: nowrap;
+  font-size: clamp(11px, 5cqmin, 16px);
+  pointer-events: auto;
 }
 .visits span {
-  padding: 0 5px;
-  border-left: 2px solid var(--mark);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #101117ef;
+  color: var(--ink, #edc88c);
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  font-weight: 750;
+}
+.visits svg {
+  width: 1.18em;
+  height: 1.18em;
+  stroke-width: 2.3;
+}
+.visits [data-action='DOCTOR'] {
+  --ink: #71ebbd;
+}
+.visits [data-action='ESCORT'] {
+  --ink: #efacf5;
+}
+.visits [data-action='MAFIA'] {
+  --ink: #ff8f90;
+}
+.visits [data-action='SHERIFF'] {
+  --ink: #8fcbff;
+}
+.visits [data-action='MANIAC'] {
+  --ink: #ffac70;
+}
+.visits [data-state='proposal'] {
+  border-style: dashed;
+}
+.visits [data-state='choice'] {
+  border-style: dotted;
+}
+.visits:has(> :nth-child(3)) b {
+  display: none;
+}
+@container (max-width: 350px) {
+  .visits:has(> :nth-child(2)) b,
+  .turn-info:has(.turn-tag) .visits b {
+    display: none;
+  }
+}
+@container (max-width: 180px) or (max-height: 110px) {
+  .visits span {
+    padding: 2px 3px;
+    gap: 2px;
+  }
+  .visits b {
+    display: none;
+  }
+  .tile .turn-info {
+    top: max(29px, 34%);
+  }
 }
 @container (max-height:140px) {
-  .visits {
-    top: 32%;
-  }
   .farewell strong {
     font-size: 9px;
   }
@@ -1650,6 +1703,16 @@ time {
   width: auto;
   max-width: 46%;
 }
+.modal .editor button.rule-toggle {
+  min-height: 42px;
+  height: auto;
+  width: 100%;
+  padding: 8px 12px;
+  line-height: 1.4;
+}
+.modal .editor .rule-toggle span {
+  overflow-wrap: normal;
+}
 .sound-mixer {
   display: grid;
   gap: 6px;
@@ -1667,6 +1730,54 @@ time {
 .sound-mixer input {
   width: 100%;
   min-width: 0;
+}
+/* Align the painted scale with the thumb's travel in both rendering engines. */
+input.volume-track {
+  appearance: none;
+  --full: #f36670;
+  --boost: #ffcb70;
+  --empty: #464650;
+  --start: min(var(--volume), var(--unity));
+  --scale: linear-gradient(
+    to right,
+    var(--full) 0 var(--start),
+    var(--boost) var(--start) var(--volume),
+    var(--empty) var(--volume) var(--unity),
+    #715437 max(var(--volume), var(--unity)) 100%
+  );
+  padding: 0;
+  margin: 0;
+  height: 34px;
+  border: none;
+  cursor: pointer;
+  background: var(--scale) center / calc(100% - 16px) 6px no-repeat;
+}
+input.volume-track:focus-visible {
+  outline: 2px solid #eec78b;
+}
+input.volume-track::-webkit-slider-runnable-track {
+  background: transparent;
+  height: 16px;
+}
+input.volume-track::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px #0009;
+}
+input.volume-track::-moz-range-track,
+input.volume-track::-moz-range-progress {
+  background: transparent;
+}
+input.volume-track::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px #0009;
 }
 .game-links .row {
   padding: 4px 0;
@@ -1802,19 +1913,7 @@ time {
 .claims button.emotion {
   justify-content: center;
 }
-@container (max-height:140px) {
-  .tile .visits {
-    top: 25%;
-    font-size: 9px;
-    padding: 1px 2px;
-  }
-}
 @container (max-height:88px) {
-  .tile .visits {
-    left: auto;
-    right: 3%;
-    top: 4%;
-  }
   .tile .topline span {
     padding: 1px 3px;
   }
@@ -2370,12 +2469,6 @@ button.off:hover:enabled {
     transition: none !important;
   }
 }
-@container (max-width:245px) and (min-height:145px) {
-  .tile .visits {
-    top: 24%;
-    max-height: 21px;
-  }
-}
 
 /* Text controls can grow to two lines even with large user fonts. */
 :is(.modal, .prejoin, .pad, .diagnostic, .final-line, .dealing, .controls)
@@ -2669,9 +2762,20 @@ button.off:hover:enabled {
 .tile.can-pick {
   cursor: crosshair;
 }
-.tile.can-pick:hover {
-  outline: 2px solid #c09759;
-  outline-offset: -2px;
+/* Keep role, speaker and target frames intact under the pointer. */
+@media (hover: hover) {
+  .table:not(.obs) .stage .tile:hover:not(.drag-over) {
+    outline: 2px solid #ffdf9b;
+    outline-offset: -5px;
+  }
+  .table:not(.obs) .stage .tile.speaking:hover {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+}
+.topline .badge.draft-badge {
+  background: #4a2544;
+  color: #ffcae8;
+  border: 1px dashed #ffabcf;
 }
 .tile.active-turn {
   --mark: #ffd776;
@@ -2683,21 +2787,13 @@ button.off:hover:enabled {
   --mark: #f7a0cd;
 }
 .turn-tag {
-  position: absolute;
-  left: 3%;
-  top: calc(5% + clamp(23px, 12cqmin, 38px));
-  z-index: 2;
+  flex: none;
   padding: 3px 8px;
   border-radius: 5px;
   font-size: clamp(10px, 6cqmin, 14px);
   color: #111216;
   background: var(--mark);
   font-weight: 800;
-}
-.tile:has(.visits) .turn-tag {
-  left: auto;
-  right: 4%;
-  top: 48%;
 }
 .table .proposal {
   justify-content: center;
@@ -2897,7 +2993,6 @@ button.off:hover:enabled {
     display: none;
   }
   .tile .turn-tag {
-    top: 35%;
     padding: 2px;
   }
 }

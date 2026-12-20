@@ -5,6 +5,8 @@ import {
   ConnectionQuality,
   Track,
   RemoteVideoTrack,
+  RemoteAudioTrack,
+  type RemoteParticipant,
   type Participant,
 } from 'livekit-client'
 import type { Socket } from 'socket.io-client'
@@ -536,18 +538,29 @@ export function Voice({
   output,
 }: {
   output?: string
-  p?: Participant
+  p?: RemoteParticipant
   balance: boolean
   volume: number
 }) {
-  const audio = p?.getTrackPublication(Track.Source.Microphone)?.audioTrack
+  // Never attach a local capture or gain/denoise output to the speaker sink.
+  const track = p?.getTrackPublication(Track.Source.Microphone)?.audioTrack
+  const audio = track instanceof RemoteAudioTrack && !p?.isLocal ? track : undefined
   const ref = useRef<HTMLAudioElement>(null)
   useSink(ref, output, audio)
   useEffect(() => {
     const el = ref.current
-    if (!audio || !el || p?.isLocal) return
+    if (!audio || !el) return
     audio.attach(el)
-    // Reduce loud peers locally while preserving the remote media.
+    return () => {
+      el.pause()
+      audio.detach(el)
+      el.srcObject = null
+    }
+  }, [audio])
+  useEffect(() => {
+    const el = ref.current
+    if (!audio || !el) return
+    // Volume changes must not detach the track or restart playback.
     const update = () => {
       el.volume = Math.min(
         1,
@@ -556,10 +569,7 @@ export function Voice({
     }
     update()
     const id = setInterval(update, 180)
-    return () => {
-      clearInterval(id)
-      audio.detach(el)
-    }
+    return () => clearInterval(id)
   }, [audio, balance, p, volume])
-  return <audio autoPlay ref={ref} />
+  return audio ? <audio autoPlay ref={ref} data-peer={p?.identity} /> : null
 }

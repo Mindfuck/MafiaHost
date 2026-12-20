@@ -1,5 +1,6 @@
 """Build Windows/Linux ZIPs on Linux or a native application archive on macOS. Run npm ci and npm run build first."""
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -76,7 +77,8 @@ def build(platform):
     subprocess.run(['node_modules/.bin/bun','build','server/index.ts','--compile',
                     '--target=bun-'+osname+'-x64','--outfile',binaries/('mafia-server'+ext)],check=True)
     copy_resources(out)
-    name = RELEASE / ('MafiaHost-'+platform+'.zip')
+    version = json.loads((ROOT / 'package.json').read_text())['version']
+    name = RELEASE / f'MafiaHost-v{version}-{platform}.zip'
     with zipfile.ZipFile(name,'w',zipfile.ZIP_DEFLATED,compresslevel=5) as f:
         for item in sorted(out.rglob('*')):
             f.write(item,Path('MafiaHost')/item.relative_to(out))

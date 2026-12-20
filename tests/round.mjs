@@ -99,6 +99,18 @@ try {
     .filter({ hasText: /Довжелезне/ })
     .waitFor()
   await fits(panel)
+  const toggles = panel.locator('.rule-toggle')
+  assert.equal(await toggles.count(), 4)
+  for (const toggle of await toggles.all()) {
+    for (let i = 0; i < 2; i++) {
+      await toggle.click()
+      assert.ok(
+        await toggle.evaluate(
+          (el) => el.clientWidth > 200 && el.scrollHeight <= el.clientHeight + 2 && el.clientHeight < 95,
+        ),
+      )
+    }
+  }
   await shot(panel, 'settings-320')
   await close(panel)
   await panel.setViewportSize({ width: 1440, height: 900 })
@@ -157,15 +169,25 @@ try {
   await panel.waitForFunction(() =>
     [...document.querySelectorAll('.table > audio')].every((el) => !el.srcObject?.active),
   )
-  for (const seat of [3, 4]) {
+  for (const seat of [4, 3]) {
     await panel.locator('[data-seat="' + seat + '"]').click()
     await panel.locator('[data-seat="' + seat + '"] .badge').waitFor()
   }
-  await panel.getByText('Слово №2', { exact: true }).click()
-  await panel.getByText('Слово №3', { exact: true }).click()
-  await guest.getByText('Не виставляти').click()
+  assert.equal(await panel.locator('.draft-badge').count(), 1)
+  assert.equal(await panel.locator('.cancel-nomination').count(), 0)
+  await panel.getByText('Затвердити №3 · Слово №2', { exact: true }).click()
+  await guest.locator('.options').getByText('5', { exact: true }).click()
+  await panel.locator('[data-seat="5"] .draft-badge').waitFor()
+  await guest.locator('[data-seat="4"]').click()
+  await panel.locator('[data-seat="4"] .draft-badge').waitFor()
+  assert.equal(await panel.locator('.draft-badge').count(), 1)
+  await shot(guest, 'nomination-phone')
+  await guest.getByText('Скасувати виставлення').click()
   await panel.getByText('№2 нікого не виставляє.').waitFor()
-  await panel.getByText('Слово №3', { exact: true }).click()
+  assert.equal(await panel.locator('.draft-badge').count(), 0)
+  await guest.locator('.options').getByText('4', { exact: true }).click()
+  await panel.getByText('Затвердити №4 · Слово №3', { exact: true }).click()
+  await panel.locator('[data-seat="4"] .badge').filter({ hasText: 'Підозрюваний' }).waitFor()
   for (const title of ['Слово №4', 'Слово №5', 'Почати самозахист']) {
     await panel.getByText(title, { exact: true }).click()
     await panel.getByText('Не чекати · ' + title, { exact: true }).click()

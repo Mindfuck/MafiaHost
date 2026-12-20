@@ -832,3 +832,100 @@ test('a first tie always leads to a duel, repeated ties use the chosen policy an
     }
   }
 })
+
+test('one draft per speaker, changed or withdrawn until the host confirms the current choice', () => {
+  const { s, g, act } = table()
+  g.phase = 'DAY'
+  act('next')
+  act('nominate', { target: 2 }, 1)
+  act('nominate', { target: 5 }, 1)
+  assert.deepEqual(g.nominees, [])
+  assert.deepEqual(project(g, s, 'host', 0, []).proposals, [5])
+  assert.throws(() => act('passNomination', {}, 1), /Перший/)
+  assert.throws(() => act('next', { value: 1, target: 2 }), /змінився/)
+  act('next', { value: 1, target: 5 })
+  assert.deepEqual(g.nominees, [5])
+  assert.throws(() => act('nominate', { target: 3 }, 1))
+  act('nominate', { target: 5 }, 2)
+  act('nominate', { target: 6 }, 2)
+  act('passNomination', {}, 2)
+  assert.equal(g.nominated, undefined)
+  assert.deepEqual(g.nominees, [5])
+  act('nominate', { target: 7 }, 2)
+  act('speaker', { seat: 4, value: 2, target: 7 })
+  assert.deepEqual(g.nominees, [5, 7])
+  act('nominate', { target: 5 }, 4)
+  act('next')
+  assert.deepEqual(g.nominees, [5, 7])
+})
+test('open discussion retains one choice per participant without disclosing the authors', () => {
+  const { s, g, act } = table()
+  g.phase = 'DAY'
+  act('nominate', { target: 5 }, 1)
+  act('nominate', { target: 5 }, 2)
+  act('nominate', { target: 6 }, 2)
+  act('passNomination', {}, 1)
+  const view = project(g, s, 'play', 3, [])
+  assert.deepEqual(view.proposals, [6])
+  assert.equal(view.nominated, undefined)
+  assert.ok(!('dayPicks' in view))
+  act('next')
+  assert.deepEqual(g.nominees, [6])
+  s.mustNominate = false
+  act('nominate', { target: 7 }, 1)
+  act('passNomination', {}, 1)
+  act('next')
+  assert.deepEqual(g.nominees, [6])
+})
+test('target markers distinguish a proposal from a confirmed move and filter every private visit', () => {
+  const { g, s, act } = table()
+  g.phase = 'ESCORT'
+  g.meeting = false
+  g.nightNumber = 2
+  s.obsNight = true
+  s.spoilers = true
+  const marks = (n: number) =>
+    project(g, s, n === -1 ? 'broadcast' : n ? 'play' : 'host', n, []).nightMarks
+  act('pick', { seat: 5, target: 6 })
+  assert.equal(marks(5)[0].state, 'proposal')
+  assert.deepEqual(marks(-1), marks(0))
+  assert.deepEqual(marks(6), [])
+  act('cancel', { target: 6 }, 5)
+  assert.deepEqual(marks(0), [])
+  act('pick', { target: 7 }, 5)
+  assert.equal(marks(5)[0].state, 'choice')
+  act('next')
+  assert.equal(marks(5)[0].state, 'confirmed')
+  act('pick', { target: 8 }, 1)
+  act('pick', { target: 8 }, 2)
+  act('next')
+  act('pick', { target: 3 }, 1)
+  act('next')
+  act('next')
+  act('pick', { target: 1 }, 3)
+  act('next')
+  act('next')
+  act('pick', { target: 8 }, 4)
+  act('next')
+  assert.equal(g.phase, 'WAKE')
+  assert.deepEqual(marks(0), marks(-1))
+  assert.equal(marks(-1).length, 5)
+  assert.deepEqual(marks(0).find((x) => x.phase === 'MAFIA')?.actors, [1, 2])
+  assert.equal(marks(1).find((x) => x.phase === 'DON')?.result, 'Шериф')
+  assert.equal(marks(3)[0].result, 'Мафія')
+  assert.deepEqual(
+    marks(2).map((x) => x.phase),
+    ['MAFIA'],
+  )
+  for (const p of g.players)
+    assert.ok(marks(p.seat).every((x) => x.actors.length === 1 && x.actors[0] === p.seat))
+  assert.deepEqual(marks(8), [])
+  s.obsNight = false
+  assert.deepEqual(marks(-1), [])
+  s.obsNight = true
+  act('next')
+  assert.deepEqual(marks(-1), [])
+  assert.equal(marks(0).length, 5)
+  assert.equal(marks(4)[0].result, 'Лікування')
+  assert.equal(marks(1).filter((x) => x.phase === 'DON').length, 1)
+})

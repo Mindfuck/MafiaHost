@@ -182,9 +182,12 @@ try {
     act('restoreRole', { seat: i + 1, value })
   }
   act('restoreStart', { value: 'DAY' })
+  act('next')
   act('nominate', { target: 3 })
+  act('next')
+  act('next')
   act('nominate', { target: 2 })
-  for (let i = 0; i < 7; i++) act('next')
+  for (let i = 0; i < 4; i++) act('next')
   await until(() => h.state.phase === 'DECIDE')
   act('next')
   act('pick', { seat: 1, target: 3 })

@@ -34,14 +34,18 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci
+      - id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "number=$version" >> "$GITHUB_OUTPUT"
       - run: npm run build
       - run: python3 infra/package.py macos
       - run: npx playwright install chromium --only-shell
-      - run: python3 tests/macos.py "release/MafiaHost-macos-${{ matrix.arch }}.zip"
+      - run: python3 tests/macos.py "release/MafiaHost-v${{ steps.version.outputs.number }}-macos-${{ matrix.arch }}.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: MafiaHost-macos-${{ matrix.arch }}
-          path: release/MafiaHost-macos-${{ matrix.arch }}.zip
+          name: MafiaHost-v${{ steps.version.outputs.number }}-macos-${{ matrix.arch }}
+          path: release/MafiaHost-v${{ steps.version.outputs.number }}-macos-${{ matrix.arch }}.zip
           compression-level: 0
           if-no-files-found: error
           retention-days: 7

@@ -29,6 +29,17 @@ test('update requires a newer, stable release and the exact platform archive', (
     parse(fixture).package?.url,
     'https://github.com/Mindfuck/MafiaHost/releases/download/v0.1.6/MafiaHost-win.zip',
   )
+  const named = { ...asset, name: 'MafiaHost-v0.1.6-win.zip' }
+  assert.equal(
+    parse({ ...fixture, assets: [asset, named] }).package?.url,
+    'https://github.com/Mindfuck/MafiaHost/releases/download/v0.1.6/MafiaHost-v0.1.6-win.zip',
+  )
+  assert.equal(assetName('darwin', 'arm64', 'v0.10.0'), 'MafiaHost-v0.10.0-macos-arm64.zip')
+  assert.equal(
+    parse({ ...fixture, assets: [{ ...asset, name: 'MafiaHost-v0.1.5-win.zip' }] }).package,
+    undefined,
+  )
+  assert.equal(parse({ ...fixture, assets: [asset, { ...named, digest: null }] }).package, undefined)
   for (const edit of [
     { digest: null },
     { digest: 'sha256:bad' },

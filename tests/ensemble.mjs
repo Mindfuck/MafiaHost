@@ -15,6 +15,7 @@ const r = await fetch(base + '/api/create', {
     effects: true,
     spoilers: false,
     obsNight: true,
+    music: false,
     nightMode: 'AUTO',
     mustNominate: false,
     obsHeight: 1080,
@@ -39,7 +40,10 @@ async function join(name, user = 'play') {
   assert.ok(result.ticket, result.error)
   return socket
 }
-const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined })
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || undefined,
+  args: ['--autoplay-policy=no-user-gesture-required'],
+})
 async function shot(page, name) {
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' })
 }
@@ -98,14 +102,27 @@ try {
   air.disconnect()
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } })
   page.on('pageerror', (e) => errors.push(e.message))
+  await page.addInitScript(() => {
+    const create = AudioContext.prototype.createMediaElementSource
+    AudioContext.prototype.createMediaElementSource = function (el) {
+      window.score = el
+      return create.call(this, el)
+    }
+  })
   await page.goto(links.broadcast)
   const feed = page.locator('.night-feed')
   await feed.getByText(/Спокусниця №4/).waitFor()
   assert.deepEqual(received.sort(), [1, 2])
   assert.equal(await page.locator('.tile.identity').count(), 11)
   assert.equal(await page.locator('.departed').count(), 4)
+  assert.equal(await page.evaluate(() => !!window.score), false)
+  act('music')
+  await page.waitForFunction(
+    () => window.score?.currentTime > 0 && window.score.src.endsWith('/jazzy-detective.mp3'),
+  )
   act('pick', 4, undefined, 3)
   await feed.getByText('Пропозиція → №3').waitFor()
+  await page.locator('[data-seat="3"] .visits [data-action="ESCORT"][data-state="proposal"]').waitFor()
   act('accept', 4, undefined, 3)
   await page.locator('[data-seat="3"].targeted').waitFor()
   await shot(page, 'obs-escort')
@@ -124,6 +141,9 @@ try {
   await page.locator('.night-trace').getByText('Вибір · №1 → №2').waitFor()
   await page.locator('.night-trace').getByText('Вибір · №1 → №5').waitFor()
   await page.locator('.decision-flash').waitFor({ state: 'hidden' })
+  await page.locator('[data-seat="3"] .visits [data-action="ESCORT"][data-state="confirmed"]').waitFor()
+  assert.equal(await page.locator('[data-seat="2"] .visits').count(), 0)
+  assert.equal(await page.locator('[data-seat="5"] .visits [data-action="MAFIA"]').count(), 1)
   await shot(page, 'obs-night')
   act('next')
   await feed.getByText(/Дон №1/).waitFor()
@@ -137,7 +157,7 @@ try {
   await page.locator('.inspection').waitFor({ state: 'hidden' })
   assert.equal(
     await page
-      .locator('.tile.identity,.active-turn,.turn-tag,.night-feed,.decision-flash,.night-trace')
+      .locator('.tile.identity,.active-turn,.turn-tag,.night-feed,.decision-flash,.night-trace,.visits')
       .count(),
     0,
   )
@@ -155,6 +175,8 @@ try {
   }
   act('next')
   await feed.getByText(/Хід лікаря/).waitFor()
+  assert.equal(await page.locator('[data-seat="5"] .visits [data-action]').count(), 2)
+  await shot(page, 'wake-actions')
   await page.evaluate(() => {
     window.exits = []
     document.addEventListener('animationstart', (e) => {
@@ -168,7 +190,12 @@ try {
   const stamp = page.locator('[data-seat="6"] [data-departing]')
   assert.match(await stamp.getAttribute('data-departing'), /№6 · Вбито вночі/)
   assert.equal(await stamp.evaluate((el) => getComputedStyle(el, '::after').animationName), 'exit-seal')
-  assert.equal(await page.locator('.tile.identity,.night-feed').count(), 0)
+  assert.equal(await page.locator('.tile.identity,.night-feed,.visits').count(), 0)
+  await page.waitForFunction(
+    () => window.score?.currentTime > 0 && window.score.src.endsWith('/mellow-cafe-vibe.mp3'),
+  )
+  act('music')
+  await page.waitForFunction(() => window.score.paused)
   act('status', 6, 'DEAD')
   act('theme', undefined, 'halloween')
   act('next')

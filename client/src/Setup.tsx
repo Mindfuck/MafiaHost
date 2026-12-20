@@ -413,9 +413,9 @@ function Help({
       </p>
       <h3>5. Власне оформлення</h3>
       <p>
-        Додайте тему з атласом roles.png у client/dist/assets/themes. Для звукового супроводу
-        використовуйте власні файли в assets/music та assets/sfx. Докладні назви файлів зазначені в
-        README.
+        Додайте тему з атласом roles.png у client/dist/assets/themes. У грі є денний та нічний джаз Джона
+        Бартманна (CC0). Для власного супроводу розмістіть файли в assets/music та assets/sfx. Докладні
+        назви файлів зазначені в README.
       </p>
     </article>
   )

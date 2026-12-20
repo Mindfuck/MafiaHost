@@ -126,7 +126,8 @@ export function useSound(v: View | undefined, seconds: number, duck: boolean) {
   }, [id])
   useEffect(() => {
     if (!music.current || !fx.current) return
-    if (!v?.settings.music) music.current.gain.value = 0
+    music.current.gain.cancelScheduledValues(ctx!.currentTime)
+    if (!v?.settings.music) music.current.gain.setValueAtTime(0, ctx!.currentTime)
     else
       music.current.gain.setTargetAtTime(
         (levels.music * (duck ? 0.35 : 1)) / 100,
@@ -152,7 +153,7 @@ export function useSound(v: View | undefined, seconds: number, duck: boolean) {
   const score =
     v?.settings.music &&
     phase &&
-    (customFiles[phase] || '/assets/score/' + (dark ? 'midnight' : 'tram') + '.mp3')
+    (customFiles[phase] || '/assets/score/' + (dark ? 'jazzy-detective' : 'mellow-cafe-vibe') + '.mp3')
   useEffect(() => {
     if (!phase || phase === 'LOBBY') return
     const name = phase === 'GAME_OVER' ? 'final' : dark ? 'night' : 'day'

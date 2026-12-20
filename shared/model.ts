@@ -208,6 +208,14 @@ export interface Ballot {
   candidates: number[]
   votes: Record<number, number>
 }
+export interface NightMark {
+  night: number
+  phase: Phase
+  target: number
+  actors: number[]
+  state: 'proposal' | 'choice' | 'confirmed'
+  result?: string
+}
 export interface NightStep {
   actor: number
   target?: number
@@ -227,7 +235,7 @@ export interface Game {
   restored?: boolean
   streamer?: number
   first?: number
-  firstNomination?: number
+  dayPicks?: { actor: number; target: number }[]
   queue?: number[]
   meeting?: boolean
   nominated?: number
@@ -255,8 +263,9 @@ export interface Game {
 export type User = 'host' | 'play' | 'broadcast'
 export interface View extends Omit<
   Game,
-  'players' | 'night' | 'intel' | 'votes' | 'history' | 'lastHeal'
+  'players' | 'night' | 'intel' | 'votes' | 'history' | 'lastHeal' | 'dayPicks'
 > {
+  proposals?: number[]
   resetAt?: number
   id: string
   me: number
@@ -267,6 +276,7 @@ export interface View extends Omit<
   players: (Player & { online: boolean; visible: boolean; mic: boolean; camera: boolean })[]
   intel: string[]
   history: Visit[]
+  nightMarks: NightMark[]
   targetsByActor?: Record<number, number[]>
   dealOptions?: Role[]
   winning?: boolean

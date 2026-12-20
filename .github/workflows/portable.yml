@@ -24,13 +24,17 @@ jobs:
           go-version-file: launcher/go.mod
           cache-dependency-path: launcher/go.sum
       - run: npm ci
+      - id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "number=$version" >> "$GITHUB_OUTPUT"
       - run: npm run build
       - run: python3 infra/package.py ${{ matrix.platform }}
-      - run: unzip -tq release/MafiaHost-${{ matrix.platform }}.zip
+      - run: unzip -tq release/MafiaHost-v${{ steps.version.outputs.number }}-${{ matrix.platform }}.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: MafiaHost-${{ matrix.platform }}
-          path: release/MafiaHost-${{ matrix.platform }}.zip
+          name: MafiaHost-v${{ steps.version.outputs.number }}-${{ matrix.platform }}
+          path: release/MafiaHost-v${{ steps.version.outputs.number }}-${{ matrix.platform }}.zip
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
@@ -43,7 +47,7 @@ jobs:
           NO_BROWSER: 1
           BASE_URL: http://127.0.0.1:3000
         run: |
-          unzip -q release/MafiaHost-linux.zip -d "$RUNNER_TEMP"
+          unzip -q release/MafiaHost-v${{ steps.version.outputs.number }}-linux.zip -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/MafiaHost/MafiaHost" &
           pid=$!
           trap 'kill "$pid" || true' EXIT

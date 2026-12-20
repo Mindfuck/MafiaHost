@@ -28,14 +28,12 @@ async function connect(name = '') {
   const s = io(base, { transports: ['websocket'], forceNew: true, reconnection: false })
   sockets.push(s)
   s.on('warning', (message) => warnings.push(message))
-  const result = await s
-    .timeout(10000)
-    .emitWithAck('join', {
-      name,
-      id: links.id,
-      user: name ? 'play' : 'host',
-      token: name ? '' : new URL(links.host).hash.slice(1),
-    })
+  const result = await s.timeout(10000).emitWithAck('join', {
+    name,
+    id: links.id,
+    user: name ? 'play' : 'host',
+    token: name ? '' : new URL(links.host).hash.slice(1),
+  })
   assert.ok(result.ticket, result.error)
   return s
 }
@@ -62,9 +60,12 @@ try {
   for (const name of ['Андрій', 'Богдан', 'Максим', 'Юля', 'Марта']) await connect(name)
   for (let seat = 1; seat <= 6; seat++) act('restoreRole', { seat, value: seat === 6 ? 'don' : 'civil' })
   act('restoreStart', { value: 'DAY' })
+  act('next')
   act('nominate', { target: 3 })
+  act('next')
+  act('next')
   act('nominate', { target: 2 })
-  for (let i = 0; i < 9; i++) act('next')
+  for (let i = 0; i < 6; i++) act('next')
   for (let i = 0; i < 2; i++) {
     await guest.locator('.phase').getByText('Час на рішення').waitFor()
     act('next')
