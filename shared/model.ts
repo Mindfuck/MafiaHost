@@ -49,8 +49,45 @@ export const statuses = {
   DEAD: 'Вибув',
 }
 export type Status = keyof typeof statuses
-export const qualities = { balance: 'Баланс', low: 'Економ', high: 'Максимум' }
-export const reactions = ['👍', '🤨', '🔎', '👏', '❓']
+export const qualities = {
+  balance: 'Баланс · 480p / 720p',
+  low: 'Економ · 180p / 720p',
+  high: 'Максимум · 720p для всіх',
+  stream: 'Стрім · 480p / 1080p',
+  ultra: 'Ультра · 720p / 1080p',
+}
+export type Quality = keyof typeof qualities
+export const fullHD = (quality?: Quality) => quality === 'stream' || quality === 'ultra'
+export const barSizes = { small: 'Малий', medium: 'Середній', large: 'Великий' }
+export const scenes = { 1080: 1920, 1440: 2560, 2160: 3840 }
+export const themes: Record<string, string> = {
+  noir: 'Нуар · Портрети',
+  deco: 'Ар-деко · Золото',
+  midnight: 'Опівніч · Неон',
+  newyear: 'Новий рік · Зимова ніч',
+  halloween: 'Гелловін · Місячне місто',
+}
+export const reactionLabels: Record<string, string> = {
+  '👍': 'Схвалюю',
+  '👎': 'Не схвалюю',
+  '🤨': 'Сумніваюся',
+  '🔎': 'Перевірити',
+  '❓': 'Запитання',
+  '👏': 'Оплески',
+  '😂': 'Смішно',
+  '😮': 'Здивування',
+  '😢': 'Сумно',
+  '❤️': 'Серце',
+}
+export const reactions = Object.keys(reactionLabels)
+export const reactionDuration = 4000
+export const reactionWait = 'Дочекайтесь завершення попередньої реакції'
+export function reactionPhase(phase: Phase) {
+  return ['DAY', 'BUZZ', 'SPEECH', 'DEFENSE', 'VOTE', 'DUEL'].includes(phase)
+}
+export function canReact(phase: Phase, player?: Player) {
+  return reactionPhase(phase) && !!player?.seat && alive(player)
+}
 export const opinions = {
   unsure: 'Сірий гравець',
   suspicious: 'Скоріше мафія',
@@ -81,7 +118,10 @@ export function preset(i = 0) {
   return {
     ...p,
     preset: i,
-    quality: 'balance' as keyof typeof qualities,
+    quality: 'balance' as Quality,
+    obsOnly1080: true,
+    obsBar: 'large' as keyof typeof barSizes,
+    obsHeight: 1080 as keyof typeof scenes,
     dayMode: 'AUTO' as Mode,
     nightMode: 'AUTO' as Mode,
     fouls: 4,

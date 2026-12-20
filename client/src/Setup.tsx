@@ -23,6 +23,7 @@ import {
   ExternalLink,
   ShieldCheck,
 } from 'lucide-react'
+import { SceneSettings } from './Scene'
 import { QRCodeSVG } from 'qrcode.react'
 import { Brand, Modal } from './main'
 import {
@@ -31,6 +32,7 @@ import {
   presets,
   preset,
   qualities,
+  fullHD,
   roles,
   type Health,
   type UpdateInfo,
@@ -861,17 +863,46 @@ export default function Setup() {
               <label>
                 Якість відео
                 <Select
+                  aria-label="Якість відео"
                   value={s.quality}
-                  onChange={(e) => update({ quality: e.target.value as Settings['quality'] })}
+                  onChange={(e) =>
+                    update({ quality: e.target.value as Settings['quality'], obsOnly1080: true })
+                  }
                 >
-                  {Object.entries(qualities).map(([k, v], i) => (
+                  {Object.entries(qualities).map(([k, v]) => (
                     <option key={k} value={k}>
-                      {v} · {['480p / 720p', '180p / 720p', '720p для всіх'][i]}
+                      {v}
                     </option>
                   ))}
                 </Select>
               </label>
             </div>
+            {fullHD(s.quality) && (
+              <div className="quality-settings">
+                <label className="row">
+                  <input
+                    type="checkbox"
+                    checked={s.obsOnly1080}
+                    onChange={(e) => update({ obsOnly1080: e.target.checked })}
+                  />
+                  1080p тільки для OBS
+                </label>
+                <small>
+                  {s.obsOnly1080
+                    ? 'За столом учасники отримують 480p / 720p. Шар 1080p промовця запитує тільки OBS.'
+                    : 'Для всіх гравців · 1080p для промовця за столом і в OBS.'}
+                </small>
+                <small className="profile-warning">
+                  Передача 1080p підвищує навантаження на CPU та Upload гравців. Доступна якість залежить
+                  від вебкамери й мережі.
+                </small>
+                {s.quality === 'ultra' && !s.obsOnly1080 && (
+                  <strong role="alert" className="profile-warning">
+                    Лише для ПК та швидкого інтернету (~20 Мбіт/с на гравця, ~180 Мбіт/с Upload на хоста)
+                  </strong>
+                )}
+              </div>
+            )}
             <details open={!valid}>
               <summary>
                 <Users />
@@ -899,6 +930,18 @@ export default function Setup() {
                 разом з Доном їх має бути менше половини.
               </p>
             )}
+            <details className="scene-config">
+              <summary>
+                <Radio />
+                Тема та сцена OBS<small>{s.obsHeight}p</small>
+                <ChevronDown className="end" />
+              </summary>
+              <SceneSettings
+                settings={s}
+                available={h?.themes}
+                change={(key, value) => update({ [key]: value })}
+              />
+            </details>
             <details>
               <summary>
                 <SlidersHorizontal />
@@ -916,22 +959,6 @@ export default function Setup() {
                 ))}
               </div>
               <div className="fields">
-                <label>
-                  Тема
-                  <Select value={s.theme} onChange={(e) => update({ theme: e.target.value })}>
-                    {h?.themes.map((t) => (
-                      <option key={t} value={t}>
-                        {t === 'deco'
-                          ? 'Ар-деко · Золото'
-                          : t === 'midnight'
-                            ? 'Опівніч · Неон'
-                            : t === 'noir'
-                              ? 'Нуар · Портрети'
-                              : t}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
                 <label>
                   Колір акценту
                   <input

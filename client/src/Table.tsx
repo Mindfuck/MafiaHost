@@ -37,6 +37,9 @@ import {
 import {
   alive,
   canBuzz,
+  canReact,
+  reactionDuration,
+  reactionPhase,
   floorControl,
   nights,
   modes,
@@ -50,6 +53,7 @@ import {
   type User,
   type View,
 } from '../../shared/model'
+import { BroadcastViewport, SceneSettings, SeasonTrim } from './Scene'
 import { BallotHistory, LiveVotes } from './Ballots'
 import { Composition, SwapRoles, Announcement, Finale } from './GameUI'
 import { useOutputDevice } from './output'
@@ -494,6 +498,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const me = v?.players.find((p) => p.seat === v.me)
   const previousDevices = useRef<Devices>({ cam: false, mic: false, video: '', audio: '' })
   const prejoin = user === 'play' && !v && !returning
+  useEffect(() => {
+    if (me && !alive(me)) toggleClaim(false)
+  }, [me?.status])
   const checking = dialog === 'devices'
   useKeepAwake(!!v && !obs)
   const outputError = useOutputDevice(devices.output || '', () =>
@@ -507,6 +514,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
   )
   useEffect(() => {
     toggleClaim(false)
+    if (!v || !reactionPhase(v.phase)) pop({})
     if (v?.phase === 'GAME_OVER')
       show((old) => (['edit', 'role', 'guide', 'ballots', 'notes'].includes(old) ? '' : old))
     showSummary(false)
@@ -727,7 +735,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
               delete next[seat]
               return next
             }),
-          4000,
+          reactionDuration,
         )
       })
     if (sock.connected) void start()
@@ -946,8 +954,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
       ))}
     </div>
   )
-  return (
+  const table = (
     <div
+      data-bar={obs ? settings.obsBar : undefined}
       data-theme={v.settings.theme}
       className={'table ' + (obs ? 'obs ' : '') + (night ? 'night' : '')}
       style={{ '--accent': settings.accent } as CSSProperties}
@@ -970,6 +979,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
         ))}
       {obs && (
         <header className="air-header">
+          <SeasonTrim theme={settings.theme} />
           {settings.logo ? <img className="logo" src={settings.logo} /> : <Brand />}
           <div>
             {round && <b>{round}</b>}
@@ -987,6 +997,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       )}
       {!obs && (
         <div className="row between bar">
+          <SeasonTrim theme={settings.theme} />
           {settings.logo ? <img className="logo" src={settings.logo} /> : <Brand />}
           <div className="row phase">
             {round && <b>{round}</b>}
@@ -1320,16 +1331,16 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     <NotebookPen />
                   </button>
                 )}
-                {!night && !final && v.phase !== 'DEAL' && me && alive(me) && (
+                {canReact(v.phase, me) && (
                   <>
                     <button
                       onClick={() => toggleClaim(!claim)}
                       aria-expanded={claim}
                       aria-controls="claims"
                       className={claim ? 'chosen' : ''}
-                      title="Заявити роль"
+                      title="Заявити"
                     >
-                      <Drama /> <span>Роль</span>
+                      <Drama /> <span>Заявити</span>
                     </button>
                     {claim && <Claims v={v} act={act} close={() => toggleClaim(false)} />}
                   </>
@@ -1444,7 +1455,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
               ) : (
                 <p>
                   Натисніть мітку на картці, щоб обрати приватну позначку. Для нічного вибору натисніть
-                  саму картку. Кнопка «Роль» показує всім вашу заяву, навіть якщо ви блефуєте.
+                  саму картку. Кнопка «Заявити» доступна живим гравцям удень. Заяви й реакції бачать усі.
                 </p>
               )
             ) : dialog === 'role' ? (
@@ -1515,6 +1526,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 <p>Відео · {v.codec.toUpperCase()}</p>
                 {host && (
                   <div className="editor">
+                    <SceneSettings settings={settings} change={(key, value) => act(key, { value })} />
                     <label>
                       Нічні рішення
                       <Select
@@ -1584,4 +1596,5 @@ export default function Table({ id, user }: { id: string; user: User }) {
       )}
     </div>
   )
+  return obs ? <BroadcastViewport height={settings.obsHeight}>{table}</BroadcastViewport> : table
 }

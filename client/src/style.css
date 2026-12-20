@@ -934,11 +934,6 @@ time {
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
-.obs {
-  height: min(100dvh, 56.25vw);
-  width: min(100vw, 177.7778dvh);
-  margin: auto;
-}
 .obs .tile {
   cursor: auto;
 }
@@ -1764,12 +1759,6 @@ time {
   background: #28251f;
   color: #efc98d;
 }
-.obs .stage {
-  height: 100%;
-}
-.obs .tile:after {
-  background: none;
-}
 @media (max-width: 700px) {
   .table .controls,
   .table .options {
@@ -1874,7 +1863,7 @@ time {
 .claims button {
   justify-content: flex-start;
 }
-.claims button:nth-child(n + 8) {
+.claims button.emotion {
   justify-content: center;
 }
 @container (max-height:140px) {
@@ -2055,7 +2044,7 @@ button.off:hover:enabled {
   line-height: 1.1;
   gap: 6px;
 }
-.table .claims .claim-items button:nth-child(n + 11) {
+.table .claims .claim-items button.emotion {
   grid-column: span 2;
   width: 100%;
   justify-content: center;
@@ -2257,31 +2246,92 @@ button.off:hover:enabled {
 }
 
 /* The broadcast has its own chrome. Role graphics are only sent with spoilers enabled. */
-.obs {
-  padding: 1.15vw;
-  gap: 0.85vw;
+
+.broadcast-viewport {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #070709;
+  overflow: hidden;
+}
+.native-scene,
+.scene-content {
+  position: relative;
+  overflow: hidden;
+}
+.scene-content,
+.scene-content .table.obs {
+  width: 1920px;
+  height: 1080px;
+  margin: 0;
+}
+.scene-content .table.obs {
+  --header-size: 24px;
+  --header-gap: 14px;
+  padding: 18px;
+  gap: 14px;
+  overflow: hidden;
   background:
     linear-gradient(180deg, #171212d6, #100e11ef),
     url(/assets/themes/noir/city.png) center/cover;
 }
-.obs .stage {
-  flex: 1;
+.scene-content .table.obs[data-bar='medium'] {
+  --header-size: 20px;
+  --header-gap: 9px;
+  padding: 12px;
+  gap: 10px;
+}
+.scene-content .table.obs[data-bar='small'] {
+  --header-size: 16px;
+  --header-gap: 5px;
+  padding: 8px;
+  gap: 7px;
+}
+.scene-content .obs .stage {
+  flex: 1 1 0;
   min-height: 0;
-  height: auto;
+  grid-template-rows: minmax(0, 1fr);
+}
+.scene-content .obs .stage.focus {
+  grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
+}
+.scene-content .obs .stage,
+.scene-content .obs .matrix {
+  gap: 9px;
 }
 .air-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: 1.5vw;
-  font-size: clamp(13px, 1.25vw, 30px);
-  padding: 0 0.5vw 0.7vw;
+  gap: 1em;
+  font-size: var(--header-size);
+  padding: 0 0.5em var(--header-gap);
   border-bottom: 1px solid #c7a17175;
+  background: transparent;
 }
 .air-header > div {
   display: flex;
   align-items: center;
-  gap: 1vw;
+  gap: 0.8em;
+}
+.air-header > div:last-child {
+  justify-self: end;
+}
+.air-header > .brand {
+  font-size: 1.08em;
+  gap: 0.3em;
+}
+.air-header .brand img,
+.air-header .logo {
+  height: 1.72em;
+  width: auto;
+  max-width: 15em;
+  margin: 0;
+}
+.air-header .brand img {
+  height: 1.45em;
 }
 .air-header b,
 .air-header time {
@@ -2972,5 +3022,214 @@ button.off:hover:enabled {
 @media (prefers-reduced-motion: reduce) {
   .table .announcement {
     display: none;
+  }
+}
+.table .claims .row:first-child b {
+  font-size: 0.88rem;
+  color: #98ecce;
+  overflow-wrap: anywhere;
+}
+.table .claims .claim-items button.emotion {
+  border-color: #53443a;
+  background: #322923;
+  padding: 4px;
+  min-height: 40px;
+  min-width: 0;
+}
+.table .claims .claim-items button.emotion:hover {
+  border-color: #ffce6c;
+  background: #55412c;
+}
+.table .claims .claim-items .emotion-art {
+  width: 27px;
+  height: 27px;
+}
+.emotion-art {
+  filter: drop-shadow(0 2px 2px #0006);
+}
+.bubble:not(.claim) .emotion-art {
+  width: 1em;
+  height: 1em;
+}
+.bubble.claim .emotion-art {
+  width: 1.55em;
+  height: 1.55em;
+}
+.bubble {
+  pointer-events: none;
+}
+.claims .group-select button {
+  min-height: 30px;
+}
+.quality-settings,
+.scene-settings {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 20px;
+  min-width: 0;
+}
+.scene-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.scene-fields label {
+  min-width: 0;
+}
+.scene-settings .row {
+  color: #efc186;
+}
+.profile-warning {
+  display: block;
+  background: #2d211b;
+  color: #ffda9f;
+  border-left: 3px solid #f2a960;
+  padding: 10px 14px;
+  line-height: 1.45;
+}
+.profile-warning[role='alert'] {
+  border-color: #ff6262;
+  color: #ffc3bd;
+  background: #39191e;
+}
+[data-theme='newyear'],
+.art.crest.newyear {
+  --season: url('/assets/seasons/newyear.svg');
+  --season-bg: #061f23;
+  --season-light: #ffda8d;
+  --season-panel: #0b3538;
+  --season-accent: #83edcd;
+}
+[data-theme='halloween'],
+.art.crest.halloween {
+  --season: url('/assets/seasons/halloween.svg');
+  --season-bg: #170f24;
+  --season-light: #ffbe78;
+  --season-panel: #342038;
+  --season-accent: #ff9b4a;
+}
+.season-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background:
+    linear-gradient(90deg, transparent, var(--season-bg) 35% 65%, transparent),
+    var(--season) left center / auto 100% no-repeat,
+    var(--season) right center / auto 100% no-repeat,
+    var(--season-bg);
+  border-radius: 12px;
+  height: 120px;
+  color: var(--season-light);
+  font: 600 1.65rem Oswald;
+  text-shadow: 0 2px 6px #000;
+}
+:is(.table, .scene-content .table.obs):is([data-theme='newyear'], [data-theme='halloween']) {
+  background: linear-gradient(180deg, var(--season-bg), #08090e);
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) :is(.bar, .air-header) {
+  background: linear-gradient(
+    90deg,
+    var(--season-bg),
+    color-mix(in srgb, var(--season-bg) 72%, transparent),
+    var(--season-bg)
+  );
+  border-bottom: 1px solid color-mix(in srgb, var(--season-light) 55%, transparent);
+}
+.table:is([data-theme='newyear'], [data-theme='halloween'])
+  :is(.phase b, .air-header b, .air-header time) {
+  color: var(--season-light);
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) .tile:not(.departed) {
+  background:
+    radial-gradient(ellipse at 50% 45%, var(--season-panel), transparent 80%),
+    radial-gradient(1.7px 1.7px at 14px 30px, #fff5 70%, transparent 90%) 0 0 / 93px 75px,
+    radial-gradient(1px 1px at 21px 19px, #fff5 80%, transparent) 0 0 / 51px 43px,
+    linear-gradient(165deg, var(--season-panel), var(--season-bg) 54%, #100f1a);
+}
+.table:is([data-theme='newyear'], [data-theme='halloween'])
+  :is(.tile.presenter, .stage.focus .matrix:first-child .tile:not(.departed)) {
+  background:
+    linear-gradient(#0000 60%, #05050ab3),
+    var(--season) center bottom / 100% auto no-repeat,
+    var(--sky);
+}
+[data-theme='newyear'] {
+  --sky: #061c23;
+}
+[data-theme='halloween'] {
+  --sky: #150e2d;
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) :is(.bar, .air-header) {
+  position: relative;
+  isolation: isolate;
+}
+.season-trim {
+  position: absolute;
+  height: 100%;
+  max-width: 20%;
+  top: 0;
+  left: 19%;
+  z-index: -1;
+  color: var(--season-light);
+  pointer-events: none;
+}
+.table:not(.obs) .season-trim {
+  max-width: 15%;
+  left: 21%;
+}
+@media (max-width: 1080px) {
+  .table:not(.obs) .season-trim {
+    display: none;
+  }
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) .tile.vacant {
+  background: linear-gradient(#0007, #0007), var(--season-panel);
+  border-color: var(--season-light);
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) .tile.vacant :is(span, small) {
+  color: #fff2d1;
+  text-shadow: 0 2px 5px #000;
+}
+.table:is([data-theme='newyear'], [data-theme='halloween']) .placeholder {
+  color: var(--season-accent);
+  opacity: 0.67;
+}
+.art.crest:is(.newyear, .halloween) {
+  --foil: var(--season-light);
+  --ink: var(--season-panel);
+  background:
+    var(--season) center/cover,
+    var(--season-bg);
+  box-shadow: inset 0 0 0 2px var(--season-light);
+}
+.art.crest.newyear > div {
+  border-radius: 50%;
+  width: 64%;
+}
+.art.crest.halloween > div {
+  border-radius: 24% 50%;
+}
+.art.crest:is(.newyear, .halloween) svg {
+  color: var(--season-light);
+}
+@media (max-width: 560px) {
+  .scene-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .table .claims {
+    padding: 12px;
+    gap: 8px;
+  }
+  .table .claims .claim-items button {
+    min-width: 0;
+    overflow-wrap: normal;
+    hyphens: auto;
+    padding-inline: 5px;
+  }
+  .table .controls button[aria-controls='claims'] {
+    width: auto;
+    gap: 3px;
+    font-size: 12px;
   }
 }

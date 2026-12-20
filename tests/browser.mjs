@@ -80,9 +80,7 @@ try {
   await dump(clients[0], 'play')
   assert.equal(await panel.locator('.tile').last().getAttribute('data-seat'), '0')
   assert.equal(await clients[0].locator('.my-mark').count(), 0)
-  await clients[0].getByTitle('Заявити роль').click()
-  await clients[0].locator('.claims').getByText('Дон').click()
-  await panel.locator('.bubble').filter({ hasText: 'Дон' }).waitFor()
+  assert.equal(await clients[0].getByTitle('Заявити').count(), 0)
   await panel.getByText('Роздати ролі по черзі').click()
   await panel.getByLabel('Видати роль').selectOption('don')
   await panel.getByText('Роздати решту · 3').click()
@@ -112,7 +110,11 @@ try {
     // One Don and no other mafia. The only other feed should be the host.
     assert.equal(await count(c), i === 0 ? 2 : 1)
   }
+  assert.equal(await clients[0].getByTitle('Заявити').count(), 0)
   await panel.getByText('Почати день').click()
+  await clients[0].getByTitle('Заявити').click()
+  await clients[0].locator('.claims').getByText('Дон').click()
+  await panel.locator('.bubble').filter({ hasText: 'Дон' }).waitFor()
   await panel.getByText('Почати промови').click()
   // The day grid can already have two cameras when we click. Wait for the
   // speaker to move to the focus grid and decode there on every client.

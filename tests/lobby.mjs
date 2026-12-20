@@ -38,10 +38,19 @@ try {
     host.emit('act', payload)
     return result
   }
+  const reaction = async (socket, pattern) => {
+    const warning = event(socket, 'warning')
+    socket.emit('act', { type: 'react', value: '👎' })
+    assert.match(await warning, pattern)
+  }
   const first = await join('Аліса')
+  await reaction(first.socket, /живі гравці вдень/)
   const second = await join('Олег')
   assert.ok(first.token && second.token)
   for (const payload of [
+    { type: 'obsBar', value: 'small' },
+    { type: 'obsHeight', value: 2160 },
+    { type: 'theme', value: 'halloween' },
     { type: 'lock', value: true },
     { type: 'remove', seat: 1 },
   ]) {
@@ -86,7 +95,21 @@ try {
   const refused = event(host, 'warning')
   host.emit('act', { type: 'lock', value: false })
   assert.ok(await refused)
-  for (const phase of ['MAFIA', 'DAY', 'SPEECH']) await act({ type: 'next' }, (v) => v.phase === phase)
+  await reaction(back.socket, /живі гравці вдень/)
+  await act({ type: 'next' }, (v) => v.phase === 'MAFIA')
+  await reaction(back.socket, /живі гравці вдень/)
+  await act({ type: 'next' }, (v) => v.phase === 'DAY')
+  const down = event(host, 'reaction')
+  back.socket.emit('act', { type: 'react', value: '👎', targets: [1, 4] })
+  assert.deepEqual(await down, { seat: 2, value: '👎', targets: [1, 4] })
+  await reaction(back.socket, /Дочекайтесь завершення попередньої реакції/)
+  await act(
+    { type: 'status', seat: 2, value: 'ELIMINATED_NIGHT' },
+    (v) => v.players[1].status === 'ELIMINATED_NIGHT',
+  )
+  await reaction(back.socket, /живі гравці вдень/)
+  await act({ type: 'status', seat: 2, value: 'ALIVE' }, (v) => v.players[1].status === 'ALIVE')
+  await act({ type: 'next' }, (v) => v.phase === 'SPEECH')
   const out = event(back.socket, 'kicked')
   const after = await act({ type: 'remove', seat: 2 }, (v) => v.kicked?.includes(2))
   await out

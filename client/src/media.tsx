@@ -4,8 +4,6 @@ import {
   RoomEvent,
   ConnectionQuality,
   Track,
-  VideoPreset,
-  VideoQuality,
   RemoteVideoTrack,
   type Participant,
 } from 'livekit-client'
@@ -16,7 +14,8 @@ import { LinkBudget } from './connection'
 import { useSink } from './output'
 import { unlock } from './sound'
 import { note } from './diagnostics'
-import { mediaSeat, type Codec, type View } from '../../shared/model'
+import { encodings, receiveLayer } from './videoProfile'
+import { fullHD, mediaSeat, type Codec, type View } from '../../shared/model'
 export async function capabilities() {
   const codecs: Codec[] = ['h264']
   if (/Android/i.test(navigator.userAgent)) return codecs
@@ -47,7 +46,7 @@ function usePublication(
   room: Room | undefined,
   input: MediaStreamTrack | undefined,
   source: Track.Source.Camera | Track.Source.Microphone,
-  mobileQuality?: 'low' | 'full',
+  mobileQuality?: 'low' | 'full' | 'hd',
 ) {
   const sender = useRef<MediaStreamTrack | null>(null)
   const [error, warn] = useState('')
@@ -93,12 +92,13 @@ function usePublication(
   // without republishing or interrupting audio when the network changes.
   useEffect(() => {
     if (!mobileQuality || !input || !sender.current) return
-    const low = mobileQuality === 'low'
+    const low = mobileQuality === 'low',
+      hd = mobileQuality === 'hd'
     for (const track of [input, sender.current]) {
       void track
         .applyConstraints({
-          width: { ideal: low ? 640 : 1280 },
-          height: { ideal: low ? 360 : 720 },
+          width: { ideal: low ? 640 : hd ? 1920 : 1280 },
+          height: { ideal: low ? 360 : hd ? 1080 : 720 },
           frameRate: { ideal: low ? 15 : 24 },
         })
         .catch(() => {})
@@ -226,7 +226,7 @@ export function useMedia(
     if (!ticket || !codec) return
     let dead = false,
       timer = 0
-    const low = quality === 'low'
+
     const link = new LinkBudget()
     const network = (
       navigator as Navigator & {
@@ -250,10 +250,7 @@ export function useMedia(
         red: true,
         videoCodec: codec,
         simulcast: true,
-        videoEncoding: { maxBitrate: handheld ? 1400000 : 2500000, maxFramerate: handheld ? 24 : 30 },
-        videoSimulcastLayers: low
-          ? [new VideoPreset(320, 180, 170000, 15)]
-          : [new VideoPreset(320, 180, 160000, 15), new VideoPreset(854, 480, 650000, 30)],
+        ...encodings(quality ?? 'balance', handheld),
       },
     })
     const tick = () => {
@@ -395,14 +392,37 @@ export function useMedia(
       void r.disconnect()
     }
   }, [ticket, codec, quality, tries])
+  // LiveKit calculates its simulcast ladder once at publication. Negotiate
+  // Full HD on the existing track before cloning it, never reopen the camera.
+  const hd = fullHD(quality)
+  const [prepared, ready] = useState<MediaStreamTrack>()
+  useEffect(() => {
+    if (!hd || !camera) return
+    let cancelled = false
+    void camera
+      .applyConstraints({
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: handheld ? 24 : 30 },
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) ready(camera)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [camera, hd, handheld])
   const videoError = usePublication(
     room,
     (v?.publishing?.camera ?? self?.camera) &&
       room?.localParticipant.permissions?.canPublishSources.includes(1)
-      ? camera
+      ? !hd || prepared === camera
+        ? camera
+        : undefined
       : undefined,
     Track.Source.Camera,
-    handheld ? (budget > 0 || quality === 'low' ? 'low' : 'full') : undefined,
+    handheld ? (budget > 0 || quality === 'low' ? 'low' : hd ? 'hd' : 'full') : undefined,
   )
   const audioError = usePublication(
     room,
@@ -410,26 +430,15 @@ export function useMedia(
     Track.Source.Microphone,
   )
   const receipt = useVideoReceipt(v, room, socket)
+  const allow1080 = seat === -1 || v?.settings.obsOnly1080 === false
   useEffect(() => {
     if (!room) return
     function update() {
       for (const p of room!.remoteParticipants.values()) {
-        const primary = focus === +p.identity || duel.split(',').includes(p.identity)
-        const compact = handheld && quality !== 'high' && room!.remoteParticipants.size >= 5
-        const desired =
-          budget >= 2
-            ? VideoQuality.LOW
-            : budget === 1
-              ? primary && quality !== 'low'
-                ? VideoQuality.MEDIUM
-                : VideoQuality.LOW
-              : primary || quality === 'high'
-                ? VideoQuality.HIGH
-                : quality === 'low' || compact
-                  ? VideoQuality.LOW
-                  : VideoQuality.MEDIUM
+        const primary = (focus > 0 && focus === +p.identity) || duel.split(',').includes(p.identity)
+        const compact = handheld && room!.remoteParticipants.size >= 5
+        const desired = receiveLayer(quality ?? 'balance', primary, allow1080, budget, compact)
         for (const t of p.videoTrackPublications.values()) {
-          if (!t.isSubscribed) continue
           t.setEnabled(!document.hidden || seat === -1 || seat === 0)
           t.setVideoQuality(desired)
         }
@@ -438,7 +447,7 @@ export function useMedia(
     update()
     document.addEventListener('visibilitychange', update)
     return () => document.removeEventListener('visibilitychange', update)
-  }, [room, focus, duel, quality, rev, seat, budget, handheld])
+  }, [room, focus, duel, quality, rev, seat, budget, handheld, allow1080])
   return {
     room,
     reduced: budget > 0,

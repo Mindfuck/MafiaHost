@@ -25,6 +25,7 @@ import type { Room } from 'livekit-client'
 import {
   alive,
   canAnnotate,
+  canReact,
   nights,
   type Act,
   floorControl,
@@ -46,7 +47,7 @@ import { SymbolForRole, Reaction } from './Insignia'
 type Toggle = (type: 'hidden' | 'muted' | 'interject', seat: number, value: boolean) => void
 
 export function Art({ role, seat, theme }: { role?: Role; seat: number; theme: string }) {
-  if (theme === 'deco' || theme === 'midnight')
+  if (['deco', 'midnight', 'newyear', 'halloween'].includes(theme))
     return (
       <div className={'art crest ' + theme}>
         <div>{role ? <SymbolForRole role={role} /> : <Crown />}</div>
@@ -366,7 +367,7 @@ function Tile({
           ))}
         </div>
       )}
-      {bubble && (
+      {bubble && canReact(v.phase, p) && (
         <div className={bubble.value.length > 3 || bubble.targets?.length ? 'bubble claim' : 'bubble'}>
           {!!bubble.targets?.length && <b>{bubble.targets.map((n) => '№' + n).join(' ')}</b>}
           <Reaction value={bubble.value} />

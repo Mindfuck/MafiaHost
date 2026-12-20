@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict'
+import { chromium } from '@playwright/test'
+import { io } from 'socket.io-client'
+
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000'
+const headers = { 'x-mafia': 'setup', 'content-type': 'application/json' }
+const { settings } = await (await fetch(base + '/api/setup', { headers })).json()
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || undefined,
+  args: [
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
+    '--autoplay-policy=no-user-gesture-required',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-background-timer-throttling',
+  ],
+})
+const errors = [],
+  sockets = []
+async function open(url, width = 1280, height = 800) {
+  const p = await browser.newPage({ viewport: { width, height } })
+  p.setDefaultTimeout(45000)
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.goto(url)
+  return p
+}
+async function shot(p, name) {
+  if (process.env.SHOTS)
+    await p.screenshot({ path: process.env.SHOTS + '/' + name + '.png', fullPage: true })
+}
+
+async function geometry(p, w, h, bar) {
+  await p.setViewportSize({ width: w, height: h })
+  await p.locator('.obs[data-bar="' + bar + '"]').waitFor()
+  await p.waitForFunction(() => document.querySelector('.obs')?.clientWidth === 1920)
+  const result = await p.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const rect = (s) => document.querySelector(s).getBoundingClientRect()
+    const stage = rect('.stage'),
+      scene = rect('.obs'),
+      matrix = rect('.matrix'),
+      header = rect('.air-header')
+    return {
+      x: scene.x,
+      y: scene.y,
+      w: scene.width,
+      h: scene.height,
+      top: stage.top,
+      bottom: innerHeight - stage.bottom,
+      left: stage.left,
+      right: innerWidth - stage.right,
+      height: stage.height,
+      grid: matrix.height,
+      header: header.height,
+    }
+  })
+  for (const [x, y] of [
+    [result.x, 0],
+    [result.y, 0],
+    [result.w, w],
+    [result.h, h],
+    [result.grid, result.height],
+    [result.left, result.right],
+    [result.left, result.bottom],
+  ])
+    assert.ok(Math.abs(x - y) < 2, JSON.stringify(result))
+  assert.ok(result.height > 0.87 * h && result.top >= result.header, JSON.stringify(result))
+  return result
+}
+try {
+  const setup = await open(base + '/setup')
+  await setup.getByText('Підключено', { exact: true }).waitFor()
+  await setup.getByText('Далі').click()
+  const video = setup.getByLabel('Якість відео')
+  await video.selectOption('stream')
+  const only = setup.getByLabel('1080p тільки для OBS')
+  assert.equal(await only.isChecked(), true)
+  await setup.getByText(/підвищує навантаження/).waitFor()
+  await video.selectOption('ultra')
+  await only.uncheck()
+  await setup.getByText(/180 Мбіт/).waitFor()
+  await setup.locator('summary').filter({ hasText: 'Тема та сцена OBS' }).click()
+  await setup.getByLabel('Тема', { exact: true }).selectOption('newyear')
+  await setup.getByLabel('Роздільна здатність сцени OBS').selectOption('2160')
+  await setup.getByLabel('Верхній бар OBS').selectOption('small')
+  await setup.getByText(/Вищі роздільні здатності/).waitFor()
+  await shot(setup, 'setup-obs')
+  await setup.close()
+  const room = {
+    ...settings,
+    peaceful: true,
+    effects: false,
+    seats: 6,
+    roles: { don: 1, mafia: 0, sheriff: 1, doctor: 0, escort: 0, maniac: 0 },
+    theme: 'newyear',
+    quality: 'stream',
+    obsOnly1080: true,
+    obsBar: 'large',
+    obsHeight: 1080,
+  }
+  const create = async (s) =>
+    fetch(base + '/api/create', { method: 'POST', headers, body: JSON.stringify(s) })
+  for (const invalid of [{ obsBar: 'huge' }, { obsHeight: 720 }, { quality: '4k' }, { obsOnly1080: 0 }])
+    assert.equal((await create({ ...room, ...invalid })).status, 400)
+  const links = await (await create(room)).json()
+  async function join(name, user = 'play') {
+    const s = io(base, { transports: ['websocket'], forceNew: true })
+    sockets.push(s)
+    const r = await s
+      .timeout(15000)
+      .emitWithAck('join', {
+        user,
+        name,
+        id: links.id,
+        token: user === 'host' ? new URL(links.host).hash.slice(1) : '',
+      })
+    assert.ok(r.ticket)
+    return s
+  }
+  const panel = await join('', 'host')
+  const act = (type, value) => panel.emit('act', { type, value })
+  for (const name of ['Віра', 'Максим', 'Іван', 'Остап']) await join(name)
+  const obs = await open(links.broadcast, 1920, 1080)
+  await obs.locator('.obs .tile.vacant').first().waitFor()
+  const sizes = []
+  for (const bar of ['large', 'medium', 'small']) {
+    act('obsBar', bar)
+    sizes.push(await geometry(obs, 1920, 1080, bar))
+    if (bar === 'large') await shot(obs, 'obs-winter')
+  }
+  assert.ok(sizes[0].height < sizes[1].height && sizes[1].height < sizes[2].height)
+  act('theme', 'halloween')
+  await obs.locator('[data-theme=halloween]').waitFor()
+  for (const [w, h] of [
+    [2560, 1440],
+    [3840, 2160],
+  ]) {
+    act('obsHeight', h)
+    await obs.locator('[data-resolution="' + w + 'x' + h + '"]').waitFor()
+    const r = await geometry(obs, w, h, 'small')
+    assert.ok(Math.abs(r.header / h - sizes[2].header / 1080) < 0.003)
+    if (h === 2160) await shot(obs, 'obs-halloween')
+  }
+  await obs.setViewportSize({ width: 1200, height: 900 })
+  await obs.waitForFunction(
+    () => Math.abs(document.querySelector('.obs').getBoundingClientRect().y - 112.5) < 2,
+  )
+  await obs.setViewportSize({ width: 1920, height: 1080 })
+  for (const phase of ['Роздача ролей', 'Хід мафії', 'Обговорення', 'Промови']) {
+    act('next')
+    await obs.locator('.air-header strong').filter({ hasText: phase }).waitFor()
+  }
+  await obs.locator('.stage.focus').waitFor()
+  await geometry(obs, 1920, 1080, 'small')
+  await shot(obs, 'obs-focus')
+  console.log('Scene sizes, centered OBS grids, holiday themes, header heights and setup warnings OK')
+  assert.deepEqual(errors, [])
+} finally {
+  for (const socket of sockets) socket.disconnect()
+  await browser.close()
+}

@@ -1,10 +1,19 @@
 import type { Server } from 'node:http'
 import { WebSocketServer, WebSocket } from 'ws'
 import { AccessToken, RoomServiceClient, TrackSource, TrackType } from 'livekit-server-sdk'
-import { SignalRequest, SignalResponse } from '@livekit/protocol'
-import { canSee, cameraAllowed, seatForMedia, talking, type Game } from '../shared/model'
+import { SignalRequest, SignalResponse, VideoQuality } from '@livekit/protocol'
+import {
+  fullHD,
+  type Settings,
+  canSee,
+  cameraAllowed,
+  seatForMedia,
+  talking,
+  type Game,
+} from '../shared/model'
 
 type MediaRoom = {
+  settings: Settings
   broadcasting: () => boolean
   id: string
   game: Game
@@ -18,11 +27,19 @@ const sources = (g: Game, seat: number, broadcast: boolean) => [
 
 // Only the server can request subscriptions. Re-encode known protobuf fields,
 // including on ICE resume, so the SFU never receives client subscription lists.
-export function filterSignal(data: Uint8Array, mic: boolean, camera = true) {
+export function filterSignal(data: Uint8Array, mic: boolean, camera = true, limitTo720 = false) {
   const msg = SignalRequest.fromBinary(data, { readUnknownFields: false })
   const { message: m } = msg
   if (m.case === 'syncState') m.value.subscription = undefined
-  else if (m.case === 'addTrack') {
+  else if (m.case === 'trackSetting' && limitTo720) {
+    // Keep an older or modified table client from requesting the OBS layer
+    // by either explicit quality or pixel dimensions.
+    if (m.value.width || m.value.height || m.value.quality > VideoQuality.MEDIUM) {
+      m.value.width = 0
+      m.value.height = 0
+      m.value.quality = VideoQuality.MEDIUM
+    }
+  } else if (m.case === 'addTrack') {
     if (m.value.type === TrackType.AUDIO && (!mic || m.value.source !== TrackSource.MICROPHONE)) return
     if (m.value.type === TrackType.VIDEO && (!camera || m.value.source !== TrackSource.CAMERA)) return
   } else if (
@@ -200,6 +217,7 @@ export function media(server: Server, url: string, key: string, secret: string) 
                 data as Buffer,
                 talking(room.game, n, room.broadcasting()),
                 cameraAllowed(room.game, n, room.broadcasting()),
+                n !== -1 && fullHD(room.settings.quality) && room.settings.obsOnly1080,
               )
               if (safe) lk.send(safe)
             } catch {

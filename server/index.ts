@@ -27,12 +27,14 @@ import {
   stop,
 } from './config'
 import {
-  alive,
   claims,
   mediaSeat,
-  nights,
   preset,
   reactions,
+  canReact,
+  reactionDuration,
+  reactionWait,
+  fullHD,
   opinions,
   type CameraStyle,
   type Codec,
@@ -63,6 +65,7 @@ type Room = RecordData & {
   saveError?: boolean
   broadcasting: () => boolean
   invites: Map<number, { token: string; until: number }>
+  reactionTimes: Map<number, number>
   frames: Record<number, CameraStyle>
   lastRefresh?: number
   removing: Set<number>
@@ -135,6 +138,7 @@ function persist(r: Room) {
     error,
     removing,
     lastRefresh,
+    reactionTimes,
     invites,
     broadcasting,
     frames,
@@ -182,14 +186,18 @@ function room(id: string, init?: RecordData) {
     clients: new Map(),
     invites: new Map(),
     frames: {},
+    reactionTimes: new Map(),
     broadcasting: () => Array.from(r.clients.values()).some((c) => c.user === 'broadcast'),
     removing: new Set(),
     error: false,
     notify() {
       const members = Array.from(r.clients.values())
-      const codec: Codec = r.settings.compat
-        ? 'h264'
-        : (['av1', 'vp9'] as Codec[]).find((c) => members.every((m) => m.codecs.includes(c))) || 'h264'
+      // SVC uses a fixed resolution ladder. The full HD profiles require
+      // independently sized 480p, 720p and 1080p simulcast encodings.
+      const codec: Codec =
+        r.settings.compat || fullHD(r.settings.quality)
+          ? 'h264'
+          : (['av1', 'vp9'] as Codec[]).find((c) => members.every((m) => m.codecs.includes(c))) || 'h264'
       const online = Array.from(r.clients.values(), (m) => m.seat)
       for (const [sock, { seat, user }] of r.clients) {
         const state = project(r.game, r.settings, user, seat, online)
@@ -262,6 +270,7 @@ function newGame(r: Room) {
   remember(r)
   r.saveError = false
   r.invites.clear()
+  r.reactionTimes.clear()
   for (const client of r.clients.keys()) client.emit('freshLobby', clean.resetAt)
   r.notify()
   void lk.sync(r, true)
@@ -297,7 +306,6 @@ const command = z.object({
 })
 io.on('connection', (sock) => {
   let current: Room | undefined,
-    reactAt = 0,
     allowance = 50,
     windowStart = Date.now()
   sock.on('join', (payload, ack) => {
@@ -463,22 +471,31 @@ io.on('connection', (sock) => {
       }
       if (a.type === 'react') {
         check(
-          me > 0 &&
-            Date.now() - reactAt > 2000 &&
-            (reactions.includes(String(a.value)) ||
-              claims.includes(String(a.value)) ||
-              Object.values(opinions).includes(String(a.value))) &&
-            (!a.targets || a.targets.every((n) => r.game.players.some((p) => p.seat === n))) &&
-            r.game.phase !== 'DEAL' &&
-            !nights.includes(r.game.phase) &&
-            r.game.players.some((p) => p.seat === me && alive(p)),
+          canReact(
+            r.game.phase,
+            r.game.players.find((p) => p.seat === me),
+          ),
+          'Заявляти й реагувати можуть лише живі гравці вдень',
         )
-        reactAt = Date.now()
+        check(
+          (reactions.includes(String(a.value)) ||
+            claims.includes(String(a.value)) ||
+            Object.values(opinions).includes(String(a.value))) &&
+            (!a.targets || a.targets.every((n) => r.game.players.some((p) => p.seat === n))),
+        )
+        const now = Date.now()
+        check(now - (r.reactionTimes.get(me) ?? 0) >= reactionDuration, reactionWait)
+        r.reactionTimes.set(me, now)
         for (const client of r.clients.keys())
           client.emit('reaction', { seat: me, value: a.value, targets: [...new Set(a.targets)] })
         return
       }
-      if (a.type === 'composition' || a.type === 'addSeat') {
+      if (a.type === 'obsBar' || a.type === 'obsHeight' || a.type === 'theme') {
+        check(me === 0 && a.value !== undefined)
+        if (a.type === 'theme') check(availableThemes().includes(String(a.value)))
+        const settings = settingsSchema.parse({ ...r.settings, [a.type]: a.value })
+        r.settings = settings
+      } else if (a.type === 'composition' || a.type === 'addSeat') {
         check(me === 0 && r.game.phase === 'LOBBY')
         const patch = a.type === 'composition' ? { roles: a.roles } : { seats: r.settings.seats + 1 }
         const result = settingsSchema.safeParse({ ...r.settings, ...patch })
@@ -642,14 +659,17 @@ async function external() {
     return false
   }
 }
+function availableThemes() {
+  const dirs = readdirSync(resolve(www, 'assets/themes')).filter(
+    (d) => /^[a-z0-9_-]+$/.test(d) && existsSync(resolve(www, 'assets/themes', d, 'roles.png')),
+  )
+  return [...new Set([...dirs, 'deco', 'midnight', 'newyear', 'halloween'])]
+}
 app.get('/api/setup', async (req) => {
   const [live, pub] = await Promise.all([lk.health(), external()])
   const issues: string[] = []
   const settings = { ...config.settings }
-  const themes = readdirSync(resolve(www, 'assets/themes')).filter(
-    (d) => /^[a-z0-9_-]+$/.test(d) && existsSync(resolve(www, 'assets/themes', d, 'roles.png')),
-  )
-  themes.push('deco', 'midnight')
+  const themes = availableThemes()
   if (!themes.includes(settings.theme)) {
     issues.push('Тема недоступна. Обрано Noir.')
     settings.theme = 'noir'

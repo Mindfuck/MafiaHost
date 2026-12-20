@@ -49,7 +49,10 @@ export const settingsSchema = z
       maniac: single,
       escort: single,
     }),
-    quality: z.enum(['low', 'balance', 'high']),
+    quality: z.enum(['low', 'balance', 'high', 'stream', 'ultra']),
+    obsOnly1080: flag.default(true),
+    obsBar: z.enum(['small', 'medium', 'large']).default('large'),
+    obsHeight: z.literal([1080, 1440, 2160]).default(1080),
     dayMode: z.enum(Object.keys(modes) as [keyof typeof modes]),
     nightMode: z
       .enum(Object.keys(modes) as [keyof typeof modes])

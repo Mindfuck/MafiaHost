@@ -1,7 +1,16 @@
 import { Select } from './Select'
 import { useEffect, useRef, useState } from 'react'
 import { Check, NotebookPen, Trash2, X } from 'lucide-react'
-import { claims, opinions, reactions, roles, statuses, type View, type Action } from '../../shared/model'
+import {
+  claims,
+  opinions,
+  reactions,
+  reactionLabels,
+  roles,
+  statuses,
+  type View,
+  type Action,
+} from '../../shared/model'
 import { Reaction } from './Insignia'
 
 type Act = (type: string, extra?: Omit<Action, 'type'>) => void
@@ -56,22 +65,21 @@ export function Claims({ v, act, close }: { v: View; act: Act; close: () => void
   return (
     <div className="claims box" id="claims" ref={menu}>
       <div className="row between">
-        <strong>{selected.length ? names(selected) : 'Про себе'}</strong>
+        <strong>Заявити</strong>
+        {!!selected.length && <b>{names(selected)}</b>}
         <button aria-label="Закрити реакції" onClick={close}>
           <X />
         </button>
       </div>
-      <small>Виберіть номери для спільної заяви. Реакцію бачать усі.</small>
+      <small>Натисніть для заяви про себе або оберіть номери інших. Бачать усі.</small>
       <TargetList {...{ v, selected, set }} />
       <div className="claim-items">
-        {[...claims, ...Object.values(opinions), ...reactions].map((value, i) => (
+        {[...claims, ...Object.values(opinions), ...reactions].map((value) => (
           <button
             key={value}
-            title={
-              i >= 10
-                ? ['Схвалюю', 'Сумніваюся', 'Перевірити', 'Оплески', 'Запитання'][i - 10]
-                : undefined
-            }
+            title={reactionLabels[value]}
+            aria-label={reactionLabels[value]}
+            className={reactionLabels[value] ? 'emotion' : undefined}
             onClick={() => {
               act('react', { value, targets: selected })
               close()

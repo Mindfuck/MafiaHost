@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" fill="none">
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#150e2d"/><stop offset=".62" stop-color="#503063"/><stop offset="1" stop-color="#c35939"/></linearGradient>
+  <linearGradient id="moon" x2="0" y2="1"><stop stop-color="#fff0b6"/><stop offset="1" stop-color="#f99958"/></linearGradient>
+  <pattern id="stars" width="133" height="95" patternUnits="userSpaceOnUse" fill="#e5caef"><circle cx="73" cy="52" r="1.4"/><circle cx="10" cy="17" r=".9"/><circle cx="105" cy="19" r="1.6"/><circle cx="50" cy="87" r="1"/></pattern>
+  <path id="bat" d="M0 3q-10-12-31-10 10 5 9 15 8-5 12 2 5-3 10 7 5-10 10-7 4-7 12-2-1-10 9-15Q10-9 0 3" fill="#1c1129"/>
+  <g id="pumpkin">
+   <path d="M-6 0q6-14-9-21l9-6Q9-16 4 1Z" fill="#a3924d"/>
+   <g stroke="#a23d1c" stroke-width="2"><rect x="-49" y="-5" width="98" height="74" rx="36" fill="#ec6a23"/><ellipse cy="32" rx="33" ry="40" fill="#fc882a"/><ellipse cy="32" rx="17" ry="40" fill="#ff9e39"/></g>
+   <path fill="#28162e" d="m-25 10 17 17h-24ZM25 10 8 27h24ZM0 25l-6 10H6Zm-35 11 14 6 1 6 8 1v-5h24v5l8-1 1-6 14-6q-7 24-35 24t-35-24"/>
+   <path fill="#ffe17b" d="m-25 15 10 10h-13ZM25 15 15 25h13ZM-27 45q25 25 54 0-26 17-54 0"/>
+  </g>
+ </defs>
+ <path fill="url(#sky)" d="M0 0h640v360H0z"/><path fill="url(#stars)" d="M0 0h640v230H0z"/>
+ <circle cx="499" cy="94" r="81" fill="#ef8e7a" opacity=".12"/><circle cx="499" cy="94" r="64" fill="url(#moon)"/>
+ <use href="#bat" transform="translate(515 86) rotate(14)"/><use href="#bat" transform="translate(420 113) rotate(-12) scale(.68)"/><use href="#bat" transform="translate(572 54) rotate(-17) scale(.65)"/>
+ <path fill="#24152e" d="M0 146 18 153 49 75 60 144 122 137 158 198 142 193 148 284H184V250H213V226H238V262H266V292H380V260H408V228H443V266H476V225L500 191 529 222V265H560V219H613V190H640V360H0Z"/>
+ <path fill="#fba045" d="M31 168h10v20H31zm41 3h10v20H72zm31-8h10v20h-10zm10 56h10v20h-10zm381 11h12v19h-12zm96 7h8v17h-8z"/>
+ <path d="M0 273Q100 258 241 302T640 271V360H0Z" fill="#100d1e"/>
+ <path stroke="#bcb2e2" stroke-width="1.5" opacity=".6" d="M0 183 0 0h228M0 0l178 68M0 0l100 129M0 0l31 157M0 105q25-20 25-1 12-28 43-18 3-44 49-41 0-37 29-45M0 63q12-14 14-2 10-16 27-10 0-24 29-24Q71 7 88 0M0 159q32-31 31-2 24-45 69-28 3-72 78-61 0-54 50-68"/>
+ <use href="#pumpkin" transform="translate(546 218)"/><use href="#pumpkin" transform="translate(601 254) scale(.62)"/>
+</svg>
