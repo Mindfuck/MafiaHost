@@ -3225,11 +3225,10 @@ button.off:hover:enabled {
 .table .departed .caption .art {
   max-width: 13cqh;
 }
-.tile.departing .farewell,
-.tile.departing .on-air {
+.tile [data-departing] {
   animation: depart 1.45s ease-out both;
 }
-.tile.departing .seal {
+.tile [data-departing] .seal {
   animation: imprint 0.78s cubic-bezier(0.2, 0.75, 0.2, 1) both;
 }
 @keyframes depart {

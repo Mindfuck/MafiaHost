@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import {
   BadgeX,
@@ -87,9 +87,7 @@ function Tile({
   toggle,
   edit,
   span,
-  departing,
 }: {
-  departing: boolean
   span: number
   v: View
   p: Person
@@ -188,7 +186,6 @@ function Tile({
         active ? 'active-turn' : '',
         pick || nominate ? 'can-pick' : '',
         v.speaker === p.seat && !host ? 'speaker' : '',
-        departing && out ? 'departing' : '',
         pending ? 'proposed' : selected ? 'targeted' : '',
         host ? 'presenter' : '',
         out && !live ? 'departed' : '',
@@ -446,27 +443,20 @@ export function Grid({
   who: number
   choose: (seat: number) => void
 }) {
-  // The focus matrix can remount a tile during a vote or a phase change.
-  // Compare seats here so a correction of the reason cannot replay the exit.
+  // Trigger the animation on the current element exactly once. A focus
+  // change may remount the tile while the original animation is running.
+  const stage = useRef<HTMLDivElement>(null)
   const previous = useRef(v.players)
-  const [departures, markDeparture] = useState<number[]>([])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const old = previous.current
     previous.current = v.players
-    if (!v.settings.effects || v.phase === 'GAME_OVER' || v.phase === 'LOBBY') {
-      markDeparture((a) => (a.length ? [] : a))
-      return
+    if (!v.settings.effects || v.phase === 'GAME_OVER' || v.phase === 'LOBBY') return
+    for (const p of v.players) {
+      if (alive(p) || !old.some((o) => o.seat === p.seat && alive(o))) continue
+      const exit = stage.current?.querySelector('[data-seat="' + p.seat + '"] :is(.farewell, .on-air)')
+      exit?.setAttribute('data-departing', '')
     }
-    const out = v.players
-      .filter((p) => !alive(p) && old.some((o) => o.seat === p.seat && alive(o)))
-      .map((p) => p.seat)
-    if (out.length) markDeparture(out)
   }, [v.players, v.settings.effects, v.phase])
-  useEffect(() => {
-    if (!departures.length) return
-    const t = setTimeout(() => markDeparture([]), 1550)
-    return () => clearTimeout(t)
-  }, [departures])
   const { hover, gestures } = useSeatDrag(v, act)
   const [markAt, openMark] = useState(0)
   const selected = v.players.find((p) => p.seat === markAt && alive(p))
@@ -528,7 +518,6 @@ export function Grid({
       <Tile
         key={p.seat}
         {...{ v, p, room, edit, span, toggle, act, who, drag }}
-        departing={departures.includes(p.seat)}
         bubble={bubbles[p.seat]}
         mark={notes[p.mediaSeat ?? p.seat]}
         markRole={() => openMark(p.seat)}
@@ -569,6 +558,7 @@ export function Grid({
         <MarkPicker v={v} seat={markAt} mark={notes[id]} save={markRole} close={() => openMark(0)} />
       )}
       <div
+        ref={stage}
         {...gestures}
         className={
           'stage ' + (focus.length ? 'focus' : '') + (large ? ' large' : '') + (packed ? ' packed' : '')
