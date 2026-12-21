@@ -70,6 +70,7 @@ export const statuses = {
   DEAD: 'Вибув',
 }
 export type Status = keyof typeof statuses
+export const finalStatuses = { ...statuses, ALIVE: 'Вижив', ELIMINATED_VOTE: 'Засуджено вдень' }
 export const qualities = {
   balance: 'Баланс · 480p / 720p',
   low: 'Економ · 180p / 720p',
@@ -83,6 +84,7 @@ export const barSizes = { small: 'Малий', medium: 'Середній', large
 export const scenes = { 1080: 1920, 1440: 2560, 2160: 3840 }
 export const themes: Record<string, string> = {
   noir: 'Нуар · Портрети',
+  lebiga: 'Лебіга · Студійний нуар',
   deco: 'Ар-деко · Золото',
   midnight: 'Опівніч · Неон',
   newyear: 'Новий рік · Зимова ніч',
@@ -170,7 +172,7 @@ export function preset(i = 0) {
     accent: '#f0444d',
     logo: '',
     spoilers: false,
-    obsNight: false,
+    obsNight: true,
     effects: true,
     sfx: true,
     music: false,
@@ -231,6 +233,8 @@ export interface NightStep {
   kind: 'pick' | 'propose' | 'accept' | 'cancel' | 'clear'
 }
 export interface Game {
+  obsStats?: boolean
+  sunrise?: { at: number; victims: number[] }
   voteQueue?: number[]
   outcome?: { message: string; ballot?: number; tie?: boolean; decide?: number[]; selected?: number }
   nightSteps?: NightStep[]
@@ -313,6 +317,7 @@ export interface View extends Omit<
   kicked?: number[]
 }
 export const dealDisplayMs = 3600
+export const sunriseMs = 6000
 export function nominationTaken(g: Pick<Game, 'nominees' | 'nominatedBy'>, seat: number) {
   return g.nominees.includes(seat) || g.nominatedBy?.[seat] !== undefined
 }
@@ -346,6 +351,7 @@ export function canBuzz(g: Pick<View, 'phase' | 'meeting' | 'nextNight'>, s: Set
   return g.phase === 'DAWN' || (!!g.meeting && !g.nextNight && s.peaceful)
 }
 export function onAirRoles(phase: Phase, s: Settings) {
+  if (phase === 'GAME_OVER') return true
   return nights.includes(phase) || phase === 'WAKE' ? s.obsNight : s.spoilers
 }
 export function floorControl(phase: Phase) {

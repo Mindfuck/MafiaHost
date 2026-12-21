@@ -93,6 +93,8 @@ try {
   await only.uncheck()
   await setup.getByText(/180 Мбіт/).waitFor()
   await setup.locator('summary').filter({ hasText: 'Тема та сцена OBS' }).click()
+  await setup.getByLabel('Тема', { exact: true }).selectOption('lebiga')
+  await setup.locator('.studio-preview img').evaluate(async (img) => img.decode())
   await setup.getByLabel('Тема', { exact: true }).selectOption('newyear')
   await setup.getByLabel('Роздільна здатність сцени OBS').selectOption('2160')
   await setup.getByLabel('Верхній бар OBS').selectOption('small')
@@ -198,6 +200,9 @@ try {
     () => Math.abs(document.querySelector('.obs').getBoundingClientRect().y - 112.5) < 2,
   )
   await obs.setViewportSize({ width: 1920, height: 1080 })
+  act('theme', 'lebiga')
+  await obs.locator('[data-theme=lebiga] .brand img').evaluate(async (img) => img.decode())
+  assert.match(await obs.locator('.brand img').getAttribute('src'), /lebiga/)
   for (const phase of [
     'Роздача ролей',
     'Знайомство з мафією',
@@ -212,6 +217,16 @@ try {
       if (phase.endsWith('мафією')) {
         await obs.locator('.deal-reveal').waitFor()
         assert.equal(await obs.locator('.deal-reveal article').count(), 4)
+        const atlas = await obs
+          .locator('.deal-reveal .art')
+          .first()
+          .evaluate(async (el) => {
+            const img = new Image()
+            img.src = getComputedStyle(el).backgroundImage.split('"')[1]
+            await img.decode()
+            return img.src
+          })
+        assert.match(atlas, /lebiga\/roles.png/)
         await shot(obs, 'obs-dealt')
         await obs.locator('.deal-reveal').waitFor({ state: 'hidden' })
         await shot(obs, 'obs-meeting')
@@ -256,6 +271,41 @@ try {
   assert.equal(await list.locator('.ballot-pair').count(), 15)
   assert.ok(await list.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
   await shot(obs, 'obs-15-results')
+  command('theme', { value: 'lebiga' })
+  command('winner', { value: 'Перемога міста' })
+  await obs.locator('.final-seat').first().waitFor()
+  assert.equal(await obs.locator('.final-status').count(), 15)
+  assert.equal(await obs.locator('.final-seat .caption em[data-role]').count(), 15)
+  await shot(obs, 'obs-15-final')
+  command('mvp', { seat: 3 })
+  command('obsStats', { value: true })
+  await obs.locator('.air-stats em').filter({ hasText: 'MVP' }).waitFor()
+  for (const h of [1080, 1440, 2160]) {
+    if (h !== 1080) command('obsHeight', { value: h })
+    await obs.setViewportSize({ width: (16 * h) / 9, height: h })
+    await obs.locator('[data-resolution="' + (16 * h) / 9 + 'x' + h + '"]').waitFor()
+    await obs.waitForFunction(
+      () =>
+        Math.abs(document.querySelector('.air-stats').getBoundingClientRect().height - innerHeight) < 2,
+    )
+    const fits = await obs.locator('.air-stats li').evaluateAll(
+      (items) =>
+        items.length === 15 &&
+        items.every((el) => {
+          const r = el.getBoundingClientRect()
+          return (
+            r.top >= 0 &&
+            r.left >= 0 &&
+            r.bottom <= innerHeight &&
+            r.right <= innerWidth &&
+            el.scrollWidth <= el.clientWidth + 1 &&
+            el.scrollHeight <= el.clientHeight + 1
+          )
+        }),
+    )
+    assert.ok(fits)
+    if (h === 1080) await shot(obs, 'obs-15-stats')
+  }
   console.log('Scene sizes, centered OBS grids, holiday themes, header heights and setup warnings OK')
   assert.deepEqual(errors, [])
 } finally {

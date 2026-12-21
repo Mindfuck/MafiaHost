@@ -15,6 +15,7 @@ import {
   Activity,
   NotebookPen,
   Radio,
+  ChartColumn,
   Users,
   RefreshCw,
   Copy,
@@ -48,6 +49,7 @@ import {
   phaseLabel,
   reactionDuration,
   reactionPhase,
+  sunriseMs,
   floorControl,
   nights,
   modes,
@@ -75,7 +77,7 @@ import { note, clearDiagnostics } from './diagnostics'
 import { Claims, Notebook, Restore } from './Extras'
 import { Handbook, descriptions } from './Insignia'
 import { Art, Grid, DealReveal } from './Grid'
-import { Summary } from './Recap'
+import { BroadcastStats, Summary } from './Recap'
 import { capabilities, participant, useMedia, Voice } from './media'
 import { DeviceCheck, useInputs, baseFrame, type Devices } from './Devices'
 import { unlock, useSound } from './sound'
@@ -1148,6 +1150,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const settings = v.settings,
     night = nights.includes(v.phase) || v.phase === 'WAKE',
     final = v.phase === 'GAME_OVER'
+  const morning = !!v.sunrise && Math.max(now, v.serverTime) < v.sunrise.at + sunriseMs
   const links = [
     ['Гості', guest.current],
     ['Пульт', location.href],
@@ -1378,9 +1381,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
           </div>
         </div>
       )}
-      {final && <Finale v={v} />}
+      {final && !obs && !morning && <Finale v={v} />}
       {obs && <DealReveal v={v} now={now} />}
-      {!(obs && v.meeting && v.settings.obsNight) && <Announcement v={v} />}
+      {!(obs && v.meeting && v.settings.obsNight) && <Announcement v={v} morning={morning} />}
       {sole && (
         <div className="verdict" role="status">
           №{sole.seat} ·{' '}
@@ -1392,6 +1395,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       {obs && <NightFeed v={v} />}
       {(host || obs) && <NightTrace v={v} />}
       <LiveVotes key={String(v.outcome?.ballot) + '/' + v.outcome?.message} v={v} seconds={seconds} />
+      {obs && final && v.obsStats && !morning && <BroadcastStats v={v} />}
       {final && !obs && summary ? (
         <Summary v={v} award={(seat) => act('mvp', { seat })} />
       ) : (
@@ -1410,6 +1414,17 @@ export default function Table({ id, user }: { id: string; user: User }) {
           {final && (
             <div className="row between final-line">
               <strong>{v.winner}</strong>
+              {host && (
+                <button
+                  className="obs-stats-toggle"
+                  aria-pressed={!!v.obsStats}
+                  title="Статистика на екрані OBS"
+                  onClick={() => act('obsStats', { value: !v.obsStats })}
+                >
+                  <ChartColumn />
+                  {v.obsStats ? 'Сховати статистику' : 'Показати статистику'}
+                </button>
+              )}
               {host && (
                 <button className="primary" onClick={() => show('newGame')}>
                   <RotateCcw />

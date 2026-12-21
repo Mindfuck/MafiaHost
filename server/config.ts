@@ -68,7 +68,7 @@ export const settingsSchema = z
     selfHealLimit: z.int().min(0).max(99).default(0),
     selfHeal: flag,
     spoilers: flag,
-    obsNight: flag.default(false),
+    obsNight: flag.default(true),
     effects: flag,
     sfx: flag,
     music: flag.default(false),
@@ -111,7 +111,6 @@ config.settings = {
   ...config.settings,
   // Before timed voting the wizard saved music on even without a user choice.
   music: config.settings.voteSeconds !== undefined && !!config.settings.music,
-  obsNight: config.settings.obsNight ?? config.settings.spoilers ?? false,
 }
 if (config.settings.nightMode === 'HOST_MANUAL') config.settings.nightMode = 'HOST_ASSISTED'
 save('host-config', config)

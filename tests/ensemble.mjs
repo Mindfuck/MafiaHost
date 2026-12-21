@@ -185,7 +185,9 @@ try {
     })
   })
   act('next')
-  await page.locator('.daybreak').waitFor()
+  await page.locator('.morning-report').getByText('№6 · Максим').waitFor()
+  assert.equal(await page.locator('.morning-report b').count(), 1)
+  await shot(page, 'obs-dawn')
   await page.locator('.air-header strong').filter({ hasText: 'Місто прокидається' }).waitFor()
   assert.equal(await page.locator('.obs.night').count(), 0)
   await page.waitForFunction(() => window.exits.length > 0)
@@ -204,6 +206,7 @@ try {
   act('next')
   act('next')
   await page.locator('.stage.packed .speaker').waitFor()
+  await page.locator('.morning-report').waitFor({ state: 'hidden' })
   await page.locator('.announcement').waitFor({ state: 'hidden' })
   assert.deepEqual(await page.evaluate(() => window.exits), ['6'])
   const measured = await page.evaluate(() => {

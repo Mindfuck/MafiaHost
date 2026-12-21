@@ -52,6 +52,7 @@ test('a complete classic deal is unique per seat and matches the preset', () => 
 test('night subscriptions and per-socket private state do not reveal checks', () => {
   const { g, s, act } = table()
   assert.ok(canSee(g, 1, 2) && canSee(g, 3, 0) && canSee(g, 0, 3))
+  s.obsNight = false
   assert.ok(!canSee(g, 3, 1) && !canSee(g, 2, 3))
   act('pick', { target: 5 }, 1)
   assert.deepEqual(project(g, s, 'play', 3, []).actions, {})
@@ -336,7 +337,7 @@ test('table restrictions, OBS and personal publication permissions are independe
   assert.throws(() => act('hideAll', { value: true }, 1))
   s.reveal = true
   g.phase = 'GAME_OVER'
-  assert.ok(project(g, s, 'broadcast', -1, []).players.every((p) => !p.role))
+  assert.equal(project(g, s, 'broadcast', -1, []).players.filter((p) => p.role).length, 8)
   s.spoilers = true
   assert.equal(project(g, s, 'broadcast', -1, []).players.filter((p) => p.role).length, 8)
   g.phase = 'DEAL'
@@ -607,6 +608,7 @@ test('introductions do not record actions, escort starts every active night and 
   act('pick', { seat: 5, target: 1 })
   assert.throws(() => act('accept', { seat: 5, target: 3 }))
   assert.throws(() => act('accept', { seat: 5, target: 1 }, 4))
+  s.obsNight = false
   assert.deepEqual(project(g, s, 'broadcast', -1, []).pending, {})
   s.obsNight = true
   const v = project(g, s, 'broadcast', -1, [])
@@ -697,6 +699,7 @@ test('mafia can agree on a teammate, changes and final notices respect the night
   act('pick', { target: 8 }, 1)
   act('pick', { target: 2 }, 1)
   act('pick', { target: 2 }, 2)
+  s.obsNight = false
   assert.equal(obs().nightSteps, undefined)
   assert.equal(guest(7).nightSteps, undefined)
   s.obsNight = true
@@ -985,6 +988,7 @@ test('broadcast flashes issued cards only with night permission, never the draft
   const obs = () => project(g, s, 'broadcast', -1, [])
   act('manualDeal')
   act('give', { seat: 1, value: 'don' })
+  s.obsNight = false
   assert.equal(obs().dealCards, undefined)
   s.obsNight = true
   assert.equal(obs().dealCards?.[0].role, 'don')
@@ -1003,4 +1007,62 @@ test('broadcast flashes issued cards only with night permission, never the draft
   s.obsNight = false
   assert.equal(obs().dealCards, undefined)
   assert.deepEqual(obs().actors, [])
+})
+
+test('OBS is informative by default, reveals all roles at game over and keeps stats host-controlled', () => {
+  const { g, s, act } = table()
+  const obs = () => project(g, s, 'broadcast', -1, [])
+  assert.equal(s.obsNight, true)
+  assert.equal(s.spoilers, false)
+  act('pick', { target: 7 }, 1)
+  assert.equal(obs().actions[1], 7)
+  assert.ok(obs().nightMarks.some((m) => m.target === 7))
+  assert.equal(obs().players[0].role, 'don')
+  act('obsNight')
+  assert.equal(obs().players[0].role, undefined)
+  assert.deepEqual(obs().nightMarks, [])
+  assert.throws(() => act('obsStats', { value: true }))
+  act('status', { seat: 8, value: 'ELIMINATED_VOTE' })
+  act('winner', { value: 'Перемога міста' })
+  assert.equal(obs().players[7].role, 'civil')
+  assert.equal(obs().players.filter((p) => p.role).length, 8)
+  assert.ok(!obs().obsStats)
+  assert.throws(() => act('obsStats', { value: true }, 2))
+  assert.throws(() => act('obsStats', { value: 'true' }))
+  act('obsStats', { value: true })
+  assert.ok(obs().obsStats)
+  assert.equal(project(g, s, 'play', 1, []).obsStats, undefined)
+  act('obsStats', { value: false })
+  assert.equal(obs().obsStats, false)
+  exclude(g, s, 8, true)
+  exclude(g, s, 3)
+  assert.equal(obs().players[7].status, 'ELIMINATED_VOTE')
+  assert.equal(obs().players[2].status, 'ALIVE')
+})
+
+test('sunrise contains only this night’s actual victims and survives a decisive night', () => {
+  const { g, s, act } = table()
+  s.obsNight = false
+  g.players[5].role = 'maniac'
+  g.players[6].status = 'ELIMINATED_NIGHT'
+  g.phase = 'WAKE'
+  g.night = { MAFIA: { 1: 8, 2: 8 }, MANIAC: { 6: 5 }, DOCTOR: { 4: 8 } }
+  const obs = () => project(g, s, 'broadcast', -1, [])
+  assert.equal(obs().sunrise, undefined)
+  act('next')
+  assert.deepEqual(obs().sunrise?.victims, [5])
+  assert.deepEqual(project(g, s, 'play', 5, []).sunrise, obs().sunrise)
+  const first = g.sunrise
+  act('buzz')
+  assert.deepEqual(obs().sunrise, first)
+  g.phase = 'WAKE'
+  g.night = { MAFIA: { 1: 8, 2: 8 }, MANIAC: { 6: 8 }, DOCTOR: { 4: 8 } }
+  act('next')
+  assert.deepEqual(obs().sunrise?.victims, [])
+  g.phase = 'WAKE'
+  g.night = { MAFIA: { 1: 6, 2: 6 }, MANIAC: { 6: 4 } }
+  act('next')
+  assert.equal(g.phase, 'GAME_OVER')
+  assert.deepEqual(obs().sunrise?.victims, [6, 4])
+  assert.deepEqual(project(g, s, 'play', 6, []).sunrise, obs().sunrise)
 })

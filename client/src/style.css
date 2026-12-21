@@ -2807,7 +2807,7 @@ button.off:hover:enabled {
 }
 /* Draw over the video, even when the browser composites it in its own layer. */
 @media (hover: hover) {
-  .table:not(.obs) .stage .tile:hover:not(.drag-over)::after {
+  .table:not(.obs) .stage .tile:hover:not(.presenter, .drag-over)::after {
     z-index: 5;
     outline: 2px solid #ffdf9b;
     outline-offset: -5px;
@@ -4355,4 +4355,282 @@ button.off:hover:enabled {
   .tile-head .seat-name {
     white-space: nowrap;
   }
+}
+
+/* Shared public notice, kept readable even with stage effects disabled. */
+.morning-report {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.morning-report > div {
+  box-sizing: border-box;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  width: min(94%, 800px);
+  min-width: 0;
+  padding: 1em;
+  color: #ffdea1;
+  font:
+    600 clamp(22px, 4.2vw, 50px)/1.25 Oswald,
+    sans-serif;
+  border-block: 2px solid #e9b46d;
+  background: radial-gradient(ellipse at top, #493128fa, #100e12f7 80%);
+  box-shadow: 0 12px 42px #0009;
+}
+.morning-report span {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+  color: #f1c391;
+  font:
+    700 0.56em Manrope Variable,
+    sans-serif;
+  margin-bottom: 0.55em;
+}
+.morning-report svg {
+  width: 1.45em;
+  height: 1.45em;
+}
+.morning-report b {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 0.82em;
+  color: white;
+  margin-top: 0.32em;
+}
+.obs .morning-report > div {
+  font-size: 50px;
+}
+.obs-stats-toggle[aria-pressed='true'] {
+  background: #782835;
+  border-color: #ff939b;
+}
+.obs .tile.final-seat:not(.presenter) .caption {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.5em;
+  padding: 0.45em 0.75em;
+  font-size: clamp(15px, 3.6cqw, 23px);
+}
+.obs .tile.final-seat .caption em[data-role] {
+  padding: 0.3em 0.55em;
+  font-size: 0.94em;
+}
+.obs .tile.final-seat .caption .final-status {
+  font-size: 0.92em;
+}
+.obs .tile.final-seat .caption .final-status i {
+  display: inline;
+  white-space: nowrap;
+  max-width: none;
+}
+.obs [data-status='ALIVE'] {
+  color: #92e4c4;
+}
+.obs .tile.final-seat::after {
+  background: none;
+}
+.air-stats {
+  position: absolute;
+  z-index: 7;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    linear-gradient(#100e12e8, #0f1015fa),
+    url(/assets/themes/noir/city.png) center/cover;
+}
+.air-stats > div {
+  width: 1660px;
+  padding: 28px 38px 38px;
+  border: 1px solid #c49b6490;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #292222, #121319 75%);
+  box-shadow: 0 12px 60px #0009;
+}
+.air-stats h1,
+.air-stats :is(dl, dt, dl > div, li, span, em) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.air-stats h1 {
+  justify-content: center;
+  margin: 0;
+  font: 600 60px/1.12 Oswald;
+  color: #ffdb99;
+}
+.air-stats svg {
+  height: 1em;
+  width: 1em;
+}
+.air-stats dl {
+  margin: 26px 0;
+  font-size: 24px;
+  color: #f3d6ad;
+  border-block: 1px solid #f3cb9438;
+  padding: 13px 0;
+}
+.air-stats dl > div {
+  flex: 1;
+  justify-content: center;
+}
+.air-stats dl > div + div {
+  border-left: 1px solid #f3cb9438;
+}
+.air-stats dd {
+  margin: 0;
+  font: 600 32px/1.1 Oswald;
+  color: #fff;
+}
+.air-stats ol {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  gap: 10px 28px;
+}
+.air-stats li {
+  min-width: 0;
+  height: 82px;
+  padding: 7px 18px 7px 9px;
+  border-radius: 7px;
+  background: linear-gradient(90deg, var(--shade), #24232a 70%);
+  border-left: 3px solid var(--ink);
+  font-size: 24px;
+}
+.air-stats li .art {
+  width: 66px;
+  flex: none;
+  border-radius: 5px;
+}
+.air-stats li b {
+  width: 60px;
+  font: 600 26px Oswald;
+  color: #fff;
+}
+.air-stats li > div:not(.art) {
+  min-width: 0;
+  flex: 1;
+}
+.air-stats li strong {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.air-stats li span {
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 750;
+  gap: 6px;
+}
+.air-stats li em {
+  color: #ffdb99;
+  font: 600 19px Oswald;
+  gap: 5px;
+}
+.air-stats small {
+  font-size: 20px;
+  color: #f4c9a1;
+  font-weight: 650;
+}
+
+/* Studio noir. Static printed portraits and a brass radio dial. */
+.table[data-theme='lebiga'],
+.scene-content .table.obs[data-theme='lebiga'] {
+  --studio-tint: #67241d;
+  --brass: #efbe81;
+  background:
+    linear-gradient(115deg, #271312f7, #151218dc 53%, #241310ed),
+    url('/assets/themes/noir/city.png') center/cover;
+}
+.table.night[data-theme='lebiga'] {
+  --studio-tint: #153740;
+}
+.table[data-theme='lebiga'] :is(.air-header, .bar) {
+  background:
+    linear-gradient(90deg, #161315 13%, transparent 24%, #131013 36% 65%, transparent 76%, #161315 87%),
+    repeating-linear-gradient(90deg, #dbab714a 0 1px, transparent 1px 9px) center/100% 24% no-repeat,
+    linear-gradient(#331914, #1a1414);
+  border-block: 1px solid #bf8c5566;
+  padding-block: 5px;
+  padding-inline: 10px;
+  color: #fff4d9;
+}
+.table[data-theme='lebiga'] :is(.brand, .phase b, .air-header b, .air-header time) {
+  color: var(--brass);
+}
+.table[data-theme='lebiga'] .brand {
+  text-transform: uppercase;
+  letter-spacing: 0.065em;
+}
+.table[data-theme='lebiga'] .brand img,
+.studio-preview img {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #e4b36e;
+}
+.table[data-theme='lebiga'] .tile:not(.departed, .vacant) {
+  background:
+    linear-gradient(116deg, #08090944 34%, transparent 34% 52%, #07080844 52% 54%, transparent 54%),
+    radial-gradient(ellipse at top left, var(--studio-tint), transparent 76%),
+    linear-gradient(145deg, #241d1d, #121112);
+}
+.table[data-theme='lebiga'] .tile {
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px #e7bf7975;
+}
+.table[data-theme='lebiga'] .tile .seat-name {
+  color: #ffe9c2;
+  border-radius: 2px;
+  border-bottom: 2px solid #d14936;
+}
+.table[data-theme='lebiga'] .tile .placeholder {
+  color: #dfb58c73;
+}
+.table[data-theme='lebiga'] .role-portrait {
+  background: radial-gradient(ellipse at top, var(--shade), #161316 78%);
+  border-radius: 5px;
+  box-shadow:
+    inset 0 0 0 5px #101114,
+    inset 0 0 0 6px #cc995a;
+}
+.table[data-theme='lebiga'] .role-portrait .art {
+  outline: 1px solid #d19c61;
+  outline-offset: 5px;
+  border-radius: 2px;
+  margin-bottom: 8px;
+}
+.table[data-theme='lebiga'] :is(.deal, .deal-reveal article) {
+  animation: none;
+}
+.studio-preview {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 14px;
+  border: 1px solid #a66e48;
+  border-radius: 9px;
+  background:
+    linear-gradient(100deg, #61281b, #21191bef 60%),
+    url(/assets/themes/noir/city.png) center/cover;
+}
+.studio-preview img {
+  width: clamp(52px, 18%, 80px);
+}
+.studio-preview strong {
+  font: 600 20px Oswald;
+  color: #ffdb99;
+}
+.studio-preview small {
+  display: block;
+  margin-top: 5px;
+  color: #efd7be;
 }

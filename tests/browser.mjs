@@ -104,7 +104,7 @@ try {
   )
   await dump(clients[0], 'night')
   console.log('Night', await Promise.all([panel, ...clients, broadcast].map(count)))
-  assert.equal(await broadcast.locator('.caption em').count(), 0)
+  await broadcast.locator('.introduction .role-portrait[data-role="don"]').waitFor()
   for (const [i, c] of clients.entries()) {
     assert.equal(await c.locator('.tile').count(), 5)
     // One Don and no other mafia. The only other feed should be the host.

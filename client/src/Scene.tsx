@@ -25,6 +25,17 @@ export function SceneSettings({
           ))}
         </Select>
       </label>
+      {s.theme === 'lebiga' && (
+        <div className="studio-preview">
+          <img src="/assets/themes/lebiga/brand.webp" alt="" />
+          <div>
+            <strong>Мафія · Студійний нуар</strong>
+            <small>
+              Неофіційна тема з портретами Лебіги та гостей його ефірів. По два образи для кожної ролі.
+            </small>
+          </div>
+        </div>
+      )}
       {(s.theme === 'newyear' || s.theme === 'halloween') && (
         <div className="season-preview" data-theme={s.theme} aria-hidden="true">
           <Sparkles />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointer } from 'react'
-import { Check, Plus, ScanEye, Trophy, X } from 'lucide-react'
+import { Check, Plus, ScanEye, Sunrise, Trophy, X } from 'lucide-react'
 import {
   marks,
   statuses,
@@ -274,7 +274,26 @@ function Confirmed({ v }: { v: View }) {
   )
 }
 
-export function Announcement({ v }: { v: View }) {
+export function MorningReport({ v }: { v: View }) {
+  const victims = v.sunrise!.victims
+  return (
+    <section className="morning-report" role="status" aria-live="polite">
+      <div>
+        <span>
+          <Sunrise /> Місто прокидається · День {v.day}
+        </span>
+        <strong>{victims.length ? 'Вбито вночі' : 'Ніч минула без втрат'}</strong>
+        {victims.map((seat) => (
+          <b key={seat} data-private>
+            №{seat} · {v.players.find((p) => p.seat === seat)?.name}
+          </b>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+export function Announcement({ v, morning }: { v: View; morning: boolean }) {
   const night = nights.includes(v.phase)
   const dark = night || v.phase === 'WAKE'
   const active =
@@ -283,6 +302,9 @@ export function Announcement({ v }: { v: View }) {
   const key = [v.phase, v.speaker, v.meeting, v.nightNumber, v.day].join('-')
   const [entry, update] = useState({ key, dark, change: false })
   if (entry.key !== key) update({ key, dark, change: dark !== entry.dark })
+  if (morning) return <MorningReport v={v} />
+  // The public result replaces the generic daybreak transition.
+  if (v.sunrise && ['DAWN', 'DAY', 'BUZZ'].includes(v.phase)) return null
   if (v.phase === 'CHECK' && v.inspection) {
     const x = v.inspection
     return (
@@ -342,12 +364,10 @@ export function Finale({ v }: { v: View }) {
       if (e.key === 'Escape') set(false)
     }
     window.addEventListener('keydown', key)
-    const timer = v.user === 'broadcast' ? setTimeout(() => set(false), 7000) : undefined
     return () => {
       window.removeEventListener('keydown', key)
-      clearTimeout(timer)
     }
-  }, [open, v.user])
+  }, [open])
   if (!open) return null
   return (
     <div className="cover finale" onClick={() => set(false)}>
@@ -359,30 +379,26 @@ export function Finale({ v }: { v: View }) {
       >
         <Trophy />
         <h1>{v.winner}</h1>
-        {v.user !== 'broadcast' || v.settings.spoilers ? (
-          <div className="final-roster" data-private>
-            {v.players
-              .filter((p) => p.seat && p.role)
-              .map((p) => (
-                <div key={p.seat} data-role={p.role}>
-                  <span>
-                    №{p.seat} · {p.name}
-                    {!alive(p) && <small>{statuses[p.status]}</small>}
-                  </span>
-                  <b>
-                    <SymbolForRole role={p.role!} />
-                    {roles[p.role!]}
-                  </b>
-                </div>
-              ))}
-          </div>
-        ) : null}
-        {v.user !== 'broadcast' && (
-          <button autoFocus onClick={() => set(false)}>
-            <X />
-            До обговорення
-          </button>
-        )}
+        <div className="final-roster" data-private>
+          {v.players
+            .filter((p) => p.seat && p.role)
+            .map((p) => (
+              <div key={p.seat} data-role={p.role}>
+                <span>
+                  №{p.seat} · {p.name}
+                  {!alive(p) && <small>{statuses[p.status]}</small>}
+                </span>
+                <b>
+                  <SymbolForRole role={p.role!} />
+                  {roles[p.role!]}
+                </b>
+              </div>
+            ))}
+        </div>
+        <button autoFocus onClick={() => set(false)}>
+          <X />
+          До обговорення
+        </button>
       </section>
     </div>
   )

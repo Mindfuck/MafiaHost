@@ -76,6 +76,8 @@ function setSpeaker(g: Game, s: Settings, seat: number) {
   g.timer = { seconds, end: Date.now() + seconds * 1000 }
 }
 function enter(g: Game, s: Settings, phase: Phase) {
+  if (!['DAWN', 'DAY', 'BUZZ', 'SPEECH', 'GAME_OVER'].includes(phase)) delete g.sunrise
+  if (phase !== 'GAME_OVER') delete g.obsStats
   delete g.interjection
   delete g.nominated
   delete g.reminder
@@ -262,6 +264,8 @@ export function exclude(g: Game, s: Settings, seat: number, left = false) {
   const status = left ? 'LEFT' : 'ELIMINATED_DISCONNECT'
   const p = player(g, seat)
   if (g.streamer === seat) delete g.streamer
+  // A guest leaving the post-game discussion cannot change the recorded result.
+  if (g.phase === 'GAME_OVER') return
   if (g.phase === 'DEAL') {
     // The roster changed before confirmation. Do not resolve a winner
     // (or expose a private draft) using a partial deck.
@@ -277,7 +281,7 @@ export function exclude(g: Game, s: Settings, seat: number, left = false) {
   }
   if (alive(p)) {
     eliminate(g, seat, status)
-    if (g.phase !== 'GAME_OVER' && finish(g, s)) return
+    if (finish(g, s)) return
   }
   if (p.status !== status) eliminate(g, seat, status)
   if (['SPEECH', 'DEFENSE'].includes(g.phase) && g.speaker === seat) next(g, s)
@@ -335,6 +339,7 @@ function resolveNight(g: Game) {
 }
 function dawn(g: Game, s: Settings) {
   const victims = resolveNight(g)
+  g.sunrise = { at: Date.now(), victims: [...victims] }
   g.night = {}
   for (const t of victims) eliminate(g, t, 'ELIMINATED_NIGHT')
   if (!victims.size) record(g, 'Ніч минула без втрат', { kind: 'peace' })
@@ -576,6 +581,7 @@ function next(g: Game, s: Settings) {
         if (after) return enter(g, s, after)
         g.meeting = false
         if (!s.peaceful) return enter(g, s, firstTurn(g))
+        g.sunrise = { at: Date.now(), victims: [] }
         g.intro = false
         return enter(g, s, 'DAY')
       }
@@ -785,6 +791,7 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
       return
     case 'buzz':
       check(canBuzz({ ...g, meeting: meeting(g, s), nextNight: following(g) }, s))
+      if (g.phase !== 'DAWN') g.sunrise = { at: Date.now(), victims: [] }
       g.meeting = false
       g.intro = false
       return enter(g, s, 'BUZZ')
@@ -844,6 +851,10 @@ export function apply(g: Game, s: Settings, me: number, a: Action) {
       check(g.phase === 'GAME_OVER')
       g.mvp = player(g, seat).seat
       break
+    case 'obsStats':
+      check(g.phase === 'GAME_OVER' && typeof val === 'boolean')
+      g.obsStats = val
+      return
     case 'fouls': {
       check(!['LOBBY', 'DEAL'].includes(g.phase))
       const p = player(g, seat)
@@ -966,11 +977,11 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
   const viewer = g.players.find((p) => p.seat === me)
   const mob = g.phase !== 'DEAL' && isMob(viewer?.role)
   function visibleRole(p: Player) {
-    if (host) return p.role
+    if (host || finished) return p.role
     if (g.phase === 'DEAL' && (g.draft?.includes(p.seat) || user === 'broadcast')) return
     // OBS may show an eliminated seat only with permission to reveal daytime roles.
     if (user === 'broadcast') return air && (alive(p) || s.spoilers) ? p.role : undefined
-    if (finished || p.seat === me || (mob && isMob(p.role))) return p.role
+    if (p.seat === me || (mob && isMob(p.role))) return p.role
     if (!alive(p)) {
       if (viewer && !alive(viewer) && s.reveal) return p.role
       // A Don identifies the sheriff exactly. A sheriff learns the faction,
@@ -988,6 +999,8 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
   const roster = [...g.players, { name: 'Ведучий', seat: 0, status: 'ALIVE', fouls: 0 } as Player]
   return {
     phase: g.phase,
+    sunrise: g.sunrise,
+    obsStats: finished && user !== 'play' ? g.obsStats : undefined,
     // Only finalized cards, and only on a broadcast authorized for night reveals.
     dealCards:
       user === 'broadcast' && s.obsNight && (g.phase === 'DEAL' || meeting(g, s))

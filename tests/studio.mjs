@@ -70,7 +70,13 @@ try {
     await tile.hover()
     assert.equal(await tile.evaluate((el) => getComputedStyle(el, '::after').outlineOffset), '-5px')
   }
-  await hoverFrame('.tile.presenter')
+  await panel.locator('.tile.presenter').hover()
+  assert.equal(
+    await panel
+      .locator('.tile.presenter')
+      .evaluate((el) => getComputedStyle(el, '::after').outlineStyle),
+    'none',
+  )
   await hoverFrame('.tile.vacant')
   await shot(panel, 'director')
   assert.equal(await panel.locator('.phase').innerText(), 'Лобі')
@@ -155,7 +161,7 @@ try {
   )
   if (process.env.SHOTS)
     await panel.locator('.sound-mixer').screenshot({ path: process.env.SHOTS + '/sound-levels.png' })
-  await panel.getByText('OBS · ролі вдень і у фіналі').click()
+  await panel.getByText('OBS · ролі вдень').click()
   await obs.waitForFunction(() => document.querySelectorAll('.identity .caption .art').length === 7)
   await shot(obs, 'obs-roles')
   await close(panel)

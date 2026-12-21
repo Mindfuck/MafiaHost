@@ -14,7 +14,7 @@ import {
   Vote,
   X,
 } from 'lucide-react'
-import { alive, roles, statuses, type Entry, type View } from '../../shared/model'
+import { alive, finalStatuses, roles, statuses, type Entry, type View } from '../../shared/model'
 import { SymbolForRole } from './Insignia'
 import { Art } from './Grid'
 
@@ -173,6 +173,63 @@ export function Summary({ v, award }: { v: View; award: (seat: number) => void }
             ))}
           </section>
         )}
+      </div>
+    </section>
+  )
+}
+
+// The broadcast has a fixed 1920 × 1080 layout, including when rendered in 4K.
+// Two columns of at most eight players keep the entire roster on air.
+export function BroadcastStats({ v }: { v: View }) {
+  const players = v.players.filter((p) => p.seat)
+  const counts = [
+    [Sun, 'День', v.day],
+    [Moon, 'Ночей', v.nightNumber ?? 0],
+    [Vote, 'Голосувань', v.ballots?.length ?? 0],
+    [HeartPulse, 'Вижили', players.filter(alive).length + ' / ' + players.length],
+  ] as const
+  return (
+    <section className="air-stats" aria-label="Статистика партії" data-private>
+      <div>
+        <h1>
+          <Trophy />
+          {v.winner}
+        </h1>
+        <dl>
+          {counts.map(([Icon, label, value]) => (
+            <div key={label}>
+              <dt>
+                <Icon />
+                {label}
+              </dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <ol style={{ gridTemplateRows: 'repeat(' + Math.ceil(players.length / 2) + ', auto)' }}>
+          {players.map((p) => (
+            <li key={p.seat} data-role={p.role}>
+              <Art seat={p.seat} role={p.role} theme={v.settings.theme} />
+              <b>№{p.seat}</b>
+              <div>
+                <strong>{p.name}</strong>
+                {p.role && (
+                  <span>
+                    <SymbolForRole role={p.role} />
+                    {roles[p.role]}
+                  </span>
+                )}
+              </div>
+              {p.seat === v.mvp && (
+                <em>
+                  <Star />
+                  MVP
+                </em>
+              )}
+              <small data-status={p.status}>{finalStatuses[p.status]}</small>
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
   )

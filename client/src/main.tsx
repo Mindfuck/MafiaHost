@@ -9,7 +9,11 @@ const Setup = lazy(() => import('./Setup'))
 const Table = lazy(() => import('./Table'))
 export function Brand({ theme }: { theme?: string } = {}) {
   const hat =
-    theme === 'newyear' || theme === 'halloween' ? '/assets/seasons/' + theme + '-hat.svg' : '/hat.svg'
+    theme === 'lebiga'
+      ? '/assets/themes/lebiga/brand.webp'
+      : theme === 'newyear' || theme === 'halloween'
+        ? '/assets/seasons/' + theme + '-hat.svg'
+        : '/hat.svg'
   return (
     <div className="brand">
       <img src={hat} alt="" />

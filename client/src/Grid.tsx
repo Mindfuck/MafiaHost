@@ -34,6 +34,7 @@ import {
 import type { Room } from 'livekit-client'
 import {
   alive,
+  finalStatuses,
   canWithdraw,
   nominationTaken,
   dealDisplayMs,
@@ -73,7 +74,8 @@ export function Art({ role, seat, theme }: { role?: Role; seat: number; theme: s
   const pack = holiday ? 'noir' : theme
   const n = (role ? Object.keys(roles).indexOf(role) : 7) * 2 + (seat % 2)
   // Frame tall portraits inside their own cell, away from seams and hands.
-  const crop = pack === 'noir' && (role === 'don' || role === 'escort') ? 0.74 : 0.978
+  const crop =
+    pack === 'lebiga' ? 0.956 : pack === 'noir' && (role === 'don' || role === 'escort') ? 0.74 : 0.978
   return (
     <div
       className={'art' + (holiday ? ' portrait ' + theme : '')}
@@ -83,7 +85,7 @@ export function Art({ role, seat, theme }: { role?: Role; seat: number; theme: s
         backgroundPosition:
           (((n % 4) + (1 - crop) / 2) * 100) / (4 - crop) +
           '% ' +
-          ((Math.floor(n / 4) + 0.01) * 100) / (4 - crop) +
+          ((Math.floor(n / 4) + (pack === 'lebiga' ? (1 - crop) / 2 : 0.01)) * 100) / (4 - crop) +
           '%',
       }}
     />
@@ -225,7 +227,7 @@ function Tile({
             : p.status === 'ELIMINATED_NIGHT'
               ? Crosshair
               : Skull
-  const Icon = cause
+  const Icon = alive(p) ? Check : cause
   const extra = v.interjection === p.seat
   const offer = (extra ? 'Завершити репліку' : 'Дати репліку') + ' · №' + p.seat
   const final = v.phase === 'GAME_OVER'
@@ -235,6 +237,7 @@ function Tile({
   const votes = Object.values(choices).filter((x) => x === p.seat).length
   const obs = v.user === 'broadcast',
     host = p.seat === 0
+  const status = obs && final ? finalStatuses[p.status] : statuses[p.status]
   const out = !alive(p),
     live =
       out &&
@@ -500,10 +503,10 @@ function Tile({
               {p.name}
             </b>
           )}
-          {final && out && (
-            <span className="final-status" title={statuses[p.status]}>
+          {final && !host && (out || obs) && (
+            <span className="final-status" data-status={p.status} title={status}>
               <Icon />
-              <i>{statuses[p.status]}</i>
+              <i>{status}</i>
             </span>
           )}
           {known && (

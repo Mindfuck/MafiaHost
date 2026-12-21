@@ -131,6 +131,8 @@ try {
   await panel.getByText(/Далі → Знайомство з шерифом/).click()
   await panel.getByText('Балаган · 60 с').click()
   await guest.locator('.phase').getByText('Балаган').waitFor()
+  await guest.locator('.morning-report').getByText('Ніч минула без втрат').waitFor()
+  await shot(guest, 'peace-phone')
   await guest.getByRole('button', { name: 'Мітка №1' }).click()
   await shot(guest, 'marks')
   assert.ok(
@@ -239,7 +241,6 @@ try {
     assert.ok(aligned)
   }
   await shot(obs, 'obs-results')
-  await obs.close()
   await shot(panel, 'results')
   await shot(guest, 'results-phone')
   await panel.locator('[data-seat="3"] .farewell').waitFor()
@@ -276,6 +277,21 @@ try {
     0,
   )
   await shot(panel, 'recap')
+  await obs.locator('[data-seat="3"] .final-status').getByText('Засуджено вдень').waitFor()
+  assert.equal(await obs.locator('.final-seat .caption em[data-role]').count(), 5)
+  assert.equal(await obs.locator('.final-status[data-status="ALIVE"]').count(), 4)
+  assert.equal(await obs.locator('.air-stats,.victor').count(), 0)
+  assert.equal(await guest.locator('.obs-stats-toggle').count(), 0)
+  await panel.getByText('Показати статистику').click()
+  await obs.locator('.air-stats').waitFor()
+  assert.equal(await guest.locator('.air-stats').count(), 0)
+  assert.equal(await panel.locator('.recap-vote').count(), 1)
+  await panel.getByLabel('Призначити MVP · №2').click()
+  await obs.locator('.air-stats li').filter({ hasText: 'Віра' }).getByText('MVP').waitFor()
+  await shot(obs, 'stats')
+  await panel.getByText('Сховати статистику').click()
+  await obs.locator('.air-stats').waitFor({ state: 'detached' })
+  await obs.close()
   await panel.getByText('Показати стіл').click()
   assert.equal(
     await panel
