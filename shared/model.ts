@@ -10,6 +10,16 @@ export const roles = {
   escort: 'Спокусниця',
 }
 export type Role = keyof typeof roles
+// Non-overlapping cells in the 5×5 studio atlas. The last cell is the presenter.
+export const studioPortraits: Record<Role, number[]> = {
+  civil: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  mafia: [10, 11, 12, 13],
+  don: [14, 15, 16],
+  sheriff: [17, 18],
+  doctor: [19, 20],
+  maniac: [21],
+  escort: [22, 23],
+}
 export const phases = {
   LOBBY: 'Лобі',
   DEAL: 'Роздача ролей',
@@ -70,7 +80,7 @@ export const statuses = {
   DEAD: 'Вибув',
 }
 export type Status = keyof typeof statuses
-export const finalStatuses = { ...statuses, ALIVE: 'Вижив', ELIMINATED_VOTE: 'Засуджено вдень' }
+export const finalStatuses = { ...statuses, ALIVE: 'Вижив', ELIMINATED_VOTE: 'Заголосований' }
 export const qualities = {
   balance: 'Баланс · 480p / 720p',
   low: 'Економ · 180p / 720p',
@@ -186,6 +196,7 @@ export interface Player {
   status: Status
   fouls: number
   role?: Role
+  portrait?: number
   mediaSeat?: number
   immune?: boolean
   muted?: boolean
@@ -199,6 +210,7 @@ export type Highlight =
   | { kind: 'status'; target: number; status: Status }
   | { kind: 'verdict' | 'peace' | 'restore' }
 export interface Entry {
+  hostOnly?: boolean
   highlight?: Highlight
   night?: number
   day: number
@@ -234,6 +246,9 @@ export interface NightStep {
 }
 export interface Game {
   obsStats?: boolean
+  resultsHidden?: boolean
+  turnDone?: boolean
+  notice?: { actor: number; target: number; at: number }
   sunrise?: { at: number; victims: number[] }
   voteQueue?: number[]
   outcome?: { message: string; ballot?: number; tie?: boolean; decide?: number[]; selected?: number }
@@ -248,7 +263,6 @@ export interface Game {
   restored?: boolean
   streamer?: number
   first?: number
-  // Retain authors even after withdrawal to enforce the once-per-day limit.
   nominatedBy?: Record<number, number>
   dealt?: { seat: number; at: number }[]
   dayPicks?: { actor: number; target: number }[]
@@ -281,7 +295,7 @@ export interface View extends Omit<
   Game,
   'players' | 'night' | 'intel' | 'votes' | 'history' | 'lastHeal' | 'dayPicks' | 'dealt'
 > {
-  dealCards?: { seat: number; role: Role; at: number }[]
+  dealCards?: { seat: number; role: Role; at: number; portrait?: number }[]
   proposals?: number[]
   resetAt?: number
   id: string
@@ -319,7 +333,7 @@ export interface View extends Omit<
 export const dealDisplayMs = 3600
 export const sunriseMs = 6000
 export function nominationTaken(g: Pick<Game, 'nominees' | 'nominatedBy'>, seat: number) {
-  return g.nominees.includes(seat) || g.nominatedBy?.[seat] !== undefined
+  return g.nominees.includes(seat)
 }
 export function canWithdraw(g: Pick<Game, 'phase' | 'duel' | 'nominees'>, seat: number) {
   return (
@@ -347,8 +361,22 @@ export function tieChoices(g: Pick<Game, 'outcome' | 'players'>) {
     g.outcome?.decide?.filter((n) => g.players.some((p) => p.seat === n && alive(p) && !p.immune)) ?? []
   )
 }
-export function canBuzz(g: Pick<View, 'phase' | 'meeting' | 'nextNight'>, s: Settings) {
-  return g.phase === 'DAWN' || (!!g.meeting && !g.nextNight && s.peaceful)
+export function canBuzz(g: Pick<Game, 'phase'>) {
+  return g.phase === 'DAY'
+}
+export function speakingOrder(g: Pick<Game, 'players' | 'first'>) {
+  const live = g.players.filter((p) => p.seat && alive(p)).map((p) => p.seat)
+  const start = Math.max(
+    0,
+    live.findIndex((n) => n > (g.first ?? 0)),
+  )
+  return [...live.slice(start), ...live.slice(0, start)]
+}
+// Relate a button press to the step the host actually saw, including a changed night target.
+export function stepId(
+  g: Pick<Game, 'phase' | 'speaker' | 'meeting' | 'turnDone' | 'day' | 'nightNumber'>,
+) {
+  return [g.day, g.nightNumber ?? 0, g.phase, g.speaker, +!!g.meeting, +!!g.turnDone].join('/')
 }
 export function onAirRoles(phase: Phase, s: Settings) {
   if (phase === 'GAME_OVER') return true
@@ -416,6 +444,7 @@ export function canSee(g: Game, viewer: number, seat: number) {
 export type Action = {
   roles?: Settings['roles']
   targets?: number[]
+  step?: string
   type: string
   seat?: number
   target?: number

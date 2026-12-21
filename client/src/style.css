@@ -826,9 +826,30 @@ time {
   grid-template-rows: minmax(0, 1fr) auto;
 }
 .tile.final-seat:not(.presenter) video {
-  grid-row: 1;
+  grid-area: 1 / 1;
   min-height: 0;
   min-width: 0;
+}
+.final-portrait {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  background: radial-gradient(ellipse, #39282a, #0c0c10 80%);
+}
+.final-portrait .art {
+  width: min(100cqw, 100cqh);
+  border-radius: 0;
+}
+.final-portrait:has(+ video[data-playing]:not([hidden])) {
+  visibility: hidden;
+}
+.tile.final-seat:not(.presenter) video:not([data-playing]) {
+  opacity: 0;
+}
+.tile.final-seat:not(.presenter) video[data-playing] {
+  position: relative;
+  z-index: 1;
 }
 .tile.final-seat:not(.presenter) .caption {
   position: relative;
@@ -2809,11 +2830,12 @@ button.off:hover:enabled {
 @media (hover: hover) {
   .table:not(.obs) .stage .tile:hover:not(.presenter, .drag-over)::after {
     z-index: 5;
-    outline: 2px solid #ffdf9b;
-    outline-offset: -5px;
-    box-shadow:
-      inset 0 0 0 3px var(--mark, #15130f),
-      inset 0 0 0 6px #1c1310aa;
+    outline: 2px solid #68edff;
+    outline-offset: -3px;
+    box-shadow: none;
+  }
+  .table:not(.obs) .stage .tile.speaking:hover:not(.presenter, .drag-over) {
+    outline: none;
   }
 }
 .tile .badge.draft-badge {
@@ -4290,59 +4312,71 @@ button.off:hover:enabled {
   text-align: center;
 }
 
-.tile.final-seat.departed .farewell strong {
-  display: none;
-}
-.table .tile.final-seat.departed .caption {
-  max-height: none;
+.table .tile.final-seat:not(.presenter) .caption {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 6px;
   z-index: 2;
 }
-.table .tile.final-seat.departed .farewell {
-  padding: 5% 0 13%;
-}
-.tile.final-seat .caption .final-status svg {
-  height: clamp(14px, 1.1em, 22px);
-  width: clamp(14px, 1.1em, 22px);
-}
 .tile.final-seat .caption .final-status {
-  white-space: normal;
+  grid-area: 1 / 1 / 2 / -1;
+  justify-self: start;
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: clamp(10px, 5cqw, 16px);
+  max-width: 100%;
 }
 .tile.final-seat .caption .final-status i {
-  max-width: 40cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-
-@container (max-width:330px) {
-  .tile.final-seat .caption .final-status i {
-    display: none;
-  }
+.tile.final-seat .caption .final-status svg {
+  width: 1em;
+  height: 1em;
 }
-
-@container (min-width:145px) and (max-width:330px) and (min-height:128px) {
-  .table .tile.final-seat:not(.presenter) .caption:has(.final-status) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px 5px;
-  }
-  .tile.final-seat .caption .final-status {
-    grid-row: 2;
-    grid-column: 1/-1;
-    margin-left: 0;
-    justify-content: start;
-    font-size: 10px;
-  }
-  .tile.final-seat .caption .final-status i {
-    display: block;
-    max-width: none;
-  }
+.tile.final-seat [data-status='ALIVE'] {
+  color: #92e4c4;
+}
+@container (max-width: 195px) {
   .tile.final-seat .caption .final-status svg {
     display: none;
   }
-  .tile.final-seat .caption em[data-role] i {
-    display: inline;
+  .tile.final-seat .caption em[data-role] {
+    padding: 2px 4px;
   }
 }
-.table .tile.final-seat.departed .farewell {
-  bottom: 20%;
+.game-log ol {
+  padding-inline-start: 2.4em;
+}
+.game-log li {
+  border-bottom: 1px solid #ffffff18;
+  padding: 0.45em 0.3em;
+}
+.game-log li::marker {
+  color: #edbd7e;
+  font-variant-numeric: tabular-nums;
+}
+.game-log li:first-child {
+  background: #ffffff08;
+}
+.game-log small {
+  color: #bcbdcc;
+}
+.decision-flash.nomination-flash {
+  top: 50%;
+  overflow-wrap: anywhere;
+}
+.final-line .obs-stats-toggle {
+  width: auto;
+  height: auto;
+  min-height: 42px;
+  white-space: normal;
+  padding: 8px 12px;
+}
+.final-line .obs-stats-toggle span {
+  overflow-wrap: normal;
 }
 @container (max-width:125px) {
   .tile-head .quick-media:has(:nth-child(3)) button[title] {
@@ -4413,8 +4447,8 @@ button.off:hover:enabled {
 }
 .obs .tile.final-seat:not(.presenter) .caption {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 0.5em;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.1em 0.5em;
   padding: 0.45em 0.75em;
   font-size: clamp(15px, 3.6cqw, 23px);
 }

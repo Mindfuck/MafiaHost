@@ -262,8 +262,13 @@ try {
     guest.emit('act', { type: 'nominate', target: ((i + 1) % 15) + 1 })
   await obs.waitForFunction(() => document.querySelectorAll('.draft-badge').length === 15)
   command('next')
+  for (let i = 0; i < 15; i++) {
+    command('confirmTurn')
+    command('next')
+  }
   await obs.waitForFunction(() => document.querySelectorAll('.suspicion').length === 15)
-  for (let i = 0; i < 30; i++) command('next')
+  await obs.waitForTimeout(5100) // The command limiter permits 50 actions per 5 s.
+  for (let i = 0; i < 15; i++) command('next')
   await obs.locator('.air-header strong').filter({ hasText: 'Час на рішення' }).waitFor()
   command('next')
   const list = obs.locator('.vote-sheet .ballot')
@@ -276,6 +281,23 @@ try {
   await obs.locator('.final-seat').first().waitFor()
   assert.equal(await obs.locator('.final-status').count(), 15)
   assert.equal(await obs.locator('.final-seat .caption em[data-role]').count(), 15)
+  assert.equal(await obs.locator('.final-seat .farewell').count(), 0)
+  assert.equal(await obs.locator('.final-portrait .art').count(), 15)
+  assert.ok(
+    await obs.locator('.final-status').evaluateAll((items) =>
+      items.every((e) => {
+        const caption = e.parentElement
+        return (
+          e.getBoundingClientRect().bottom <=
+          Math.min(
+            caption.querySelector('b').getBoundingClientRect().top,
+            caption.querySelector('em').getBoundingClientRect().top,
+          ) +
+            1
+        )
+      }),
+    ),
+  )
   await shot(obs, 'obs-15-final')
   command('mvp', { seat: 3 })
   command('obsStats', { value: true })

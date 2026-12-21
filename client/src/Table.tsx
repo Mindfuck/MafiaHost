@@ -14,6 +14,7 @@ import {
   Music,
   Activity,
   NotebookPen,
+  ScrollText,
   Radio,
   ChartColumn,
   Users,
@@ -44,6 +45,9 @@ import {
   tieChoices,
   voteDuration,
   canBuzz,
+  speakingOrder,
+  stepId,
+  nightTurns,
   canReact,
   introductions,
   phaseLabel,
@@ -85,9 +89,6 @@ import { unlock, useSound } from './sound'
 const names = {
   LOBBY: 'Роздати ролі автоматично',
   DEAL: 'Підтвердити роздачу · Перша ніч',
-  DAY: 'Почати промови',
-  BUZZ: 'Почати промови',
-  SPEECH: 'Наступний',
   DUEL: 'Перейти до рішення',
   DAWN: 'Почати день',
   GAME_OVER: 'Фінал',
@@ -196,13 +197,13 @@ function Choice({
       </div>
     )
   }
-  if (v.meeting) return null
+  if (v.meeting || v.turnDone || v.phase === 'CHECK') return null
   if (day && v.voteQueue && !host && v.votes[v.me])
     return <small className="vote-locked">Ваш голос за №{v.votes[v.me]} зараховано</small>
   const mode = day ? v.settings.dayMode : v.settings.nightMode
   const nomination =
-    ['DAY', 'SPEECH'].includes(v.phase) &&
-    (host || (!!me && alive(me) && (v.phase === 'DAY' || v.speaker === v.me)))
+    (host && v.phase === 'SPEECH') ||
+    (!!me && alive(me) && !host && (v.phase === 'DAY' || (v.phase === 'SPEECH' && v.speaker === v.me)))
   if (!nomination && (!v.actors.length || (!host && !v.actors.includes(v.me)))) return null
   if (host && !nomination && !day && !v.targetsByActor) return null
   const proposed = v.pending[v.me]
@@ -310,7 +311,26 @@ function Choice({
   )
 }
 
+function needsConfirmation(v: View) {
+  return !v.turnDone && !v.meeting && (v.phase === 'SPEECH' || nightTurns.includes(v.phase))
+}
+const nightNames: Partial<Record<View['phase'], string>> = {
+  ESCORT: 'спокусниці',
+  MAFIA: 'мафії',
+  DON: 'дона',
+  SHERIFF: 'шерифа',
+  DOCTOR: 'лікаря',
+  MANIAC: 'маніяка',
+}
 function nextLabel(v: View) {
+  if (v.phase === 'DAY' || v.phase === 'BUZZ') {
+    const first = speakingOrder(v)[0]
+    return first ? 'Надати слово гравцю №' + first : 'Немає активних гравців'
+  }
+  if (needsConfirmation(v)) {
+    if (v.phase !== 'SPEECH') return 'Підтвердити вибір і завершити хід'
+    return v.nominated ? 'Підтвердити виставлення №' + v.nominated : 'Підтвердити без виставлення'
+  }
   if (v.phase === 'DECIDE') {
     if (!v.nominees.length) return 'Почати ніч'
     if (v.nominees.length === 1) return 'До виключення №' + v.nominees[0]
@@ -348,16 +368,15 @@ function nextLabel(v: View) {
   }
   const another = v.queue?.slice(1).find((n) => v.players.some((p) => p.seat === n && alive(p)))
   if (v.phase === 'SPEECH' || v.phase === 'DEFENSE') {
-    if (another) return 'Слово №' + another
+    if (another)
+      return (v.phase === 'DEFENSE' ? 'Самозахист гравця №' : 'Надати слово гравцю №') + another
     if (!v.nominees.length && !v.nominated) return 'Почати ніч'
-    if (v.phase === 'SPEECH') return 'Почати самозахист'
+    if (v.phase === 'SPEECH') return 'Самозахист гравця №' + v.nominees[0]
     return v.nominees.length === 1 ? 'До виключення №' + v.nominees[0] : 'Перейти до рішення'
   }
-  if (v.phase === 'CHECK') return v.nextNight ? 'Далі → ' + phases[v.nextNight] : 'Завершити ніч'
-  if (v.phase === 'DON' || v.phase === 'SHERIFF') return 'Підтвердити й показати результат'
   if (v.phase === 'WAKE') return 'Розбудити місто'
   if (nights.includes(v.phase))
-    return v.nextNight ? 'Підтвердити → ' + phases[v.nextNight] : 'Підтвердити й завершити ніч'
+    return v.nextNight ? 'Перейти до ходу ' + nightNames[v.nextNight] : 'Завершити ніч'
   return names[v.phase as keyof typeof names] || 'Наступна фаза'
 }
 
@@ -586,7 +605,7 @@ function Edit({
           </div>
         </>
       )}
-      {v.phase === 'SPEECH' && v.speaker !== seat && alive(p) && (
+      {v.phase === 'SPEECH' && v.turnDone && v.speaker !== seat && alive(p) && (
         <button
           onClick={() => {
             act('speaker', { seat })
@@ -783,28 +802,37 @@ export default function Table({ id, user }: { id: string; user: User }) {
           !window.confirm(
             'Зняти підозру з №' +
               extra.seat +
-              '? Гравець не братиме участі в голосуванні як підозрюваний. Повторно виставити його сьогодні буде неможливо.',
+              '? Підозру буде скасовано. Під час промов цього гравця можна виставити повторно.',
           )
         )
           return
         show('')
         extra = { ...extra, value: true }
       }
-      if (
-        host &&
-        (type === 'next' || type === 'speaker') &&
-        v?.phase === 'SPEECH' &&
-        !v.nominated &&
-        !v.passed &&
-        !v.reminder &&
-        v.players.some((p) => p.seat === v.speaker && p.online && alive(p))
-      ) {
-        socket.current.emit('act', { type: 'remind', seat: v.speaker })
-        return
-      }
       const approval =
-        host && v?.phase === 'SPEECH' && (type === 'next' || type === 'speaker')
-          ? { target: v.nominated ?? 0, value: v.speaker }
+        host &&
+        v &&
+        [
+          'next',
+          'speaker',
+          'confirmTurn',
+          'buzz',
+          'resultsVisible',
+          'nominate',
+          'passNomination',
+          'pick',
+          'accept',
+          'clear',
+        ].includes(type)
+          ? {
+              step: stepId(v),
+              ...(type === 'confirmTurn'
+                ? {
+                    target: (v.phase === 'SPEECH' ? v.nominated : v.actions[v.actors[0]]) ?? 0,
+                    value: v.speaker,
+                  }
+                : {}),
+            }
           : {}
       socket.current.emit('act', { type, ...extra, ...approval })
     } else warn('Немає зв’язку. Після відновлення повторіть дію.')
@@ -1104,7 +1132,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
       else if (/^\d$/.test(e.key)) {
         const target = Number(e.key) + (e.altKey ? 10 : 0) || 10
         if (who && v?.targetsByActor) act('pick', { seat: who, target })
-        else if (v?.phase === 'SPEECH') act('speaker', { seat: target })
+        else if (v?.phase === 'SPEECH')
+          v.turnDone ? act('speaker', { seat: target }) : act('nominate', { target })
         else {
           choose(target)
           show('edit')
@@ -1162,9 +1191,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
     v.phase === 'WAKE' ||
     v.phase === 'DEAL' ||
     v.phase === 'LOBBY'
-  const first = nominationRequired(v, v.settings) && !v.nominated
+  const first = !v.turnDone && nominationRequired(v, v.settings) && !v.nominated
   const prompt =
-    v.phase === 'SPEECH' && !v.passed && !v.nominated && (v.reminder || (!!v.timer.end && seconds === 0))
+    v.phase === 'SPEECH' &&
+    !v.turnDone &&
+    !v.passed &&
+    !v.nominated &&
+    (v.reminder || (!!v.timer.end && seconds === 0))
   const sole = v.phase === 'EXCLUSION' && v.players.find((p) => p.seat === v.nominees[0])
   const sender = me?.seat === v.streamer && me && !alive(me) && me.status !== 'ELIMINATED_DISCONNECT'
   const current = v.players.find((p) => p.seat === seat)
@@ -1176,7 +1209,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
       : night
         ? 'Ніч ' + (v.nightNumber || v.day)
         : 'День ' + v.day
-  const floorLabel = v.openFloor ? 'Вільна розмова' : v.interjection ? 'Репліка №' + v.interjection : ''
+  const floorLabel = v.openFloor
+    ? 'Вільна розмова'
+    : v.interjection
+      ? 'Слово надано №' + v.interjection
+      : ''
   const restrict = ['VOTE', 'DECIDE', 'RESULTS'].includes(v.phase)
     ? 'Тиша за столом'
     : v.phase === 'DUEL'
@@ -1230,7 +1267,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     >
       {me?.role && (
         <div className="role-scene">
-          <Art role={me.role} theme={settings.theme} seat={me.seat} />
+          <Art role={me.role} v={v} seat={me.seat} />
         </div>
       )}
       {v.players.map((p) => {
@@ -1329,7 +1366,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 data-private
                 onClick={() => show('role')}
               >
-                <Art role={me.role} seat={me.seat} theme={settings.theme} />
+                <Art role={me.role} seat={me.seat} v={v} />
                 {roles[me.role]}
               </button>
             )}
@@ -1383,7 +1420,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
       )}
       {final && !obs && !morning && <Finale v={v} />}
       {obs && <DealReveal v={v} now={now} />}
-      {!(obs && v.meeting && v.settings.obsNight) && <Announcement v={v} morning={morning} />}
+      {!(obs && v.meeting && v.settings.obsNight) && (
+        <Announcement v={v} morning={morning} now={Math.max(now, v.serverTime)} />
+      )}
       {sole && (
         <div className="verdict" role="status">
           №{sole.seat} ·{' '}
@@ -1394,7 +1433,12 @@ export default function Table({ id, user }: { id: string; user: User }) {
       )}
       {obs && <NightFeed v={v} />}
       {(host || obs) && <NightTrace v={v} />}
-      <LiveVotes key={String(v.outcome?.ballot) + '/' + v.outcome?.message} v={v} seconds={seconds} />
+      <LiveVotes
+        key={String(v.outcome?.ballot) + '/' + v.outcome?.message}
+        v={v}
+        seconds={seconds}
+        act={act}
+      />
       {obs && final && v.obsStats && !morning && <BroadcastStats v={v} />}
       {final && !obs && summary ? (
         <Summary v={v} award={(seat) => act('mvp', { seat })} />
@@ -1422,7 +1466,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                   onClick={() => act('obsStats', { value: !v.obsStats })}
                 >
                   <ChartColumn />
-                  {v.obsStats ? 'Сховати статистику' : 'Показати статистику'}
+                  <span>{v.obsStats ? 'Сховати статистику' : 'Показати статистику'}</span>
                 </button>
               )}
               {host && (
@@ -1443,7 +1487,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
           {v.phase === 'DEAL' && me?.role && <small>Вашу ввімкнену камеру бачить ведучий.</small>}
           {v.phase === 'DEAL' && me?.role && (
             <div className="deal">
-              <Art seat={me.seat} role={me.role} theme={settings.theme} />
+              <Art seat={me.seat} role={me.role} v={v} />
               <h2>{roles[me.role]}</h2>
             </div>
           )}
@@ -1635,6 +1679,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 <button title="Скасувати" disabled={!v.undo} onClick={() => act('undo')}>
                   <Undo2 />
                 </button>
+                <button
+                  title="Відкрити лог гри"
+                  aria-label="Відкрити лог гри"
+                  onClick={() => show('log')}
+                >
+                  <ScrollText />
+                </button>
                 <button title="Повторити крок" disabled={!v.redo} onClick={() => act('redo')}>
                   <Redo2 />
                 </button>
@@ -1664,18 +1715,40 @@ export default function Table({ id, user }: { id: string; user: User }) {
                         <button onClick={() => act('timer', { value: 'add' })}>+15 с</button>
                       </>
                     )}
-                    {canBuzz(v, settings) && (
+                    {canBuzz(v) && (
                       <button onClick={() => act('buzz')}>
                         <MessagesSquare />
                         Балаган · 60 с
                       </button>
                     )}
-                    <button className="primary" disabled={!!v.nextIssue} onClick={() => act('next')}>
-                      {v.reminder && !v.passed && !v.nominated && !first ? 'Не чекати · ' : ''}
-                      {v.phase === 'SPEECH' && !!v.nominated && 'Затвердити №' + v.nominated + ' · '}
-                      {nextLabel(v)}
-                      <SkipForward />
-                    </button>
+                    {v.phase === 'SPEECH' && !v.turnDone && !v.nominated && !v.passed && !v.reminder && (
+                      <button onClick={() => act('remind', { seat: v.speaker })}>
+                        Нагадати №{v.speaker}
+                      </button>
+                    )}
+                    {needsConfirmation(v) ? (
+                      <button
+                        className="primary confirm-choice"
+                        disabled={!!v.nextIssue}
+                        onClick={(e) => {
+                          if (e.detail < 2) act('confirmTurn')
+                        }}
+                      >
+                        <Check />
+                        {nextLabel(v)}
+                      </button>
+                    ) : (
+                      <button
+                        className="primary"
+                        disabled={!!v.nextIssue}
+                        onClick={(e) => {
+                          if (e.detail < 2) act('next')
+                        }}
+                      >
+                        {nextLabel(v)}
+                        <SkipForward />
+                      </button>
+                    )}
                   </>
                 )}
               </>
@@ -1741,28 +1814,52 @@ export default function Table({ id, user }: { id: string; user: User }) {
           <Modal
             close={() => show('')}
             title={
-              dialog === 'composition'
-                ? 'Місця та ролі'
-                : dialog === 'newGame'
-                  ? 'Почати нову гру?'
-                  : dialog === 'ballots'
-                    ? 'Голосування за днями'
-                    : dialog === 'notes'
-                      ? 'Нотатник'
-                      : dialog === 'guide'
-                        ? 'Довідник ролей'
-                        : dialog === 'restore'
-                          ? 'Відновлення партії'
-                          : dialog === 'edit'
-                            ? '№' + seat + ' · ' + (current?.name || '')
-                            : dialog === 'help'
-                              ? 'Підказки'
-                              : dialog === 'role'
-                                ? 'Ваша роль'
-                                : 'Налаштування'
+              dialog === 'log'
+                ? 'Лог гри'
+                : dialog === 'composition'
+                  ? 'Місця та ролі'
+                  : dialog === 'newGame'
+                    ? 'Почати нову гру?'
+                    : dialog === 'ballots'
+                      ? 'Голосування за днями'
+                      : dialog === 'notes'
+                        ? 'Нотатник'
+                        : dialog === 'guide'
+                          ? 'Довідник ролей'
+                          : dialog === 'restore'
+                            ? 'Відновлення партії'
+                            : dialog === 'edit'
+                              ? '№' + seat + ' · ' + (current?.name || '')
+                              : dialog === 'help'
+                                ? 'Підказки'
+                                : dialog === 'role'
+                                  ? 'Ваша роль'
+                                  : 'Налаштування'
             }
           >
-            {dialog === 'composition' && host && v.phase === 'LOBBY' ? (
+            {dialog === 'log' && host ? (
+              <div className="game-log" data-private>
+                <small>Тільки для ведучого · останні події зверху</small>
+                {!v.log.length && <p>У цій партії ще не було ходів.</p>}
+                <ol reversed>
+                  {v.log
+                    .map((entry, i) => (
+                      <li key={i}>
+                        <small>
+                          {entry.phase === 'DEAL' || entry.phase === 'LOBBY'
+                            ? phases[entry.phase]
+                            : entry.night
+                              ? 'Ніч ' + entry.night
+                              : 'День ' + entry.day}
+                          {entry.text !== phases[entry.phase] && ' · ' + phases[entry.phase]}
+                        </small>
+                        <div>{entry.text}</div>
+                      </li>
+                    ))
+                    .reverse()}
+                </ol>
+              </div>
+            ) : dialog === 'composition' && host && v.phase === 'LOBBY' ? (
               <Composition v={v} act={act} close={() => show('')} />
             ) : dialog === 'newGame' && host && final ? (
               <>
@@ -1800,20 +1897,21 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     дозволені фазою потоки активних гравців, які вони ввімкнули самі.
                   </p>
                   <p>
-                    Під час промови кнопка з бульбашкою на картці дає репліку до кінця ходу. «Дати слово
+                    Під час промови кнопка з бульбашкою на картці дає слово до кінця ходу. «Дати слово
                     всім» діє на промовах, захисті, перестрілці й голосуванні до повторного натискання.
-                    До передачі слова вибір можна змінити. Передача слова затверджує підозру. Зняти
-                    підозру можна на картці до початку голосування. Повторне виставлення того ж дня
-                    неможливе. Після самозахисту дайте час на рішення і запустіть голосування. Після
-                    завершення таймера сервер зарахує пропущені голоси останньому виставленому.
-                    Результати залишаться на столі до вашої команди. Після ночі можна запустити хвилину
-                    балагану. Ви самі починаєте промови, коли готові.
+                    Підтвердьте вибір або відсутність підозри окремою кнопкою. Потім передайте слово. До
+                    голосування можна зняти підозру на картці. Під час промов цього гравця можна
+                    виставити знову. Після самозахисту дайте час на рішення і запустіть голосування.
+                    Після завершення таймера сервер зарахує пропущені голоси останньому виставленому.
+                    «Повернутись до столу» закриває результати на пульті й в OBS. Після початку дня можна
+                    запустити хвилину балагану. Ви самі починаєте промови, коли готові.
                   </p>
                   <p>
                     Відкрийте меню картки, щоб змінити фоли, статус або надати імунітет до ночі. Уночі
                     натисніть картку, щоб запропонувати ціль. Меню гравця відкривається правою кнопкою
-                    або довгим дотиком. Завершіть ніч, звірте підсумки й натисніть «Розбудити місто», щоб
-                    перейти до дня.
+                    або довгим дотиком. Підтвердьте нічний вибір, потім почніть наступний хід. Усі дії є
+                    в журналі між стрілками. Завершіть ніч, звірте підсумки й натисніть «Розбудити
+                    місто», щоб перейти до дня.
                   </p>
                   <p>
                     Space — таймер · N — далі · Ctrl + Z / Y — скасувати / повторити · 1–9, 0 та Alt +
@@ -1823,15 +1921,16 @@ export default function Table({ id, user }: { id: string; user: User }) {
               ) : (
                 <p>
                   За промову можна виставити одного гравця. Змініть номер або скасуйте необов’язкове
-                  виставлення до передачі слова. Номер біля підозри показує, хто її висунув. Мітки з оком
-                  підтверджені й захищені від зміни. Натисніть мітку на картці, щоб обрати приватну
-                  позначку. Для нічного вибору натисніть саму картку. Живі гравці можуть натиснути
-                  «Заявити». Удень заяви бачать усі, вночі вони доступні лише живим мафіозі та Дону.
+                  виставлення до підтвердження ведучим. Номер біля підозри показує, хто її висунув. Мітки
+                  з оком підтверджені й захищені від зміни. Натисніть мітку на картці, щоб обрати
+                  приватну позначку. Для нічного вибору натисніть саму картку. Живі гравці можуть
+                  натиснути «Заявити». Удень заяви бачать усі, вночі вони доступні лише живим мафіозі та
+                  Дону.
                 </p>
               )
             ) : dialog === 'role' ? (
               <>
-                <Art seat={v.me} role={me?.role} theme={settings.theme} />
+                <Art seat={v.me} role={me?.role} v={v} />
                 <h2>{me?.role && roles[me.role]}</h2>
                 <p>{me?.role && descriptions[me.role]}</p>
                 {v.intel.map((x) => (

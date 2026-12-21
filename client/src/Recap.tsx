@@ -122,7 +122,7 @@ export function Summary({ v, award }: { v: View; award: (seat: number) => void }
           </h2>
           {players.map((p) => (
             <div key={p.seat} className="recap-player" data-role={p.role}>
-              <Art seat={p.seat} role={p.role} theme={v.settings.theme} />
+              <Art seat={p.seat} role={p.role} v={v} />
               <div>
                 <b>
                   №{p.seat} · {p.name}
@@ -209,7 +209,7 @@ export function BroadcastStats({ v }: { v: View }) {
         <ol style={{ gridTemplateRows: 'repeat(' + Math.ceil(players.length / 2) + ', auto)' }}>
           {players.map((p) => (
             <li key={p.seat} data-role={p.role}>
-              <Art seat={p.seat} role={p.role} theme={v.settings.theme} />
+              <Art seat={p.seat} role={p.role} v={v} />
               <b>№{p.seat}</b>
               <div>
                 <strong>{p.name}</strong>

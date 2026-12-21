@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Vote, X } from 'lucide-react'
-import type { Ballot, View } from '../../shared/model'
+import type { Act, Ballot, View } from '../../shared/model'
 
 function Round({ v, round, details }: { v: View; round: Ballot; details: boolean }) {
   const { candidates, voters, votes } = round
@@ -76,7 +76,7 @@ function liveRound(v: View): Ballot {
   }
 }
 
-export function LiveVotes({ v, seconds }: { v: View; seconds: number }) {
+export function LiveVotes({ v, seconds, act }: { v: View; seconds: number; act: Act }) {
   if (v.phase === 'DECIDE')
     return (
       <section className="verdict" role="status">
@@ -100,7 +100,7 @@ export function LiveVotes({ v, seconds }: { v: View; seconds: number }) {
       </section>
     )
   if (v.phase === 'RESULTS') {
-    return <Results v={v} />
+    return <Results v={v} act={act} />
   }
   if (v.phase !== 'VOTE') return null
   const round = liveRound(v)
@@ -148,8 +148,13 @@ export function BallotHistory({ v }: { v: View }) {
   )
 }
 
-function Results({ v }: { v: View }) {
-  const [open, setOpen] = useState(true)
+function Results({ v, act }: { v: View; act: Act }) {
+  const [localOpen, setLocalOpen] = useState(true)
+  const open = v.user === 'play' ? localOpen : !v.resultsHidden
+  function setOpen(value: boolean) {
+    if (v.user === 'host') act('resultsVisible', { value })
+    else setLocalOpen(value)
+  }
   const obs = v.user === 'broadcast'
   const index = v.outcome?.ballot
   const result = index === undefined ? undefined : v.ballots?.[index]
@@ -165,7 +170,8 @@ function Results({ v }: { v: View }) {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [obs, open])
+  }, [obs, open, act])
+  if (obs && !open) return null
   if (!open)
     return (
       <button className="reopen-result" onClick={() => setOpen(true)}>
@@ -197,7 +203,7 @@ function Results({ v }: { v: View }) {
         {result && <Round v={v} round={result} details />}
         {!obs && (
           <button className="result-dismiss" onClick={() => setOpen(false)}>
-            До столу
+            Повернутись до столу
           </button>
         )}
       </section>

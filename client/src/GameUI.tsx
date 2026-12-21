@@ -293,7 +293,7 @@ export function MorningReport({ v }: { v: View }) {
   )
 }
 
-export function Announcement({ v, morning }: { v: View; morning: boolean }) {
+export function Announcement({ v, morning, now }: { v: View; morning: boolean; now: number }) {
   const night = nights.includes(v.phase)
   const dark = night || v.phase === 'WAKE'
   const active =
@@ -302,6 +302,17 @@ export function Announcement({ v, morning }: { v: View; morning: boolean }) {
   const key = [v.phase, v.speaker, v.meeting, v.nightNumber, v.day].join('-')
   const [entry, update] = useState({ key, dark, change: false })
   if (entry.key !== key) update({ key, dark, change: dark !== entry.dark })
+  if (v.notice && now < v.notice.at + 3600) {
+    const { actor, target } = v.notice
+    return (
+      <section className="decision-flash nomination-flash" key={v.notice.at} role="status">
+        <span>Підозра від гравця №{actor}</span>
+        <strong data-private>
+          Виставлено №{target} · {v.players.find((p) => p.seat === target)?.name}
+        </strong>
+      </section>
+    )
+  }
   if (morning) return <MorningReport v={v} />
   // The public result replaces the generic daybreak transition.
   if (v.sunrise && ['DAWN', 'DAY', 'BUZZ'].includes(v.phase)) return null

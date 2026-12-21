@@ -183,11 +183,13 @@ try {
   }
   act('restoreStart', { value: 'DAY' })
   act('next')
-  act('nominate', { target: 3 })
+  for (let i = 1; i <= 4; i++) {
+    if (i === 1 || i === 3) act('nominate', { target: i === 1 ? 3 : 2 })
+    act('confirmTurn')
+    act('next')
+  }
   act('next')
   act('next')
-  act('nominate', { target: 2 })
-  for (let i = 0; i < 4; i++) act('next')
   await until(() => h.state.phase === 'DECIDE')
   act('next')
   act('pick', { seat: 1, target: 3 })

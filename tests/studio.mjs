@@ -68,7 +68,7 @@ try {
   const hoverFrame = async (selector) => {
     const tile = panel.locator(selector).first()
     await tile.hover()
-    assert.equal(await tile.evaluate((el) => getComputedStyle(el, '::after').outlineOffset), '-5px')
+    assert.equal(await tile.evaluate((el) => getComputedStyle(el, '::after').outlineOffset), '-3px')
   }
   await panel.locator('.tile.presenter').hover()
   assert.equal(
@@ -93,7 +93,7 @@ try {
   await panel.getByText('День 4').waitFor()
   await guest.locator('.departed .farewell').waitFor()
   await hoverFrame('.tile.departed')
-  await hoverFrame('.tile.can-pick')
+  await hoverFrame('.tile.editable:not(.departed)')
   await guest.getByRole('button', { name: 'Мітка №2' }).click()
   await guest.getByRole('button', { name: 'Позначити №2 · Сірий гравець' }).click()
   await shot(guest, 'table-phone')
@@ -168,7 +168,7 @@ try {
   await panel.getByTitle('Увімкнути музику для всіх').click()
   await panel.getByTitle('Вимкнути музику для всіх').click()
   await panel.getByTitle('Увімкнути музику для всіх').waitFor()
-  await panel.getByText('Почати промови').click()
+  await panel.getByText('Надати слово гравцю №2').click()
   await panel.locator('.phase').getByText('Промова гравця №2', { exact: true }).waitFor()
   assert.deepEqual(errors, [])
   console.log(

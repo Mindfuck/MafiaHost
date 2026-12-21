@@ -362,6 +362,7 @@ const join = z.object({
 })
 const command = z.object({
   type: z.string().max(32),
+  step: z.string().max(60).optional(),
   roles: settingsSchema.shape.roles.optional(),
   targets: z.array(z.int().min(1).max(15)).max(15).optional(),
   seat: z.int().min(1).max(15).optional(),
@@ -688,9 +689,9 @@ io.on('connection', (sock) => {
         if (r.game.phase === 'DEAL' && g.phase !== 'DEAL') r.past = []
         // A timed ballot is a single undo step. Undo returns to deliberation,
         // never to a partially counted ballot with an expired deadline.
-        else if (r.game.phase !== 'VOTE') r.past.push(snapshot(r))
+        else if (r.game.phase !== 'VOTE' && a.type !== 'resultsVisible') r.past.push(snapshot(r))
         if (r.past.length > 100) r.past.shift()
-        r.future = []
+        if (a.type !== 'resultsVisible') r.future = []
         r.game = g
         r.settings = settings
         if (g.phase !== 'LOBBY') r.locked = true

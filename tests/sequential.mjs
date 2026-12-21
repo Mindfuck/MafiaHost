@@ -61,11 +61,13 @@ try {
   for (let seat = 1; seat <= 6; seat++) act('restoreRole', { seat, value: seat === 6 ? 'don' : 'civil' })
   act('restoreStart', { value: 'DAY' })
   act('next')
-  act('nominate', { target: 3 })
+  for (let i = 1; i <= 6; i++) {
+    if (i === 1 || i === 3) act('nominate', { target: i === 1 ? 3 : 2 })
+    act('confirmTurn')
+    act('next')
+  }
   act('next')
   act('next')
-  act('nominate', { target: 2 })
-  for (let i = 0; i < 6; i++) act('next')
   for (let i = 0; i < 2; i++) {
     await guest.locator('.phase').getByText('Час на рішення').waitFor()
     act('next')

@@ -129,6 +129,7 @@ try {
   await panel.getByText(/Перша ніч/).click()
   await panel.getByText(/Далі → Знайомство з Доном/).click()
   await panel.getByText(/Далі → Знайомство з шерифом/).click()
+  await panel.getByText('Почати день').click()
   await panel.getByText('Балаган · 60 с').click()
   await guest.locator('.phase').getByText('Балаган').waitFor()
   await guest.locator('.morning-report').getByText('Ніч минула без втрат').waitFor()
@@ -152,11 +153,11 @@ try {
   await guest.locator('.journal textarea').fill('Мої спостереження')
   await guest.getByText(/Записати ·/).click()
   await close(guest)
-  await panel.getByText('Почати промови').click()
+  await panel.getByText('Надати слово гравцю №1').click()
   const mic = guest.getByTitle('Мікрофон', { exact: true })
   await guest.locator('.controls button[title="Мікрофон"]:disabled').waitFor()
-  await panel.getByTitle('Дати репліку · №2').click()
-  await guest.locator('.phase').getByText('Репліка №2').waitFor()
+  await panel.getByTitle('Дати слово · №2').click()
+  await guest.locator('.phase').getByText('Слово надано №2').waitFor()
   assert.equal(await mic.isEnabled(), true)
   await panel.locator('.phase').getByText('Промова гравця №1', { exact: true }).waitFor()
   // The other guests are socket-only, so any remote sound here is the invited guest.
@@ -177,7 +178,8 @@ try {
   }
   assert.equal(await panel.locator('.draft-badge').count(), 1)
   assert.equal(await panel.locator('.cancel-nomination').count(), 0)
-  await panel.getByText('Затвердити №3 · Слово №2', { exact: true }).click()
+  await panel.getByText('Підтвердити виставлення №3').click()
+  await panel.getByText('Надати слово гравцю №2').click()
   const obs = await open(links.broadcast, 1920, 1080)
   await obs.locator('[data-seat="3"] .suspicion').filter({ hasText: '№1' }).waitFor()
   await guest.locator('[data-seat="3"]').click()
@@ -196,16 +198,17 @@ try {
   await panel.getByText('№2 нікого не виставляє.').waitFor()
   assert.equal(await panel.locator('.draft-badge').count(), 0)
   await guest.locator('.options').getByText('4', { exact: true }).click()
-  await panel.getByText('Затвердити №4 · Слово №3', { exact: true }).click()
+  await panel.getByText('Підтвердити виставлення №4').click()
+  await panel.getByText('Надати слово гравцю №3').click()
   await panel.locator('[data-seat="4"] .badge').filter({ hasText: '№2' }).waitFor()
   panel.once('dialog', (d) => d.dismiss())
   await panel.locator('[data-seat="4"] .suspicion').click()
   await panel.locator('[data-seat="4"] .suspicion').waitFor()
-  for (const title of ['Слово №4', 'Слово №5', 'Почати самозахист']) {
-    await panel.getByText(title, { exact: true }).click()
-    await panel.getByText('Не чекати · ' + title, { exact: true }).click()
+  for (const title of ['Надати слово гравцю №4', 'Надати слово гравцю №5', 'Самозахист гравця №3']) {
+    await panel.getByText('Підтвердити без виставлення').click()
+    await panel.getByRole('button', { name: title, exact: true }).click()
   }
-  await panel.getByText('Слово №4').click()
+  await panel.getByRole('button', { name: 'Самозахист гравця №4' }).click()
   await panel.getByText('Перейти до рішення').click()
   await guest.locator('.verdict').getByText('Без вибору → №4').waitFor()
   assert.equal(await guest.locator('.options').count(), 0)
@@ -245,8 +248,31 @@ try {
   await shot(guest, 'results-phone')
   await panel.locator('[data-seat="3"] .farewell').waitFor()
   await guest.locator('[data-seat="3"] .farewell').waitFor()
+  const scenes = await panel.locator('[data-seat="3"] .farewell').evaluate((el) => {
+    const copy = el.cloneNode()
+    el.parentElement.append(copy)
+    const backgrounds = [
+      'ELIMINATED_VOTE',
+      'ELIMINATED_NIGHT',
+      'DEAD',
+      'ELIMINATED_DISCONNECT',
+      'ELIMINATED_FOULS',
+    ].map((cause) => {
+      copy.dataset.cause = cause
+      return getComputedStyle(copy).backgroundImage
+    })
+    copy.remove()
+    return backgrounds
+  })
+  assert.equal(new Set(scenes).size, 5)
+  await panel.getByText('Повернутись до столу').click()
+  await obs.locator('.result-cover').waitFor({ state: 'hidden' })
+  assert.equal(await obs.locator('.reopen-result').count(), 0)
+  await panel.locator('.reopen-result').click()
+  await obs.locator('.result-cover').waitFor()
   await panel.getByLabel('Закрити результати').click()
-  await guest.getByText('До столу', { exact: true }).click()
+  await obs.locator('.result-cover').waitFor({ state: 'hidden' })
+  await guest.getByText('Повернутись до столу', { exact: true }).click()
   await guest.locator('.reopen-result').click()
   await guest.keyboard.press('Escape')
   const ended = await panel.locator('.victor').count()
@@ -267,6 +293,10 @@ try {
   await panel.getByText('До обговорення').click()
   if (!ended) await guest.getByText('До обговорення').click()
   await panel.getByText('Нова гра', { exact: true }).waitFor()
+  await shot(panel, 'host-finale')
+  await guest.getByTitle('Камера', { exact: true }).click()
+  await obs.locator('[data-seat="2"] video[data-playing]').waitFor()
+  await shot(obs, 'obs-finale')
   await panel.getByText('Підсумки гри', { exact: true }).click()
   await panel.locator('.recap-vote meter').first().waitFor()
   assert.equal(
@@ -277,11 +307,16 @@ try {
     0,
   )
   await shot(panel, 'recap')
-  await obs.locator('[data-seat="3"] .final-status').getByText('Засуджено вдень').waitFor()
+  await obs.locator('[data-seat="3"] .final-status').getByText('Заголосований').waitFor()
   assert.equal(await obs.locator('.final-seat .caption em[data-role]').count(), 5)
   assert.equal(await obs.locator('.final-status[data-status="ALIVE"]').count(), 4)
   assert.equal(await obs.locator('.air-stats,.victor').count(), 0)
   assert.equal(await guest.locator('.obs-stats-toggle').count(), 0)
+  assert.ok(
+    await panel
+      .locator('.obs-stats-toggle')
+      .evaluate((el) => el.offsetWidth > 140 && el.offsetHeight < 72),
+  )
   await panel.getByText('Показати статистику').click()
   await obs.locator('.air-stats').waitFor()
   assert.equal(await guest.locator('.air-stats').count(), 0)
@@ -308,13 +343,19 @@ try {
   ]) {
     await panel.locator('[data-seat="' + seat + '"]').click()
     await panel.getByLabel('Статус').selectOption(value)
-    await panel.locator('[data-seat="' + seat + '"] .farewell').waitFor()
+    await panel
+      .locator('[data-seat="' + seat + '"] .final-status[data-status="' + value + '"]')
+      .waitFor()
     await close(panel)
   }
-  const scenes = await panel
-    .locator('.farewell')
-    .evaluateAll((nodes) => nodes.map((n) => getComputedStyle(n).backgroundImage))
-  assert.equal(new Set(scenes).size, 5)
+  assert.equal(await panel.locator('.farewell').count(), 0)
+  assert.equal(await panel.locator('.final-portrait .art').count(), 5)
+  assert.equal(
+    new Set(
+      await panel.locator('.final-status').evaluateAll((nodes) => nodes.map((n) => n.dataset.status)),
+    ).size,
+    5,
+  )
   await shot(panel, 'departures')
   await shot(guest, 'departures-phone')
   await panel.getByText('Нова гра', { exact: true }).click()

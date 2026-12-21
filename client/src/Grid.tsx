@@ -37,6 +37,7 @@ import {
   finalStatuses,
   canWithdraw,
   nominationTaken,
+  studioPortraits,
   dealDisplayMs,
   canAnnotate,
   canReact,
@@ -63,7 +64,8 @@ import { Camera, participant } from './media'
 import { SymbolForRole, Reaction } from './Insignia'
 type Toggle = (type: 'hidden' | 'muted' | 'interject', seat: number, value: boolean) => void
 
-export function Art({ role, seat, theme }: { role?: Role; seat: number; theme: string }) {
+export function Art({ role, seat, v }: { role?: Role; seat: number; v: View }) {
+  const theme = v.settings.theme
   if (['deco', 'midnight'].includes(theme))
     return (
       <div className={'art crest ' + theme}>
@@ -71,8 +73,15 @@ export function Art({ role, seat, theme }: { role?: Role; seat: number; theme: s
       </div>
     )
   const holiday = theme === 'newyear' || theme === 'halloween'
-  const pack = holiday ? 'noir' : theme
-  const n = (role ? Object.keys(roles).indexOf(role) : 7) * 2 + (seat % 2)
+  const cell =
+    theme === 'lebiga' && role
+      ? (v.players.find((p) => p.seat === seat)?.portrait ??
+        v.dealCards?.find((p) => p.seat === seat)?.portrait ??
+        studioPortraits[role][seat % studioPortraits[role].length])
+      : 24
+  const pack = holiday || cell < 0 ? 'noir' : theme
+  const cols = pack === 'lebiga' ? 5 : 4
+  const n = pack === 'lebiga' ? cell : (role ? Object.keys(roles).indexOf(role) : 7) * 2 + (seat % 2)
   // Frame tall portraits inside their own cell, away from seams and hands.
   const crop =
     pack === 'lebiga' ? 0.956 : pack === 'noir' && (role === 'don' || role === 'escort') ? 0.74 : 0.978
@@ -81,11 +90,11 @@ export function Art({ role, seat, theme }: { role?: Role; seat: number; theme: s
       className={'art' + (holiday ? ' portrait ' + theme : '')}
       style={{
         backgroundImage: 'url(/assets/themes/' + pack + '/roles.png)',
-        backgroundSize: 400 / crop + '% ' + 400 / crop + '%',
+        backgroundSize: (cols * 100) / crop + '% ' + (cols * 100) / crop + '%',
         backgroundPosition:
-          (((n % 4) + (1 - crop) / 2) * 100) / (4 - crop) +
+          (((n % cols) + (1 - crop) / 2) * 100) / (cols - crop) +
           '% ' +
-          ((Math.floor(n / 4) + (pack === 'lebiga' ? (1 - crop) / 2 : 0.01)) * 100) / (4 - crop) +
+          ((Math.floor(n / cols) + (pack === 'lebiga' ? (1 - crop) / 2 : 0.01)) * 100) / (cols - crop) +
           '%',
       }}
     />
@@ -229,7 +238,7 @@ function Tile({
               : Skull
   const Icon = alive(p) ? Check : cause
   const extra = v.interjection === p.seat
-  const offer = (extra ? 'Завершити репліку' : 'Дати репліку') + ' · №' + p.seat
+  const offer = (extra ? 'Забрати слово' : 'Дати слово') + ' · №' + p.seat
   const final = v.phase === 'GAME_OVER'
   const known = knownRole(v, p)
   const ballot = v.outcome?.ballot
@@ -237,7 +246,7 @@ function Tile({
   const votes = Object.values(choices).filter((x) => x === p.seat).length
   const obs = v.user === 'broadcast',
     host = p.seat === 0
-  const status = obs && final ? finalStatuses[p.status] : statuses[p.status]
+  const status = final ? finalStatuses[p.status] : statuses[p.status]
   const out = !alive(p),
     live =
       out &&
@@ -277,7 +286,8 @@ function Tile({
         )) ||
       (v.actions[who] === p.seat && v.pending[who] === undefined))
   const nominate =
-    (v.phase === 'DAY' || v.phase === 'SPEECH') &&
+    !v.turnDone &&
+    ((!director && v.phase === 'DAY') || v.phase === 'SPEECH') &&
     !host &&
     !out &&
     (director || ((v.phase === 'DAY' || v.speaker === v.me) && canAnnotate(v))) &&
@@ -321,7 +331,7 @@ function Tile({
         v.speaker === p.seat && !host ? 'speaker' : '',
         pending ? 'proposed' : selected ? 'targeted' : '',
         host ? 'presenter' : '',
-        out && !live ? 'departed' : '',
+        out && !live && !final ? 'departed' : '',
         live && !final ? 'streamer' : '',
         frame,
         p.mic && peer?.isSpeaking ? 'speaking' : '',
@@ -347,7 +357,7 @@ function Tile({
           aria-label={v.phase === 'DEAL' ? 'Перетягнути роль' : 'Перетягнути гравця'}
         />
       )}
-      {out && !live ? (
+      {out && !live && !final ? (
         <div className="farewell" data-cause={p.status}>
           <div className="seal">
             <Icon />
@@ -358,15 +368,30 @@ function Tile({
         <Moon className="placeholder" />
       ) : (
         <>
-          {!p.camera ? <VideoOff className="placeholder" /> : <UserRound className="placeholder" />}
-          {p.camera && <Camera p={peer} frame={v.frames?.[p.mediaSeat ?? p.seat]} />}
+          {final && !host && p.role ? (
+            <div className="final-portrait" data-private>
+              <Art seat={p.seat} role={p.role} v={v} />
+            </div>
+          ) : !p.camera ? (
+            <VideoOff className="placeholder" />
+          ) : (
+            <UserRound className="placeholder" />
+          )}
+          {p.camera && (
+            <Camera final={final && !host} p={peer} frame={v.frames?.[p.mediaSeat ?? p.seat]} />
+          )}
         </>
       )}
-      {own?.role && own.seat === p.seat && !out && !peer?.isCameraEnabled && v.phase !== 'DEAL' && (
-        <div className="my-role" data-private>
-          <Art seat={p.seat} role={own.role} theme={v.settings.theme} />
-        </div>
-      )}
+      {!final &&
+        own?.role &&
+        own.seat === p.seat &&
+        !out &&
+        !peer?.isCameraEnabled &&
+        v.phase !== 'DEAL' && (
+          <div className="my-role" data-private>
+            <Art seat={p.seat} role={own.role} v={v} />
+          </div>
+        )}
       {live && !final && (
         <strong className="on-air">
           {statuses[p.status]}
@@ -503,7 +528,7 @@ function Tile({
               {p.name}
             </b>
           )}
-          {final && !host && (out || obs) && (
+          {final && !host && (
             <span className="final-status" data-status={p.status} title={status}>
               <Icon />
               <i>{status}</i>
@@ -526,7 +551,7 @@ function Tile({
           {!final && !!choices[p.seat] && <em className="cast-vote">→ №{choices[p.seat]}</em>}
           {!known && p.role && (!obs || reveal) && (
             <em data-private data-role={p.role} title={roles[p.role]}>
-              {reveal && !final && <Art role={p.role} seat={p.seat} theme={v.settings.theme} />}
+              {reveal && !final && <Art role={p.role} seat={p.seat} v={v} />}
               <SymbolForRole role={p.role} /> <i>{roles[p.role]}</i>
             </em>
           )}
@@ -772,7 +797,7 @@ export function Grid({
 function Portrait({ v, seat, role }: { v: View; seat: number; role: Role }) {
   return (
     <article className="role-portrait" data-role={role} data-private>
-      <Art theme={v.settings.theme} seat={seat} role={role} />
+      <Art v={v} seat={seat} role={role} />
       <strong>
         <SymbolForRole role={role} />
         {roles[role]}

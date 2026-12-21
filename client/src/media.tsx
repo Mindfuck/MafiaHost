@@ -508,7 +508,7 @@ export function participant(room: Room | undefined, seat: number) {
     ? room.localParticipant
     : room?.remoteParticipants.get(String(seat))
 }
-export function Camera({ p, frame }: { p?: Participant; frame?: CameraStyle }) {
+export function Camera({ p, frame, final }: { p?: Participant; frame?: CameraStyle; final?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null)
   const track = p?.getTrackPublication(Track.Source.Camera)?.videoTrack
   useEffect(() => {
@@ -519,6 +519,37 @@ export function Camera({ p, frame }: { p?: Participant; frame?: CameraStyle }) {
       track.detach(el)
     }
   }, [track])
+  // A publication can stay subscribed after a camera has stopped delivering frames.
+  useEffect(() => {
+    const el = ref.current
+    if (!el || !final || !track) return
+    const source = track.mediaStreamTrack
+    let frames = -1
+    const refresh = () => {
+      const count = el.getVideoPlaybackQuality?.().totalVideoFrames || el.currentTime
+      const live =
+        source.readyState === 'live' &&
+        !source.muted &&
+        !el.paused &&
+        el.readyState >= 2 &&
+        el.videoWidth > 0 &&
+        frames !== count
+      frames = count
+      el.toggleAttribute('data-playing', live)
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 3000)
+    el.addEventListener('playing', refresh)
+    source.addEventListener('mute', refresh)
+    source.addEventListener('ended', refresh)
+    return () => {
+      clearInterval(timer)
+      el.removeEventListener('playing', refresh)
+      source.removeEventListener('mute', refresh)
+      source.removeEventListener('ended', refresh)
+      el.removeAttribute('data-playing')
+    }
+  }, [track, final])
   return (
     <video
       ref={ref}
