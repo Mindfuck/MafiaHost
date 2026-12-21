@@ -2,6 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { motion } from 'framer-motion'
 import {
   BadgeX,
+  Eye,
+  Shield,
+  Flag,
+  MousePointer2,
+  Check,
+  CircleHelp,
   HeartPulse,
   ScanEye,
   Ban,
@@ -23,12 +29,14 @@ import {
   VideoOff,
   Moon,
   Skull,
-  Star,
   UserRound,
 } from 'lucide-react'
 import type { Room } from 'livekit-client'
 import {
   alive,
+  canWithdraw,
+  nominationTaken,
+  dealDisplayMs,
   canAnnotate,
   canReact,
   onAirRoles,
@@ -123,6 +131,60 @@ function Visits({ marks }: { marks: NightMark[] }) {
   )
 }
 
+// The sheriff only learns faction membership. Never infer Don from that result.
+function knownRole(v: View, p: Person) {
+  if (v.user !== 'play' || !p.seat || p.seat === v.me || v.phase === 'GAME_OVER') return
+  if (p.role) return p.role
+  const known = v.history.find(
+    (x) => x.target === p.seat && (x.result === 'Мафія' || x.result === 'Шериф'),
+  )
+  return known?.result === 'Мафія' ? 'mafia' : known?.result === 'Шериф' ? 'sheriff' : undefined
+}
+
+function Suspicion({ v, seat, act }: { v: View; seat: number; act: Act }) {
+  if (v.proposals?.includes(seat))
+    return (
+      <span className="badge draft-badge" title="Попередній вибір">
+        <MousePointer2 />
+        <i>Вибір</i>
+      </span>
+    )
+  const by = v.nominatedBy?.[seat]
+  if (
+    !v.nominees.includes(seat) &&
+    !(
+      v.phase === 'RESULTS' &&
+      v.outcome?.ballot !== undefined &&
+      v.ballots?.[v.outcome.ballot]?.candidates.includes(seat)
+    )
+  )
+    return null
+  const author = by === 0 ? 'Ведучий' : by ? '№' + by : ''
+  const title = 'Підозра' + (author ? ' від ' + author : '')
+  const label = (
+    <>
+      <Flag />
+      <i>Підозра</i>
+      {author}
+    </>
+  )
+  if (v.user === 'host' && canWithdraw(v, seat))
+    return (
+      <button
+        className="badge suspicion"
+        title={title + ' · Натисніть, щоб зняти'}
+        aria-label={'Зняти підозру з №' + seat}
+        onClick={() => act('withdrawNomination', { seat })}
+      >
+        {label}
+      </button>
+    )
+  return (
+    <span className="badge suspicion" title={title} aria-label={title}>
+      {label}
+    </span>
+  )
+}
 function Tile({
   v,
   p,
@@ -166,6 +228,8 @@ function Tile({
   const Icon = cause
   const extra = v.interjection === p.seat
   const offer = (extra ? 'Завершити репліку' : 'Дати репліку') + ' · №' + p.seat
+  const final = v.phase === 'GAME_OVER'
+  const known = knownRole(v, p)
   const ballot = v.outcome?.ballot
   const choices = ballot === undefined ? v.votes : (v.ballots?.[ballot]?.votes ?? {})
   const votes = Object.values(choices).filter((x) => x === p.seat).length
@@ -177,7 +241,7 @@ function Tile({
       p.camera &&
       peer?.isCameraEnabled &&
       (v.phase === 'GAME_OVER' || (v.streamer === p.seat && (obs || v.me === p.seat)))
-  const notes = canAnnotate(v) && !host && p.seat !== v.me && !out
+  const notes = !known && canAnnotate(v) && !host && p.seat !== v.me && !out
   const director = v.user === 'host'
   const night = nights.includes(v.phase)
   const active =
@@ -221,17 +285,20 @@ function Tile({
   const last = visits.find((x) => x.result === 'Мафія' || x.result === 'Шериф') ?? visits.at(-1)
   const team = v.user === 'play' && isMob(own?.role) && isMob(p.role) && p.seat !== v.me
   const reveal = obs && onAirRoles(v.phase, v.settings) && p.role
-  const frame = reveal
-    ? 'identity ' + p.role
-    : team
-      ? 'mob'
-      : last?.result === 'Мафія'
-        ? 'mob'
-        : last?.result === 'Шериф' || last?.result === 'Не мафія'
-          ? 'clear'
-          : last
-            ? 'visited'
-            : ''
+  const frame =
+    final && !reveal
+      ? ''
+      : reveal
+        ? 'identity ' + p.role
+        : team
+          ? 'mob'
+          : last?.result === 'Мафія'
+            ? 'mob'
+            : last?.result === 'Шериф' || last?.result === 'Не мафія'
+              ? 'clear'
+              : last
+                ? 'visited'
+                : ''
   return (
     <motion.div
       style={{ gridColumn: 'span ' + span }}
@@ -240,18 +307,19 @@ function Tile({
       data-seat={p.seat}
       className={[
         'tile',
+        final ? 'final-seat' : '',
         drag,
         movable ? 'movable' : '',
         active ? 'active-turn' : '',
-        pick || nominate || tieBreak ? 'can-pick' : '',
-        v.nominated === p.seat ? 'proposed' : '',
+        pick || (nominate && !nominationTaken(v, p.seat)) || tieBreak ? 'can-pick' : '',
+        !final && v.nominated === p.seat ? 'proposed' : '',
         ballotNow ? 'ballot-now' : '',
         v.outcome?.selected === p.seat ? 'targeted' : '',
         v.speaker === p.seat && !host ? 'speaker' : '',
         pending ? 'proposed' : selected ? 'targeted' : '',
         host ? 'presenter' : '',
         out && !live ? 'departed' : '',
-        live ? 'streamer' : '',
+        live && !final ? 'streamer' : '',
         frame,
         p.mic && peer?.isSpeaking ? 'speaking' : '',
         v.user === 'host' && !host ? 'editable' : '',
@@ -276,23 +344,6 @@ function Tile({
           aria-label={v.phase === 'DEAL' ? 'Перетягнути роль' : 'Перетягнути гравця'}
         />
       )}
-      <div className="turn-info">
-        {ballotNow && !pending && !selected && <span className="turn-tag">Голосування</span>}
-        {(pending || selected || active) && (
-          <span data-private className="turn-tag">
-            {pending
-              ? obs
-                ? 'Пропозиція'
-                : 'Підтвердити?'
-              : selected
-                ? 'Обрано'
-                : v.meeting
-                  ? 'Знайомство'
-                  : 'Хід'}
-          </span>
-        )}
-        <Visits marks={v.nightMarks.filter((x) => x.target === p.seat)} />
-      </div>
       {out && !live ? (
         <div className="farewell" data-cause={p.status}>
           <div className="seal">
@@ -313,82 +364,135 @@ function Tile({
           <Art seat={p.seat} role={own.role} theme={v.settings.theme} />
         </div>
       )}
-      {live && (
+      {live && !final && (
         <strong className="on-air">
           {statuses[p.status]}
           {obs && p.seat === v.streamer ? ' · В ефірі' : ''}
         </strong>
       )}
-      {v.user === 'host' && !host && alive(p) && !v.kicked?.includes(p.seat) && (
-        <div className="quick-media">
-          {floorControl(v.phase) && !v.openFloor && !p.muted && !hasFloor(v, p.seat) && (
-            <button
-              className="interject"
-              title={offer}
-              aria-label={offer}
-              aria-pressed={extra}
-              onClick={(e) => {
-                e.stopPropagation()
-                toggle('interject', p.seat, !extra)
-              }}
-            >
-              <MessageCircleMore />
-            </button>
-          )}
-          {(['muted', 'hidden'] as const).map((k) => {
-            const name =
-              (p[k] ? 'Дозволити ' : 'Вимкнути ') +
-              (k === 'muted' ? 'мікрофон' : 'камеру') +
-              ' за столом · №' +
-              p.seat
-            return (
-              <button
-                key={k}
-                title={name}
-                aria-label={name}
-                aria-pressed={!!p[k]}
-                className={p[k] ? 'off' : ''}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  toggle(k, p.seat, !p[k])
-                }}
-              >
-                {k === 'muted' ? p.muted ? <MicOff /> : <Mic /> : p.hidden ? <VideoOff /> : <Video />}
-              </button>
-            )
-          })}
-        </div>
-      )}
       <>
-        <div className="topline">
-          <span>
-            {p.seat ? (
-              '№' + p.seat
-            ) : (
+        <div className="tile-head">
+          <div className="topline">
+            <span className="seat-name">
+              {p.seat ? (
+                '№' + p.seat
+              ) : (
+                <>
+                  <Crown /> Ведучий
+                </>
+              )}
+            </span>
+            {!final && (
               <>
-                <Crown /> Ведучий
+                {!obs && !out && p.hidden && <VideoOff />}
+                {!out && (!p.mic || !peer?.isMicrophoneEnabled) ? <MicOff /> : null}
+                {!obs && !out && p.fouls > 0 && (
+                  <span className="fouls" title={'Фоли · ' + p.fouls}>
+                    {'●'.repeat(p.fouls)}
+                  </span>
+                )}
               </>
             )}
-          </span>
-          {p.immune && (
-            <span className="shield" title="Імунітет від виключення до ночі">
-              Імунітет
-            </span>
+          </div>
+          {!final && v.user === 'host' && !host && alive(p) && !v.kicked?.includes(p.seat) && (
+            <div className="quick-media">
+              {floorControl(v.phase) && !v.openFloor && !p.muted && !hasFloor(v, p.seat) && (
+                <button
+                  className="interject"
+                  title={offer}
+                  aria-label={offer}
+                  aria-pressed={extra}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    toggle('interject', p.seat, !extra)
+                  }}
+                >
+                  <MessageCircleMore />
+                </button>
+              )}
+              {(['muted', 'hidden'] as const).map((k) => {
+                const name =
+                  (p[k] ? 'Дозволити ' : 'Вимкнути ') +
+                  (k === 'muted' ? 'мікрофон' : 'камеру') +
+                  ' за столом · №' +
+                  p.seat
+                return (
+                  <button
+                    key={k}
+                    title={name}
+                    aria-label={name}
+                    aria-pressed={!!p[k]}
+                    className={p[k] ? 'off' : ''}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      toggle(k, p.seat, !p[k])
+                    }}
+                  >
+                    {k === 'muted' ? (
+                      p.muted ? (
+                        <MicOff />
+                      ) : (
+                        <Mic />
+                      )
+                    ) : p.hidden ? (
+                      <VideoOff />
+                    ) : (
+                      <Video />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
           )}
-          {!obs && !out && p.hidden && <VideoOff />}
-          {!out && (!p.mic || !peer?.isMicrophoneEnabled) ? <MicOff /> : null}
-          {!obs && !out && p.fouls > 0 && <span className="fouls">{'●'.repeat(p.fouls)}</span>}
-          {!obs &&
-            (votes > 0 ? (
-              <span className="badge count" aria-label={'Отримано голосів · ' + votes}>
-                {votes}
-                <Vote />
-              </span>
-            ) : v.proposals?.includes(p.seat) ? (
-              <span className="badge draft-badge">Вибір</span>
-            ) : (
-              v.nominees.includes(p.seat) && <span className="badge">Підозрюваний</span>
-            ))}
+          {!final && !host && (
+            <div className="tile-flags">
+              <Suspicion v={v} seat={p.seat} act={act} />
+              {p.immune && (
+                <span className="badge shield" title="Імунітет від виключення до ночі">
+                  <Shield />
+                  <i>Імунітет</i>
+                </span>
+              )}
+              {!obs && votes > 0 && (
+                <span className="badge count" aria-label={'Отримано голосів · ' + votes}>
+                  {votes}
+                  <Vote />
+                </span>
+              )}
+            </div>
+          )}
+          {!final && (
+            <div className="turn-info">
+              {ballotNow && !pending && !selected && (
+                <span className="turn-tag" title="Голосування">
+                  <Vote />
+                  <i>Голосування</i>
+                </span>
+              )}
+              {(pending || selected || active) && (
+                <span
+                  data-private
+                  className="turn-tag"
+                  title={pending ? 'Пропозиція' : selected ? 'Обрано' : 'Хід'}
+                >
+                  {' '}
+                  {pending ? <CircleHelp /> : selected ? <Check /> : <ScanEye />}
+                  <i>
+                    {pending
+                      ? obs
+                        ? 'Пропозиція'
+                        : 'Підтвердити?'
+                      : selected
+                        ? 'Обрано'
+                        : v.meeting
+                          ? 'Знайомство'
+                          : 'Хід'}
+                  </i>
+                </span>
+              )}
+              <Visits marks={v.nightMarks.filter((x) => x.target === p.seat)} />
+            </div>
+          )}
         </div>
         <div className="caption">
           {p.seat > 0 && (
@@ -396,16 +500,31 @@ function Tile({
               {p.name}
             </b>
           )}
-          {out && !p.role && last?.result === 'Мафія' && (
-            <em data-private data-role="mafia">
-              Мафія
+          {final && out && (
+            <span className="final-status" title={statuses[p.status]}>
+              <Icon />
+              <i>{statuses[p.status]}</i>
+            </span>
+          )}
+          {known && (
+            <em
+              className="known-role"
+              onClick={(e) => e.stopPropagation()}
+              data-role={known}
+              data-private
+              title={'Підтверджено · ' + roles[known]}
+              aria-label={'Підтверджено · ' + roles[known]}
+            >
+              <Eye />
+              <SymbolForRole role={known} />
+              <i>{roles[known]}</i>
             </em>
           )}
-          {!!choices[p.seat] && <em className="cast-vote">→ №{choices[p.seat]}</em>}
-          {p.role && (!obs || reveal) && (
-            <em data-private data-role={p.role}>
-              {reveal && <Art role={p.role} seat={p.seat} theme={v.settings.theme} />}
-              {roles[p.role]}
+          {!final && !!choices[p.seat] && <em className="cast-vote">→ №{choices[p.seat]}</em>}
+          {!known && p.role && (!obs || reveal) && (
+            <em data-private data-role={p.role} title={roles[p.role]}>
+              {reveal && !final && <Art role={p.role} seat={p.seat} theme={v.settings.theme} />}
+              <SymbolForRole role={p.role} /> <i>{roles[p.role]}</i>
             </em>
           )}
           {notes && (
@@ -423,7 +542,7 @@ function Tile({
           )}
         </div>
       </>
-      {!obs && alive(p) && !p.online && <div className="offline">Перепідключення…</div>}
+      {!final && !obs && alive(p) && !p.online && <div className="offline">Перепідключення…</div>}
 
       {bubble &&
         canReact(v.phase, p) &&
@@ -541,6 +660,7 @@ export function Grid({
         ? v.duel.slice(0, 3)
         : []
   const markRole = (r: Mark) => {
+    if (!selected || knownRole(v, selected)) return
     const obj = { ...notes, [id]: notes[id] === r ? undefined : r }
     update(obj)
     try {
@@ -612,9 +732,11 @@ export function Grid({
     return () => query.removeEventListener('change', update)
   }, [])
   const packed = large && (wideScreen || v.user === 'broadcast')
+  if (v.user === 'broadcast' && v.settings.obsNight && v.meeting && v.actors.length)
+    return <Introduction key={v.phase} v={v} tile={tile} />
   return (
     <>
-      {markAt > 0 && selected && canAnnotate(v) && (
+      {markAt > 0 && selected && !knownRole(v, selected) && canAnnotate(v) && (
         <MarkPicker v={v} seat={markAt} mark={notes[id]} save={markRole} close={() => openMark(0)} />
       )}
       <div
@@ -644,41 +766,56 @@ export function Grid({
     </>
   )
 }
-export function Summary({ v, award }: { v: View; award: (seat: number) => void }) {
+function Portrait({ v, seat, role }: { v: View; seat: number; role: Role }) {
   return (
-    <section className="summary">
-      <h1>{v.winner}</h1>
-      <div>
-        {v.players
-          .filter((p) => p.seat)
-          .map((p) => (
-            <div key={p.seat} className="row">
-              <Art seat={p.seat} role={p.role} theme={v.settings.theme} />
-              <b>
-                №{p.seat} <span data-private>{p.name}</span>
-              </b>
-              <small data-private>{p.role && roles[p.role]}</small>
-              {v.mvp === p.seat ? (
-                <strong>★ MVP</strong>
-              ) : (
-                v.user === 'host' && (
-                  <button title="Призначити MVP" onClick={() => award(p.seat)}>
-                    <Star />
-                  </button>
-                )
-              )}
-            </div>
-          ))}
+    <article className="role-portrait" data-role={role} data-private>
+      <Art theme={v.settings.theme} seat={seat} role={role} />
+      <strong>
+        <SymbolForRole role={role} />
+        {roles[role]}
+      </strong>
+      <span>
+        №{seat} · {v.players.find((p) => p.seat === seat)?.name}
+      </span>
+    </article>
+  )
+}
+
+export function DealReveal({ v, now }: { v: View; now: number }) {
+  const cards = v.dealCards?.filter((c) => c.at + dealDisplayMs > now)
+  if (!cards?.length || !v.settings.obsNight) return null
+  const columns =
+    cards.length <= 5 ? cards.length : Math.ceil(cards.length / (cards.length <= 10 ? 2 : 3))
+  return (
+    <section className="deal-reveal" data-private aria-label="Видані ролі">
+      <div
+        style={{ gridTemplateColumns: 'repeat(' + columns + ',1fr)' }}
+        className={v.settings.effects ? 'animate' : ''}
+      >
+        {cards.map((c) => (
+          <Portrait key={c.seat} v={v} {...c} />
+        ))}
       </div>
-      <ol>
-        {v.log
-          .filter((l) => l.text !== phases[l.phase])
-          .map((l, i) => (
-            <li key={i} data-private>
-              {l.day} · {l.text}
-            </li>
-          ))}
-      </ol>
     </section>
+  )
+}
+
+function Introduction({ v, tile }: { v: View; tile: (person: Slot, span: number) => ReactNode }) {
+  const [index, change] = useState(0)
+  const count = v.actors.length
+  // The team has a shared turn. Rotate the spotlight without advancing the host's phase.
+  useEffect(() => {
+    if (count < 2) return
+    const id = setInterval(() => change((n) => (n + 1) % count), 4500)
+    return () => clearInterval(id)
+  }, [count])
+  const player = v.players.find((p) => p.seat === v.actors[index % count])!
+  const host = v.players.find((p) => !p.seat)!
+  return (
+    <div className="stage introduction">
+      {tile(player, 1)}
+      {player.role && <Portrait key={player.seat} v={v} seat={player.seat} role={player.role} />}
+      {tile(host, 1)}
+    </div>
   )
 }

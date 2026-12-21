@@ -846,7 +846,7 @@ test('one draft per speaker, changed or withdrawn until the host confirms the cu
   act('next', { value: 1, target: 5 })
   assert.deepEqual(g.nominees, [5])
   assert.throws(() => act('nominate', { target: 3 }, 1))
-  act('nominate', { target: 5 }, 2)
+  assert.throws(() => act('nominate', { target: 5 }, 2), /уже виставляли/)
   act('nominate', { target: 6 }, 2)
   act('passNomination', {}, 2)
   assert.equal(g.nominated, undefined)
@@ -854,7 +854,7 @@ test('one draft per speaker, changed or withdrawn until the host confirms the cu
   act('nominate', { target: 7 }, 2)
   act('speaker', { seat: 4, value: 2, target: 7 })
   assert.deepEqual(g.nominees, [5, 7])
-  act('nominate', { target: 5 }, 4)
+  assert.throws(() => act('nominate', { target: 5 }, 4), /уже виставляли/)
   act('next')
   assert.deepEqual(g.nominees, [5, 7])
 })
@@ -862,7 +862,7 @@ test('open discussion retains one choice per participant without disclosing the 
   const { s, g, act } = table()
   g.phase = 'DAY'
   act('nominate', { target: 5 }, 1)
-  act('nominate', { target: 5 }, 2)
+  assert.throws(() => act('nominate', { target: 5 }, 2), /уже обрали/)
   act('nominate', { target: 6 }, 2)
   act('passNomination', {}, 1)
   const view = project(g, s, 'play', 3, [])
@@ -928,4 +928,79 @@ test('target markers distinguish a proposal from a confirmed move and filter eve
   assert.equal(marks(0).length, 5)
   assert.equal(marks(4)[0].result, 'Лікування')
   assert.equal(marks(1).filter((x) => x.phase === 'DON').length, 1)
+})
+
+test('public authors, host-only withdrawal with confirmation, no second nomination until tomorrow', () => {
+  const { g, s, act } = table()
+  g.phase = 'DAY'
+  act('nominate', { target: 8 }, 2)
+  act('next')
+  act('nominate', { target: 3 }, 1)
+  act('next')
+  for (const me of [0, -1, 3]) {
+    const view = project(g, s, me < 0 ? 'broadcast' : me ? 'play' : 'host', me, [])
+    assert.deepEqual(view.nominatedBy, { 8: 2, 3: 1 })
+  }
+  assert.throws(() => act('withdrawNomination', { seat: 3, value: true }, 1), /ведучого/)
+  assert.throws(() => act('withdrawNomination', { seat: 3 }), /Підтвердьте/)
+  act('withdrawNomination', { seat: 3, value: true })
+  assert.deepEqual(g.nominees, [8])
+  assert.throws(() => act('nominate', { target: 3 }, 2), /уже виставляли/)
+  act('nominate', { target: 5 }, 2)
+  for (let n = 2; n <= 8; n++) act('next')
+  assert.equal(g.speaker, 8)
+  act('withdrawNomination', { seat: 8, value: true })
+  assert.equal(g.phase, 'DEFENSE')
+  assert.equal(g.speaker, 5)
+  act('next')
+  assert.equal(g.phase, 'EXCLUSION')
+  act('withdrawNomination', { seat: 5, value: true })
+  act('next')
+  assert.equal(g.phase, 'ESCORT')
+  assert.equal(g.nominatedBy, undefined)
+  g.phase = 'WAKE'
+  act('next')
+  act('next')
+  act('nominate', { target: 3 }, 2)
+  assert.deepEqual(g.dayPicks, [{ target: 3, actor: 2 }])
+})
+test('a full slate cannot deadlock the first speech, including a ballot with all candidates withdrawn', () => {
+  const { g, s, act } = table()
+  g.phase = 'DAY'
+  for (let n = 1; n <= 8; n++) act('nominate', { target: (n % 8) + 1 }, n)
+  act('next')
+  assert.equal(project(g, s, 'host', 0, []).nextIssue, undefined)
+  for (let n = 1; n <= 8; n++) act('withdrawNomination', { seat: n, value: true })
+  act('next')
+  assert.equal(g.speaker, 2)
+  g.phase = 'VOTE'
+  g.nominees = [1, 2]
+  assert.throws(() => act('withdrawNomination', { seat: 1, value: true }))
+})
+test('broadcast flashes issued cards only with night permission, never the draft or a stale card', () => {
+  const { g, s, act } = table()
+  g.phase = 'LOBBY'
+  s.roles = { don: 1, mafia: 1, sheriff: 1, doctor: 0, escort: 0, maniac: 0 }
+  s.spoilers = true
+  const obs = () => project(g, s, 'broadcast', -1, [])
+  act('manualDeal')
+  act('give', { seat: 1, value: 'don' })
+  assert.equal(obs().dealCards, undefined)
+  s.obsNight = true
+  assert.equal(obs().dealCards?.[0].role, 'don')
+  assert.equal(project(g, s, 'play', 2, []).dealCards, undefined)
+  act('dealRest')
+  act('reshuffle')
+  assert.deepEqual(
+    obs().dealCards?.map((c) => c.seat),
+    [1],
+  )
+  assert.ok(obs().players.every((p) => !p.role))
+  g.dealt![0].at -= 10000
+  assert.deepEqual(obs().dealCards, [])
+  act('next')
+  assert.equal(obs().dealCards?.length, 7)
+  s.obsNight = false
+  assert.equal(obs().dealCards, undefined)
+  assert.deepEqual(obs().actors, [])
 })

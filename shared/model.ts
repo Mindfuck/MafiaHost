@@ -29,8 +29,9 @@ export const phases = {
   MANIAC: 'Хід маніяка',
   ESCORT: 'Хід спокусниці',
   CHECK: 'Результат перевірки',
-  WAKE: 'Місто прокидається',
-  DAWN: 'Підсумки ночі',
+  // Keep the wire IDs for saved games. The night recap precedes the public wake-up.
+  WAKE: 'Підсумки ночі',
+  DAWN: 'Місто прокидається',
   GAME_OVER: 'Фінал',
 }
 export type Phase = keyof typeof phases
@@ -189,7 +190,15 @@ export interface Player {
   hidden?: boolean
   level?: number
 }
+export type Highlight =
+  | { kind: 'nominate'; actor: number; target: number }
+  | { kind: 'withdraw'; target: number }
+  | { kind: 'ballot'; index: number }
+  | { kind: 'status'; target: number; status: Status }
+  | { kind: 'verdict' | 'peace' | 'restore' }
 export interface Entry {
+  highlight?: Highlight
+  night?: number
   day: number
   phase: Phase
   text: string
@@ -235,6 +244,9 @@ export interface Game {
   restored?: boolean
   streamer?: number
   first?: number
+  // Retain authors even after withdrawal to enforce the once-per-day limit.
+  nominatedBy?: Record<number, number>
+  dealt?: { seat: number; at: number }[]
   dayPicks?: { actor: number; target: number }[]
   queue?: number[]
   meeting?: boolean
@@ -263,8 +275,9 @@ export interface Game {
 export type User = 'host' | 'play' | 'broadcast'
 export interface View extends Omit<
   Game,
-  'players' | 'night' | 'intel' | 'votes' | 'history' | 'lastHeal' | 'dayPicks'
+  'players' | 'night' | 'intel' | 'votes' | 'history' | 'lastHeal' | 'dayPicks' | 'dealt'
 > {
+  dealCards?: { seat: number; role: Role; at: number }[]
   proposals?: number[]
   resetAt?: number
   id: string
@@ -287,6 +300,7 @@ export interface View extends Omit<
   actions: Record<number, number>
   actors: number[]
   targets: number[]
+  historyWithdrawals?: { undo: number[]; redo: number[] }
   undo: boolean
   redo: boolean
   reports?: import('./reports').ReportTarget
@@ -297,6 +311,29 @@ export interface View extends Omit<
   saveError?: boolean
   locked?: boolean
   kicked?: number[]
+}
+export const dealDisplayMs = 3600
+export function nominationTaken(g: Pick<Game, 'nominees' | 'nominatedBy'>, seat: number) {
+  return g.nominees.includes(seat) || g.nominatedBy?.[seat] !== undefined
+}
+export function canWithdraw(g: Pick<Game, 'phase' | 'duel' | 'nominees'>, seat: number) {
+  return (
+    ['SPEECH', 'DEFENSE', 'DECIDE', 'EXCLUSION'].includes(g.phase) &&
+    !g.duel.length &&
+    g.nominees.includes(seat)
+  )
+}
+export function nominationRequired(
+  g: Pick<Game, 'phase' | 'first' | 'speaker' | 'players' | 'nominees' | 'nominatedBy'>,
+  s: Settings,
+) {
+  return (
+    g.phase === 'SPEECH' &&
+    s.mustNominate &&
+    g.speaker === g.first &&
+    g.players.some((p) => p.seat === g.speaker && alive(p)) &&
+    g.players.some((p) => p.seat && p.seat !== g.speaker && alive(p) && !nominationTaken(g, p.seat))
+  )
 }
 export const isMob = (role?: Role) => role === 'don' || role === 'mafia'
 export const alive = (p: Player) => p.status === 'ALIVE'
@@ -363,6 +400,7 @@ export function canSee(g: Game, viewer: number, seat: number) {
   if (g.phase === 'GAME_OVER' || (viewer === -1 && g.streamer === seat)) return true
   if (!alive(p)) return g.streamer === seat && viewer === seat
   if (g.phase === 'DEAL') return viewer === 0
+  if (g.phase === 'WAKE') return viewer <= 0 || viewer === seat
   if (viewer <= 0 || viewer === seat || !nights.includes(g.phase)) return true
   return (
     ['MAFIA', 'DON'].includes(g.phase) &&

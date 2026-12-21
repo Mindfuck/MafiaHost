@@ -1,4 +1,5 @@
-import { ArrowRight } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowRight, Vote, X } from 'lucide-react'
 import type { Ballot, View } from '../../shared/model'
 
 function Round({ v, round, details }: { v: View; round: Ballot; details: boolean }) {
@@ -21,18 +22,37 @@ function Round({ v, round, details }: { v: View; round: Ballot; details: boolean
       </span>
     ))
   return (
-    <div className={details ? 'ballot details' : 'ballot'}>
+    <div
+      data-dense={
+        (details && (candidates.length > 7 || (voters.length > 10 && candidates.length > 4))) ||
+        undefined
+      }
+      className={details ? 'ballot details' : 'ballot'}
+    >
       <strong>
         {round.revote ? 'Переголосували' : 'Проголосували'} {cast}/{voters.length}
       </strong>
+      {details && (
+        <div className="vote-key">
+          <span>Хто голосував</span>
+          <span>За кого</span>
+          <span>Голоси</span>
+        </div>
+      )}
       {rows.map(
         ({ target, from }) =>
           (details || v.phase === 'RESULTS' || !!from.length) && (
-            <div key={target} className="ballot-pair">
+            <div
+              key={target}
+              className={
+                'ballot-pair' +
+                (from.length > 0 && from.length === rows[0].from.length ? ' leading' : '')
+              }
+            >
               <div>{from.length ? seats(from, true) : '—'}</div>
               <ArrowRight aria-label="за" />
               <div>{seats([target])}</div>
-              <b>{from.length}</b>
+              <b aria-label={'Голосів · ' + from.length}>{from.length}</b>
             </div>
           ),
       )}
@@ -80,14 +100,7 @@ export function LiveVotes({ v, seconds }: { v: View; seconds: number }) {
       </section>
     )
   if (v.phase === 'RESULTS') {
-    const index = v.outcome?.ballot
-    const result = index === undefined ? undefined : v.ballots?.[index]
-    return (
-      <section className="verdict results" role="status">
-        <strong data-private>{v.outcome?.message}</strong>
-        {result && <Round v={v} round={result} details={false} />}
-      </section>
-    )
+    return <Results v={v} />
   }
   if (v.phase !== 'VOTE') return null
   const round = liveRound(v)
@@ -131,6 +144,63 @@ export function BallotHistory({ v }: { v: View }) {
           </section>
         ))
         .reverse()}
+    </div>
+  )
+}
+
+function Results({ v }: { v: View }) {
+  const [open, setOpen] = useState(true)
+  const obs = v.user === 'broadcast'
+  const index = v.outcome?.ballot
+  const result = index === undefined ? undefined : v.ballots?.[index]
+  const title = result?.revote
+    ? 'Результати переголосування'
+    : result
+      ? 'Результати голосування'
+      : 'Рішення ведучого'
+  useEffect(() => {
+    if (obs || !open) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [obs, open])
+  if (!open)
+    return (
+      <button className="reopen-result" onClick={() => setOpen(true)}>
+        <Vote />
+        {title} · {v.outcome?.message}
+      </button>
+    )
+  return (
+    <div className="cover result-cover" onClick={() => !obs && setOpen(false)}>
+      <section
+        className={'vote-sheet results ' + (v.settings.effects ? 'animate' : '')}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        data-private
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header>
+          <small>
+            <Vote /> День {v.day} · {title}
+          </small>
+          <h2>{v.outcome?.message}</h2>
+          {!obs && (
+            <button aria-label="Закрити результати" onClick={() => setOpen(false)} autoFocus>
+              <X />
+            </button>
+          )}
+        </header>
+        {result && <Round v={v} round={result} details />}
+        {!obs && (
+          <button className="result-dismiss" onClick={() => setOpen(false)}>
+            До столу
+          </button>
+        )}
+      </section>
     </div>
   )
 }

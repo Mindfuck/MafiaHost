@@ -175,6 +175,7 @@ try {
   }
   act('next')
   await feed.getByText(/Хід лікаря/).waitFor()
+  await page.locator('.air-header strong').filter({ hasText: 'Підсумки ночі' }).waitFor()
   assert.equal(await page.locator('[data-seat="5"] .visits [data-action]').count(), 2)
   await shot(page, 'wake-actions')
   await page.evaluate(() => {
@@ -185,6 +186,8 @@ try {
   })
   act('next')
   await page.locator('.daybreak').waitFor()
+  await page.locator('.air-header strong').filter({ hasText: 'Місто прокидається' }).waitFor()
+  assert.equal(await page.locator('.obs.night').count(), 0)
   await page.waitForFunction(() => window.exits.length > 0)
   assert.deepEqual(await page.evaluate(() => window.exits), ['6'])
   const stamp = page.locator('[data-seat="6"] [data-departing]')

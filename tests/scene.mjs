@@ -157,14 +157,14 @@ try {
   ])
     assert.equal((await create({ ...room, ...invalid })).status, 400)
   const links = await (await create(room)).json()
-  async function join(name, user = 'play') {
+  async function join(name, user = 'play', target = links) {
     const s = io(base, { transports: ['websocket'], forceNew: true })
     sockets.push(s)
     const r = await s.timeout(15000).emitWithAck('join', {
       user,
       name,
-      id: links.id,
-      token: user === 'host' ? new URL(links.host).hash.slice(1) : '',
+      id: target.id,
+      token: user === 'host' ? new URL(target.host).hash.slice(1) : '',
     })
     assert.ok(r.ticket)
     return s
@@ -209,14 +209,53 @@ try {
     act('next')
     await obs.locator('.air-header strong').filter({ hasText: phase }).waitFor()
     if (phase.startsWith('Знайомство')) {
-      assert.equal(await obs.locator('.tile.identity').count(), 4)
-      assert.equal(await obs.locator('.night-feed').count(), 1)
+      if (phase.endsWith('мафією')) {
+        await obs.locator('.deal-reveal').waitFor()
+        assert.equal(await obs.locator('.deal-reveal article').count(), 4)
+        await shot(obs, 'obs-dealt')
+        await obs.locator('.deal-reveal').waitFor({ state: 'hidden' })
+        await shot(obs, 'obs-meeting')
+      }
+      assert.equal(await obs.locator('.tile.identity').count(), 1)
+      assert.equal(await obs.locator('.introduction .tile').count(), 2)
+      assert.equal(await obs.locator('.introduction .presenter').count(), 1)
+      assert.equal(await obs.locator('.introduction .role-portrait').count(), 1)
       assert.ok(await obs.locator('.active-turn').count())
     } else assert.equal(await obs.locator('.tile.identity').count(), 0)
   }
   await obs.locator('.stage.focus').waitFor()
   await geometry(obs, 1920, 1080, 'small')
   await shot(obs, 'obs-focus')
+  // A browser source cannot scroll. Even fifteen long names and every
+  // timeout going to the final nominee must fit inside one frame.
+  const full = await (await create({ ...room, seats: 15, voteSeconds: 2, sequential: false })).json()
+  const moderator = await join('', 'host', full)
+  const command = (type, extra = {}) => moderator.emit('act', { type, ...extra })
+  const table = []
+  for (let i = 1; i <= 15; i++) table.push(await join('ДужеДовгеІм’яГравця' + i, 'play', full))
+  await obs.goto(full.broadcast)
+  await obs.locator('.air-header strong').filter({ hasText: 'Лобі' }).waitFor()
+  command('manualDeal')
+  command('give', { seat: 1, value: 'don' })
+  await obs.locator('.deal-reveal [data-role="don"]').waitFor()
+  assert.equal(await obs.locator('.deal-reveal article').count(), 1)
+  command('dealRest')
+  for (let i = 0; i < 4; i++) command('next')
+  await obs.locator('.air-header strong').filter({ hasText: 'Обговорення' }).waitFor()
+  assert.equal(await obs.locator('.deal-reveal').count(), 0)
+  for (const [i, guest] of table.entries())
+    guest.emit('act', { type: 'nominate', target: ((i + 1) % 15) + 1 })
+  await obs.waitForFunction(() => document.querySelectorAll('.draft-badge').length === 15)
+  command('next')
+  await obs.waitForFunction(() => document.querySelectorAll('.suspicion').length === 15)
+  for (let i = 0; i < 30; i++) command('next')
+  await obs.locator('.air-header strong').filter({ hasText: 'Час на рішення' }).waitFor()
+  command('next')
+  const list = obs.locator('.vote-sheet .ballot')
+  await list.waitFor()
+  assert.equal(await list.locator('.ballot-pair').count(), 15)
+  assert.ok(await list.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
+  await shot(obs, 'obs-15-results')
   console.log('Scene sizes, centered OBS grids, holiday themes, header heights and setup warnings OK')
   assert.deepEqual(errors, [])
 } finally {

@@ -176,6 +176,14 @@ try {
   assert.equal(await panel.locator('.draft-badge').count(), 1)
   assert.equal(await panel.locator('.cancel-nomination').count(), 0)
   await panel.getByText('Затвердити №3 · Слово №2', { exact: true }).click()
+  const obs = await open(links.broadcast, 1920, 1080)
+  await obs.locator('[data-seat="3"] .suspicion').filter({ hasText: '№1' }).waitFor()
+  await guest.locator('[data-seat="3"]').click()
+  await guest.getByText(/№3 уже виставляли/).waitFor()
+  assert.equal(
+    await guest.locator('.options').getByText('3', { exact: true }).getAttribute('aria-disabled'),
+    'true',
+  )
   await guest.locator('.options').getByText('5', { exact: true }).click()
   await panel.locator('[data-seat="5"] .draft-badge').waitFor()
   await guest.locator('[data-seat="4"]').click()
@@ -187,7 +195,10 @@ try {
   assert.equal(await panel.locator('.draft-badge').count(), 0)
   await guest.locator('.options').getByText('4', { exact: true }).click()
   await panel.getByText('Затвердити №4 · Слово №3', { exact: true }).click()
-  await panel.locator('[data-seat="4"] .badge').filter({ hasText: 'Підозрюваний' }).waitFor()
+  await panel.locator('[data-seat="4"] .badge').filter({ hasText: '№2' }).waitFor()
+  panel.once('dialog', (d) => d.dismiss())
+  await panel.locator('[data-seat="4"] .suspicion').click()
+  await panel.locator('[data-seat="4"] .suspicion').waitFor()
   for (const title of ['Слово №4', 'Слово №5', 'Почати самозахист']) {
     await panel.getByText(title, { exact: true }).click()
     await panel.getByText('Не чекати · ' + title, { exact: true }).click()
@@ -210,10 +221,33 @@ try {
   await fits(guest)
   await panel.locator('.results').getByText('авто', { exact: true }).waitFor()
   await guest.locator('.results').getByText('Проголосували 5/5').waitFor()
+  for (const page of [panel, guest, obs]) {
+    await page.locator('.vote-sheet').waitFor()
+    const aligned = await page.evaluate(() => {
+      const sheet = document.querySelector('.vote-sheet').getBoundingClientRect()
+      const count = document.querySelector('.vote-sheet .ballot-pair b')
+      const cell = count.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(count)
+      const text = range.getBoundingClientRect()
+      return (
+        Math.abs(sheet.x + sheet.width / 2 - innerWidth / 2) < 2 &&
+        Math.abs(sheet.y + sheet.height / 2 - innerHeight / 2) < 2 &&
+        Math.abs(text.x + text.width / 2 - cell.x - cell.width / 2) < 2
+      )
+    })
+    assert.ok(aligned)
+  }
+  await shot(obs, 'obs-results')
+  await obs.close()
   await shot(panel, 'results')
   await shot(guest, 'results-phone')
   await panel.locator('[data-seat="3"] .farewell').waitFor()
   await guest.locator('[data-seat="3"] .farewell').waitFor()
+  await panel.getByLabel('Закрити результати').click()
+  await guest.getByText('До столу', { exact: true }).click()
+  await guest.locator('.reopen-result').click()
+  await guest.keyboard.press('Escape')
   const ended = await panel.locator('.victor').count()
   if (ended) await guest.getByText('До обговорення').click()
   await guest.getByTitle('Хто за кого голосував').click()
@@ -232,6 +266,24 @@ try {
   await panel.getByText('До обговорення').click()
   if (!ended) await guest.getByText('До обговорення').click()
   await panel.getByText('Нова гра', { exact: true }).waitFor()
+  await panel.getByText('Підсумки гри', { exact: true }).click()
+  await panel.locator('.recap-vote meter').first().waitFor()
+  assert.equal(
+    await panel
+      .locator('.summary')
+      .getByText(/Знайомство/)
+      .count(),
+    0,
+  )
+  await shot(panel, 'recap')
+  await panel.getByText('Показати стіл').click()
+  assert.equal(
+    await panel
+      .locator('.final-seat :is(.turn-tag,.badge,.visits,.my-mark,.quick-media,.cast-vote)')
+      .count(),
+    0,
+  )
+  await panel.locator('[data-seat="3"] .final-status').waitFor()
   for (const [seat, value] of [
     [1, 'ELIMINATED_NIGHT'],
     [2, 'DEAD'],

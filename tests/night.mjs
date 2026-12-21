@@ -67,6 +67,14 @@ try {
   await host.getByRole('button', { name: 'Закрити', exact: true }).click()
   const tile = (n) => host.locator('[data-seat="' + n + '"]')
   await host.waitForFunction(() => document.querySelector('[data-seat="1"] video')?.videoWidth > 0)
+  await tile(1).hover()
+  assert.deepEqual(
+    await tile(1).evaluate((el) => {
+      const frame = getComputedStyle(el, '::after')
+      return [frame.outlineWidth, frame.zIndex, frame.pointerEvents]
+    }),
+    ['2px', '5', 'none'],
+  )
   await shot(host, 'lobby-slots')
   await tile(1).dragTo(tile(6))
   await tile(6).getByText('Катя').waitFor()
@@ -113,6 +121,8 @@ try {
   await host.getByText('Підтвердити й показати результат').click()
   await guest.locator('.inspection strong').filter({ hasText: 'Шериф' }).waitFor()
   await host.locator('.inspection strong').filter({ hasText: 'Шериф' }).waitFor()
+  await guest.locator('[data-seat="2"] .known-role .lucide-eye').waitFor()
+  assert.equal(await guest.locator('[data-seat="2"] .my-mark').count(), 0)
   await guest.waitForTimeout(550)
   await shot(guest, 'inspection-phone')
   await shot(host, 'inspection')

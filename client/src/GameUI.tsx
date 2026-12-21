@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointer } from '
 import { Check, Plus, ScanEye, Trophy, X } from 'lucide-react'
 import {
   marks,
+  statuses,
+  alive,
   roles,
   phases,
   phaseLabel,
@@ -358,13 +360,14 @@ export function Finale({ v }: { v: View }) {
         <Trophy />
         <h1>{v.winner}</h1>
         {v.user !== 'broadcast' || v.settings.spoilers ? (
-          <div className="results" data-private>
+          <div className="final-roster" data-private>
             {v.players
               .filter((p) => p.seat && p.role)
               .map((p) => (
                 <div key={p.seat} data-role={p.role}>
                   <span>
                     №{p.seat} · {p.name}
+                    {!alive(p) && <small>{statuses[p.status]}</small>}
                   </span>
                   <b>
                     <SymbolForRole role={p.role!} />

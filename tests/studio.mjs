@@ -68,7 +68,7 @@ try {
   const hoverFrame = async (selector) => {
     const tile = panel.locator(selector).first()
     await tile.hover()
-    assert.equal(await tile.evaluate((el) => getComputedStyle(el).outlineOffset), '-5px')
+    assert.equal(await tile.evaluate((el) => getComputedStyle(el, '::after').outlineOffset), '-5px')
   }
   await hoverFrame('.tile.presenter')
   await hoverFrame('.tile.vacant')

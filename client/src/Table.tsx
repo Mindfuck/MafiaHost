@@ -37,6 +37,9 @@ import {
 } from 'lucide-react'
 import {
   alive,
+  canWithdraw,
+  nominationTaken,
+  nominationRequired,
   tieChoices,
   voteDuration,
   canBuzz,
@@ -71,7 +74,8 @@ import { captureTable } from './reportImage'
 import { note, clearDiagnostics } from './diagnostics'
 import { Claims, Notebook, Restore } from './Extras'
 import { Handbook, descriptions } from './Insignia'
-import { Art, Grid, Summary } from './Grid'
+import { Art, Grid, DealReveal } from './Grid'
+import { Summary } from './Recap'
 import { capabilities, participant, useMedia, Voice } from './media'
 import { DeviceCheck, useInputs, baseFrame, type Devices } from './Devices'
 import { unlock, useSound } from './sound'
@@ -126,7 +130,7 @@ function volumeTrack(value: number, max = 100) {
 }
 
 function NightFeed({ v }: { v: View }) {
-  if (!v.settings.obsNight || v.inspection) return null
+  if (!v.settings.obsNight || v.inspection || v.meeting) return null
   if (v.nightSummary?.length)
     return (
       <section className="night-feed" data-private>
@@ -261,6 +265,10 @@ function Choice({
         {targets.map((n) => (
           <button
             key={n}
+            aria-disabled={(nomination && nominationTaken(v, n)) || undefined}
+            title={
+              nomination && nominationTaken(v, n) ? '№' + n + ' уже виставляли сьогодні' : undefined
+            }
             aria-pressed={
               nomination ? v.nominated === n : v.actions[actor] === n || v.pending[actor] === n
             }
@@ -276,13 +284,11 @@ function Choice({
             {n || 'Без пострілу'}
           </button>
         ))}
-        {nomination &&
-          !!v.nominated &&
-          !(v.phase === 'SPEECH' && v.speaker === v.first && v.settings.mustNominate) && (
-            <button className="cancel-nomination" onClick={() => act('passNomination')}>
-              <X /> Скасувати виставлення
-            </button>
-          )}
+        {nomination && !!v.nominated && !nominationRequired(v, v.settings) && (
+          <button className="cancel-nomination" onClick={() => act('passNomination')}>
+            <X /> Скасувати виставлення
+          </button>
+        )}
         {host && !nomination && v.pending[actor] !== undefined && (
           <button
             className="confirm-pick"
@@ -345,11 +351,11 @@ function nextLabel(v: View) {
     if (v.phase === 'SPEECH') return 'Почати самозахист'
     return v.nominees.length === 1 ? 'До виключення №' + v.nominees[0] : 'Перейти до рішення'
   }
-  if (v.phase === 'CHECK') return v.nextNight ? 'Далі → ' + phases[v.nextNight] : 'Розбудити місто'
+  if (v.phase === 'CHECK') return v.nextNight ? 'Далі → ' + phases[v.nextNight] : 'Завершити ніч'
   if (v.phase === 'DON' || v.phase === 'SHERIFF') return 'Підтвердити й показати результат'
-  if (v.phase === 'WAKE') return 'Завершити ніч'
+  if (v.phase === 'WAKE') return 'Розбудити місто'
   if (nights.includes(v.phase))
-    return v.nextNight ? 'Підтвердити → ' + phases[v.nextNight] : 'Підтвердити й розбудити місто'
+    return v.nextNight ? 'Підтвердити → ' + phases[v.nextNight] : 'Підтвердити й завершити ніч'
   return names[v.phase as keyof typeof names] || 'Наступна фаза'
 }
 
@@ -458,6 +464,12 @@ function Edit({
     )
   return (
     <div className="editor">
+      {canWithdraw(v, seat) && (
+        <button onClick={() => act('withdrawNomination', { seat })}>
+          <X />
+          Зняти підозру з №{seat}
+        </button>
+      )}
       <div className="row wrapline">
         <button
           aria-pressed={!!p.muted}
@@ -620,7 +632,10 @@ function useClock(v?: View) {
     return () => clearInterval(t)
   }, [])
   const timer = v?.timer
-  return timer?.end ? Math.max(0, Math.ceil((timer.end - time) / 1000)) : timer?.seconds || 0
+  return {
+    seconds: timer?.end ? Math.max(0, Math.ceil((timer.end - time) / 1000)) : timer?.seconds || 0,
+    now: time,
+  }
 }
 export default function Table({ id, user }: { id: string; user: User }) {
   const host = user === 'host',
@@ -740,11 +755,39 @@ export default function Table({ id, user }: { id: string; user: User }) {
     unlock()
     resume()
   }
-  const seconds = useClock(v),
+  const { seconds, now } = useClock(v),
     { levels, volume } = useSound(v, seconds, !!participant(room, 0)?.isSpeaking)
   const who = host ? (v?.actors.includes(actor) ? actor : v?.actors[0] || 0) : v?.me || 0
   const act: Act = (type, extra) => {
     if (socket.current?.connected && ticket) {
+      if (type === 'nominate' && v && extra?.target && nominationTaken(v, extra.target)) {
+        warn('№' + extra.target + ' уже виставляли сьогодні. Оберіть іншого гравця.')
+        return
+      }
+      if (type === 'undo' || type === 'redo') {
+        const targets = v?.historyWithdrawals?.[type]
+        if (targets?.length) {
+          if (
+            !window.confirm(
+              'Цей крок також зніме підозру з №' + targets.join(', №') + '. Підтвердити зміну ходу?',
+            )
+          )
+            return
+          extra = { ...extra, targets }
+        }
+      }
+      if (type === 'withdrawNomination' && extra?.seat) {
+        if (
+          !window.confirm(
+            'Зняти підозру з №' +
+              extra.seat +
+              '? Гравець не братиме участі в голосуванні як підозрюваний. Повторно виставити його сьогодні буде неможливо.',
+          )
+        )
+          return
+        show('')
+        extra = { ...extra, value: true }
+      }
       if (
         host &&
         (type === 'next' || type === 'speaker') &&
@@ -1070,10 +1113,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
     return () => window.removeEventListener('keydown', keydown)
   }, [v, who, dialog])
   useEffect(() => {
-    if (!error || !v) return
+    if (!error || !v?.id) return
     const t = setTimeout(() => warn(''), 4500)
     return () => clearTimeout(t)
-  }, [error, v])
+  }, [error, v?.id])
   if (departure)
     return (
       <div className="center">
@@ -1103,7 +1146,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       </div>
     )
   const settings = v.settings,
-    night = nights.includes(v.phase),
+    night = nights.includes(v.phase) || v.phase === 'WAKE',
     final = v.phase === 'GAME_OVER'
   const links = [
     ['Гості', guest.current],
@@ -1116,7 +1159,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     v.phase === 'WAKE' ||
     v.phase === 'DEAL' ||
     v.phase === 'LOBBY'
-  const first = v.settings.mustNominate && v.phase === 'SPEECH' && v.first === v.speaker && !v.nominated
+  const first = nominationRequired(v, v.settings) && !v.nominated
   const prompt =
     v.phase === 'SPEECH' && !v.passed && !v.nominated && (v.reminder || (!!v.timer.end && seconds === 0))
   const sole = v.phase === 'EXCLUSION' && v.players.find((p) => p.seat === v.nominees[0])
@@ -1127,7 +1170,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const round =
     v.phase === 'DEAL' || v.phase === 'LOBBY' || final
       ? ''
-      : night || v.phase === 'WAKE'
+      : night
         ? 'Ніч ' + (v.nightNumber || v.day)
         : 'День ' + v.day
   const floorLabel = v.openFloor ? 'Вільна розмова' : v.interjection ? 'Репліка №' + v.interjection : ''
@@ -1336,7 +1379,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
         </div>
       )}
       {final && <Finale v={v} />}
-      <Announcement v={v} />
+      {obs && <DealReveal v={v} now={now} />}
+      {!(obs && v.meeting && v.settings.obsNight) && <Announcement v={v} />}
       {sole && (
         <div className="verdict" role="status">
           №{sole.seat} ·{' '}
@@ -1347,7 +1391,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       )}
       {obs && <NightFeed v={v} />}
       {(host || obs) && <NightTrace v={v} />}
-      <LiveVotes v={v} seconds={seconds} />
+      <LiveVotes key={String(v.outcome?.ballot) + '/' + v.outcome?.message} v={v} seconds={seconds} />
       {final && !obs && summary ? (
         <Summary v={v} award={(seat) => act('mvp', { seat })} />
       ) : (
@@ -1420,7 +1464,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 {blocked && <button onClick={resume}>Відтворити</button>}
               </div>
             )}
-          {v.phase !== 'CHECK' && me?.seat !== 0 && v.intel.length > 0 && (
+          {!final && v.phase !== 'CHECK' && me?.seat !== 0 && v.intel.length > 0 && (
             <small data-private>{v.intel.at(-1)}</small>
           )}
           {me?.seat === v.streamer && (
@@ -1743,8 +1787,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
                   <p>
                     Під час промови кнопка з бульбашкою на картці дає репліку до кінця ходу. «Дати слово
                     всім» діє на промовах, захисті, перестрілці й голосуванні до повторного натискання.
-                    Передача слова затверджує одного підозрюваного. До цього промовець може змінити свій
-                    вибір. Після самозахисту дайте час на рішення і запустіть голосування. Після
+                    До передачі слова вибір можна змінити. Передача слова затверджує підозру. Зняти
+                    підозру можна на картці до початку голосування. Повторне виставлення того ж дня
+                    неможливе. Після самозахисту дайте час на рішення і запустіть голосування. Після
                     завершення таймера сервер зарахує пропущені голоси останньому виставленому.
                     Результати залишаться на столі до вашої команди. Після ночі можна запустити хвилину
                     балагану. Ви самі починаєте промови, коли готові.
@@ -1752,7 +1797,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
                   <p>
                     Відкрийте меню картки, щоб змінити фоли, статус або надати імунітет до ночі. Уночі
                     натисніть картку, щоб запропонувати ціль. Меню гравця відкривається правою кнопкою
-                    або довгим дотиком. Почніть, коли за столом буде достатньо гравців для роздачі.
+                    або довгим дотиком. Завершіть ніч, звірте підсумки й натисніть «Розбудити місто», щоб
+                    перейти до дня.
                   </p>
                   <p>
                     Space — таймер · N — далі · Ctrl + Z / Y — скасувати / повторити · 1–9, 0 та Alt +
@@ -1762,9 +1808,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
               ) : (
                 <p>
                   За промову можна виставити одного гравця. Змініть номер або скасуйте необов’язкове
-                  виставлення до передачі слова. Натисніть мітку на картці, щоб обрати приватну позначку.
-                  Для нічного вибору натисніть саму картку. Живі гравці можуть натиснути «Заявити». Удень
-                  заяви бачать усі, вночі вони доступні лише живим мафіозі та Дону.
+                  виставлення до передачі слова. Номер біля підозри показує, хто її висунув. Мітки з оком
+                  підтверджені й захищені від зміни. Натисніть мітку на картці, щоб обрати приватну
+                  позначку. Для нічного вибору натисніть саму картку. Живі гравці можуть натиснути
+                  «Заявити». Удень заяви бачать усі, вночі вони доступні лише живим мафіозі та Дону.
                 </p>
               )
             ) : dialog === 'role' ? (

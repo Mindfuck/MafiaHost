@@ -29,6 +29,7 @@ import {
 } from './config'
 import {
   claims,
+  canWithdraw,
   mediaSeat,
   preset,
   voteDuration,
@@ -49,6 +50,15 @@ import {
 type Snapshot = {
   game: Game
   flags: Pick<Settings, 'compat' | 'effects' | 'obsNight' | 'spoilers' | 'nightMode' | 'music'>
+}
+function removedByStep(g: Game, state?: Snapshot) {
+  if (!state || g.day !== state.game.day) return []
+  return g.nominees.filter(
+    (seat) =>
+      canWithdraw(g, seat) &&
+      !state.game.nominees.includes(seat) &&
+      ['SPEECH', 'DEFENSE', 'DECIDE', 'DAY', 'EXCLUSION'].includes(state.game.phase),
+  )
 }
 type RecordData = {
   id: string
@@ -252,6 +262,13 @@ function room(id: string, init?: RecordData) {
           id,
           resetAt: r.resetAt,
           codec,
+          historyWithdrawals:
+            seat === 0
+              ? {
+                  undo: removedByStep(r.game, r.past.at(-1)),
+                  redo: removedByStep(r.game, r.future.at(-1)),
+                }
+              : undefined,
           undo: seat === 0 && r.game.phase !== 'VOTE' && !!r.past.length,
           redo: seat === 0 && r.game.phase !== 'VOTE' && !!r.future.length,
           mediaError: r.error,
@@ -650,6 +667,11 @@ io.on('connection', (sock) => {
         check(
           ['LOBBY', 'DEAL'].includes(r.game.phase) || !['LOBBY', 'DEAL'].includes(state.game.phase),
           'Роздачу вже підтверджено',
+        )
+        const removals = removedByStep(r.game, state)
+        check(
+          !removals.length || JSON.stringify(a.targets) === JSON.stringify(removals),
+          'Підтвердьте зняття підозри під час зміни ходу',
         )
         stack.pop()
         ;(undo ? r.future : r.past).push(snapshot(r))
