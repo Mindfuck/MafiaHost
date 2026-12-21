@@ -50,7 +50,7 @@ test('a complete classic deal is unique per seat and matches the preset', () => 
   ])
   apply(g, s, 0, { type: 'next' })
   assert.throws(() => apply(g, s, 1, { type: 'pick', target: 4 }))
-  for (const phase of ['MAFIA', 'DON', 'SHERIFF']) {
+  for (const phase of ['DON', 'MAFIA', 'SHERIFF']) {
     assert.equal(g.phase, phase)
     assert.equal(g.meeting, true)
     apply(g, s, 0, { type: 'next' })
@@ -83,14 +83,11 @@ test('night subscriptions and per-socket private state do not reveal checks', ()
   act('pick', { target: 1 }, 5)
   act('confirmTurn')
   act('next')
-  act('pick', { target: 3 }, 1)
-  act('confirmTurn')
-  assert.equal(g.phase, 'CHECK')
-  assert.equal(project(g, s, 'play', 1, []).inspection?.result, 'Дію заблоковано')
-  assert.equal(project(g, s, 'broadcast', -1, []).inspection?.actor, 1)
-  s.obsNight = false
-  assert.equal(project(g, s, 'broadcast', -1, []).inspection, undefined)
-  act('next')
+  assert.equal(g.phase, 'SHERIFF')
+  assert.throws(() => act('pick', { target: 3 }, 1))
+  assert.throws(() => act('pick', { seat: 1, target: 3 }))
+  assert.equal(project(g, s, 'play', 1, []).blocked, true)
+  assert.equal(project(g, s, 'play', 6, []).blocked, undefined)
   act('pick', { target: 2 }, 3)
   act('confirmTurn')
   assert.equal(g.phase, 'CHECK')
@@ -108,7 +105,7 @@ test('night subscriptions and per-socket private state do not reveal checks', ()
   assert.equal(g.players[4].status, 'ALIVE')
   assert.match(g.intel[3][0], /мафія/)
   assert.equal(g.intel[3].length, 1)
-  assert.ok(!g.intel[1][0].includes('шериф'))
+  assert.equal(g.intel[1], undefined)
   assert.deepEqual(project(g, s, 'play', 6, []).intel, [])
 })
 test('assisted votes, manual corrections, tie and re-vote', () => {
@@ -166,7 +163,7 @@ test('speech, fouls, disconnect, resurrection and game over', () => {
   assert.ok(project(g, s, 'host', 0, []).winning)
   act('next')
   assert.equal(g.winner, 'Перемога міста')
-  act('mvp', { seat: 3 })
+  for (let n = 0; n <= 8; n++) act('mvp', { target: n === 3 ? 2 : 3, value: 1 }, n)
   assert.equal(g.mvp, 3)
   assert.equal(project(g, s, 'play', 6, []).players.filter((p) => p.role).length, 8)
 })
@@ -223,6 +220,9 @@ test('next living player opens each round and nominees defend for 30s in order',
     act('confirmTurn')
     act('next')
   }
+  assert.equal(g.phase, 'BEFORE_DEFENSE')
+  assert.equal(g.speaker, 0)
+  act('next')
   assert.equal(g.phase, 'DEFENSE')
   assert.equal(g.speaker, 7)
   assert.equal(g.timer.seconds, 30)
@@ -537,7 +537,7 @@ test('an automatic draft is private until approved, with a fixed deck and seat o
 test('night and deal restrictions never cut the OBS streamer, and the finale restores everyone', () => {
   const { g, s, act } = table()
   act('streamer', { seat: 1 })
-  for (const phase of ['MAFIA', 'DON', 'SHERIFF', 'CHECK', 'DEAL'] as const) {
+  for (const phase of ['DON', 'MAFIA', 'SHERIFF', 'CHECK', 'DEAL'] as const) {
     g.phase = phase
     assert.ok(!talking(g, 1) && !talking(g, 2))
     assert.ok(canSee(g, 0, 2) && cameraAllowed(g, 2))
@@ -577,6 +577,9 @@ test('speech, defence and timed discussion release the relevant host mutes', () 
     act('confirmTurn')
     act('next')
   }
+  assert.equal(g.phase, 'BEFORE_DEFENSE')
+  assert.equal(g.speaker, 0)
+  act('next')
   assert.equal(g.phase, 'DEFENSE')
   assert.ok(talking(g, 2))
 })
@@ -622,7 +625,7 @@ test('introductions do not record actions, escort starts every active night and 
   g.phase = 'DEAL'
   s.peaceful = false
   act('next')
-  for (const phase of ['ESCORT', 'MAFIA', 'DON', 'SHERIFF', 'DOCTOR']) {
+  for (const phase of ['ESCORT', 'DON', 'MAFIA', 'SHERIFF', 'DOCTOR']) {
     assert.equal(g.phase, phase)
     const v = project(g, s, 'host', 0, [])
     assert.ok(v.meeting && v.actors.length)
@@ -652,11 +655,13 @@ test('introductions do not record actions, escort starts every active night and 
   act('confirmTurn')
   act('next')
   assert.equal(g.phase, 'MAFIA')
-  act('pick', { target: 0 }, 1)
+  assert.deepEqual(project(g, s, 'host', 0, []).actors, [2])
+  assert.throws(() => act('pick', { target: 0 }, 1), /заблоковано/)
+  assert.throws(() => act('pick', { seat: 1, target: 0 }), /заблоковано/)
   act('pick', { target: 0 }, 2)
   act('confirmTurn')
   act('next')
-  assert.equal(g.phase, 'DON')
+  assert.equal(g.phase, 'SHERIFF')
 })
 
 test('only suspect keeps a defence, then receives a host-controlled verdict without a fabricated ballot', () => {
@@ -677,6 +682,9 @@ test('only suspect keeps a defence, then receives a host-controlled verdict with
       act('confirmTurn')
       act('next')
     }
+    assert.equal(g.phase, 'BEFORE_DEFENSE')
+    assert.equal(g.speaker, 0)
+    act('next')
     assert.equal(g.phase, 'DEFENSE')
     assert.ok(!g.reminder && !g.passed && !g.nominated)
     assert.equal(g.speaker, 8)
@@ -1021,6 +1029,8 @@ test('host-only withdrawal frees the seat for a new nomination from another spea
     act('confirmTurn')
     act('next')
   }
+  assert.equal(g.phase, 'BEFORE_DEFENSE')
+  act('next')
   assert.equal(g.speaker, 3)
   act('withdrawNomination', { seat: 3, value: true })
   assert.equal(g.phase, 'DEFENSE')
@@ -1047,6 +1057,9 @@ test('a full slate cannot deadlock the first speech, including a ballot with all
     act('confirmTurn')
     act('next')
   }
+  assert.equal(g.phase, 'BEFORE_DEFENSE')
+  assert.equal(g.speaker, 0)
+  act('next')
   assert.equal(g.phase, 'DEFENSE')
   for (let n = 1; n <= 8; n++) act('withdrawNomination', { seat: n, value: true })
   assert.equal(g.phase, 'DECIDE')
@@ -1196,4 +1209,126 @@ test('portrait cells are unique, fixed to roles and private before reveal', () =
   assert.equal(g.players[1].portrait, card)
   assert.equal(new Set(Object.values(studioPortraits).flat()).size, 24)
   assert.ok(studioPortraits.doctor.includes(19))
+})
+
+test('night checks can target any dealt seat, but attacks, a block and a heal still require living targets', () => {
+  const { g, s, act } = table()
+  for (const p of g.players.slice(5)) p.status = 'ELIMINATED_VOTE'
+  g.players[6].status = 'LEFT'
+  g.players[7].status = 'ELIMINATED_NIGHT'
+  g.players[1].status = 'ELIMINATED_NIGHT'
+  g.meeting = false
+  for (const [phase, actor] of [
+    ['DOCTOR', 4],
+    ['MAFIA', 1],
+    ['ESCORT', 5],
+  ] as const) {
+    g.phase = phase
+    assert.throws(() => act('pick', { target: 8 }, actor))
+    assert.throws(() => act('pick', { seat: actor, target: 8 }))
+  }
+  g.phase = 'DON'
+  g.nightNumber = 2
+  assert.deepEqual(project(g, s, 'host', 0, []).targetsByActor?.[1], [2, 3, 4, 5, 6, 7, 8])
+  assert.throws(() => act('pick', { target: 1 }, 1))
+  act('pick', { target: 7 }, 1)
+  act('confirmTurn')
+  act('next')
+  assert.equal(g.phase, 'SHERIFF')
+  act('pick', { seat: 3, target: 2 })
+  act('accept', { seat: 3, target: 2 })
+  act('confirmTurn')
+  assert.equal(g.inspection?.result, 'Мафія')
+  act('next')
+  act('pick', { target: 4 }, 4)
+  act('confirmTurn')
+  act('next')
+  act('next')
+  assert.equal(project(g, s, 'play', 1, []).nightMarks[0].result, 'Не шериф')
+  assert.equal(project(g, s, 'play', 3, []).nightMarks[0].result, 'Мафія')
+  for (const [user, n] of [
+    ['play', 6],
+    ['host', 0],
+    ['broadcast', -1],
+  ] as const)
+    assert.deepEqual(project(g, s, user, n, []).nightMarks, [])
+})
+test('a block skips solo turns, including a single Don and both host and player input', () => {
+  for (const [role, seat] of [
+    ['don', 1],
+    ['sheriff', 3],
+    ['doctor', 4],
+    ['maniac', 6],
+  ] as const) {
+    const { g, s, act } = table()
+    g.players[5].role = 'maniac'
+    g.players[1].role = 'civil'
+    g.phase = 'ESCORT'
+    g.meeting = false
+    act('pick', { target: seat }, 5)
+    act('confirmTurn')
+    const phase = role.toUpperCase()
+    for (let i = 0; i < 10; i++) {
+      act('next')
+      assert.notEqual(g.phase, phase)
+      if (seat === 1) assert.notEqual(g.phase, 'MAFIA')
+      const host = project(g, s, 'host', 0, [])
+      if (host.phase === 'WAKE') break
+      assert.ok(!host.actors.includes(seat))
+      assert.throws(() => act('pick', { seat, target: 7 }))
+      assert.throws(() => act('pick', { target: 7 }, seat))
+      if (host.phase !== 'CHECK') {
+        for (const n of host.actors) act('pick', { target: 7 }, n)
+        act('confirmTurn')
+      }
+    }
+    assert.equal(g.phase, 'WAKE')
+    assert.equal(g.history?.[seat], undefined)
+  }
+})
+test('MVP is private, includes eliminated voters, and resolves a tied vote only among leaders', () => {
+  const { g, s, act } = table()
+  g.players = g.players.slice(0, 5)
+  g.players[1].status = 'ELIMINATED_VOTE'
+  const vote = (me: number, target: number, value = 1) => act('mvp', { target, value }, me)
+  assert.throws(() => vote(1, 2))
+  act('winner', { value: 'Нічия' })
+  assert.throws(() => act('mvp', { seat: 2 }))
+  assert.throws(() => vote(1, 1))
+  assert.throws(() => vote(-1, 1))
+  vote(2, 1)
+  assert.throws(() => vote(2, 3))
+  assert.equal(project(g, s, 'play', 2, []).mvpBallot?.voted, 1)
+  assert.equal(project(g, s, 'host', 0, []).mvpBallot?.voted, undefined)
+  assert.equal(project(g, s, 'broadcast', -1, []).mvpBallot, undefined)
+  assert.ok(!('mvpPoll' in project(g, s, 'host', 0, [])))
+  for (const n of [0, 1, 3, 4, 5]) vote(n, n > 3 ? 1 : 2)
+  assert.deepEqual(g.mvpPoll?.candidates, [1, 2])
+  assert.equal(g.mvp, undefined)
+  assert.throws(() => vote(3, 2))
+  assert.throws(() => vote(3, 4, 2))
+  for (const n of [0, 1, 2, 3, 4, 5]) vote(n, n === 2 ? 1 : 2, 2)
+  for (const [user, n] of [
+    ['play', 1],
+    ['host', 0],
+    ['broadcast', -1],
+  ] as const) {
+    const state = project(g, s, user, n, [])
+    assert.equal(state.mvp, 2)
+    assert.equal(state.mvpResult?.count, 5)
+    assert.equal(state.mvpResult?.total, 6)
+    assert.equal(state.mvpBallot, undefined)
+  }
+  assert.throws(() => vote(0, 1, 2))
+})
+test('a host can finish MVP with a disconnected seat only once everyone present has voted', () => {
+  const { g, s, act } = table()
+  act('winner', { value: 'Нічия' })
+  act('mvp', { target: 2, value: 1 }, 1)
+  act('mvp', { target: 2, value: 1 })
+  const close = { type: 'closeMvp', value: 1 }
+  assert.throws(() => apply(g, s, 0, close, [0, 1, 3]))
+  assert.throws(() => apply(g, s, 1, close, [0, 1]))
+  apply(g, s, 0, close, [0, 1])
+  assert.equal(g.mvp, 2)
 })

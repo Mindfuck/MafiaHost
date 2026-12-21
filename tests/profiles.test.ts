@@ -7,12 +7,22 @@ import { canReact, preset, phases, type Phase, type Player } from '../shared/mod
 
 const { LOW, MEDIUM, HIGH } = VideoQuality
 
-test('only living players can react in the six daytime phases', () => {
+test('only living players can react in daytime phases', () => {
   const p: Player = { name: 'Віра', seat: 2, fouls: 0, status: 'ALIVE' }
   for (const phase of Object.keys(phases) as Phase[]) {
     assert.equal(
       canReact(phase, p),
-      ['DAY', 'SPEECH', 'DEFENSE', 'BUZZ', 'DECIDE', 'VOTE', 'RESULTS', 'DUEL'].includes(phase),
+      [
+        'DAY',
+        'SPEECH',
+        'BEFORE_DEFENSE',
+        'DEFENSE',
+        'BUZZ',
+        'DECIDE',
+        'VOTE',
+        'RESULTS',
+        'DUEL',
+      ].includes(phase),
       phase,
     )
     assert.ok(!canReact(phase, { ...p, status: 'ELIMINATED_VOTE' }))

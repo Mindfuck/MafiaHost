@@ -163,6 +163,22 @@ try {
     await panel.locator('.sound-mixer').screenshot({ path: process.env.SHOTS + '/sound-levels.png' })
   await panel.getByText('OBS · ролі вдень').click()
   await obs.waitForFunction(() => document.querySelectorAll('.identity .caption .art').length === 7)
+  const colors = await obs.locator('.tile.identity').evaluateAll((tiles) =>
+    tiles.map((el) => {
+      const chip = el.querySelector('.caption em')
+      return [
+        el.dataset.role,
+        getComputedStyle(el, '::after').boxShadow,
+        getComputedStyle(chip).color,
+        getComputedStyle(chip.querySelector('.role-icon')).color,
+      ]
+    }),
+  )
+  assert.equal(new Set(colors.map((x) => x[2])).size, 7)
+  for (const [role, edge, chip, icon] of colors) {
+    assert.ok(edge.includes(chip), role + ' ' + edge + ' / ' + chip)
+    assert.equal(icon, chip)
+  }
   await shot(obs, 'obs-roles')
   await close(panel)
   await panel.getByTitle('Увімкнути музику для всіх').click()

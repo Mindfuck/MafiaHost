@@ -205,8 +205,8 @@ try {
   assert.match(await obs.locator('.brand img').getAttribute('src'), /lebiga/)
   for (const phase of [
     'Роздача ролей',
-    'Знайомство з мафією',
     'Знайомство з Доном',
+    'Знайомство з мафією',
     'Знайомство з шерифом',
     'Обговорення',
     'Промова гравця №1',
@@ -214,7 +214,7 @@ try {
     act('next')
     await obs.locator('.air-header strong').filter({ hasText: phase }).waitFor()
     if (phase.startsWith('Знайомство')) {
-      if (phase.endsWith('мафією')) {
+      if (phase.endsWith('Доном')) {
         await obs.locator('.deal-reveal').waitFor()
         assert.equal(await obs.locator('.deal-reveal article').count(), 4)
         const atlas = await obs
@@ -268,6 +268,7 @@ try {
   }
   await obs.waitForFunction(() => document.querySelectorAll('.suspicion').length === 15)
   await obs.waitForTimeout(5100) // The command limiter permits 50 actions per 5 s.
+  command('next') // start the first defence
   for (let i = 0; i < 15; i++) command('next')
   await obs.locator('.air-header strong').filter({ hasText: 'Час на рішення' }).waitFor()
   command('next')
@@ -299,7 +300,11 @@ try {
     ),
   )
   await shot(obs, 'obs-15-final')
-  command('mvp', { seat: 3 })
+  command('mvp', { target: 3, value: 1 })
+  for (const [i, guest] of table.entries())
+    guest.emit('act', { type: 'mvp', value: 1, target: i === 2 ? 1 : 3 })
+  await obs.locator('.mvp-result strong').filter({ hasText: '№3 · ' }).waitFor()
+  await obs.locator('.mvp-result').waitFor({ state: 'hidden' })
   command('obsStats', { value: true })
   await obs.locator('.air-stats em').filter({ hasText: 'MVP' }).waitFor()
   for (const h of [1080, 1440, 2160]) {

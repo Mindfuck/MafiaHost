@@ -704,7 +704,7 @@ time {
   pointer-events: none;
 }
 .tile.speaking {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--mark, var(--accent));
 }
 .mark1 {
   --mark: #4bd78e;
@@ -815,7 +815,7 @@ time {
 .tile .caption .known-role .lucide-eye {
   stroke-width: 2.4;
 }
-.tile:not(.final-seat) .caption em:has(.art) svg {
+.tile:not(.final-seat) .caption em:has(.art) > svg {
   display: none;
 }
 .tile .caption em[data-role] {
@@ -1527,17 +1527,11 @@ time {
 .tile {
   cursor: default;
 }
-.tile.editable {
-  cursor: pointer;
+.tile.unavailable {
+  cursor: not-allowed;
 }
 .tile.presenter {
   --mark: #e8bb76;
-}
-.tile.mob {
-  --mark: #fa4751;
-}
-.tile.clear {
-  --mark: #59d4b2;
 }
 .tile.visited {
   --mark: #8faae9;
@@ -1545,7 +1539,7 @@ time {
 .tile.streamer {
   --mark: #d7b17a;
 }
-.tile:is(.presenter, .mob, .clear, .visited, .streamer):before {
+.tile:is(.presenter, .visited, .streamer):before {
   content: '';
   position: absolute;
   inset: 6px;
@@ -1944,26 +1938,9 @@ input.volume-track::-moz-range-thumb {
   color: #ffdc9c;
 }
 
-.role-icon.civil {
-  color: #92dabd;
-}
-.role-icon.mafia {
-  color: #ff7379;
-}
-.role-icon.don {
-  color: #f3c177;
-}
-.role-icon.sheriff {
-  color: #fdde83;
-}
-.role-icon.doctor {
-  color: #7cd7ea;
-}
-.role-icon.maniac {
-  color: #df9dff;
-}
-.role-icon.escort {
-  color: #ff97b7;
+.role-icon,
+.art.crest .role-icon {
+  color: var(--ink);
 }
 .bubble {
   display: flex;
@@ -2480,27 +2457,6 @@ button.off:hover:enabled {
   width: clamp(22px, 13cqmin, 60px);
   border-radius: 5px;
 }
-.tile.identity {
-  --mark: #9ddfb9;
-}
-.tile.identity.mafia {
-  --mark: #f45562;
-}
-.tile.identity.don {
-  --mark: #f5ab54;
-}
-.tile.identity.sheriff {
-  --mark: #f8d668;
-}
-.tile.identity.doctor {
-  --mark: #67d8ef;
-}
-.tile.identity.escort {
-  --mark: #e682a8;
-}
-.tile.identity.maniac {
-  --mark: #c796ff;
-}
 @media (max-width: 700px) {
   .restore-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2689,30 +2645,37 @@ button.off:hover:enabled {
   width: 19px;
   height: 19px;
 }
+.role-icon.mafia,
 [data-role='mafia'] {
   --ink: #ff888c;
   --shade: #571925;
 }
+.role-icon.civil,
 [data-role='civil'] {
   --ink: #8ee2b5;
   --shade: #103e32;
 }
+.role-icon.don,
 [data-role='don'] {
   --ink: #ffd689;
   --shade: #51360f;
 }
+.role-icon.sheriff,
 [data-role='sheriff'] {
   --ink: #8ccaff;
   --shade: #12355e;
 }
+.role-icon.doctor,
 [data-role='doctor'] {
   --ink: #69f6ef;
   --shade: #07454b;
 }
+.role-icon.maniac,
 [data-role='maniac'] {
   --ink: #d4adff;
   --shade: #45245a;
 }
+.role-icon.escort,
 [data-role='escort'] {
   --ink: #ffa5d9;
   --shade: #5e244e;
@@ -2824,13 +2787,13 @@ button.off:hover:enabled {
   background-color: #553717;
 }
 .tile.can-pick {
-  cursor: crosshair;
+  cursor: pointer;
 }
 /* Draw over the video, even when the browser composites it in its own layer. */
 @media (hover: hover) {
   .table:not(.obs) .stage .tile:hover:not(.presenter, .drag-over)::after {
     z-index: 5;
-    outline: 2px solid #68edff;
+    outline: 2px solid #fff;
     outline-offset: -3px;
     box-shadow: none;
   }
@@ -2838,19 +2801,62 @@ button.off:hover:enabled {
     outline: none;
   }
 }
-.tile .badge.draft-badge {
-  background: #4a2544;
-  color: #ffcae8;
-  border: 1px dashed #ffabcf;
+/* Keep the role on the outer edge. Action colour is independent of the role. */
+.table {
+  --selection: #c6fa49;
+}
+.tile .badge.draft-badge,
+.table .options button.chosen {
+  background: #233310;
+  color: var(--selection);
+  border: 1px solid var(--selection);
 }
 .tile.active-turn {
-  --mark: #ffd776;
+  --mark: #ffe89f;
 }
-.tile.targeted {
-  --mark: #67f6bc;
+.tile.identity {
+  --mark: var(--ink);
 }
-.tile.proposed {
-  --mark: #f7a0cd;
+.tile.identity.active-turn::after {
+  box-shadow:
+    inset 0 0 0 5px var(--mark),
+    inset 0 0 18px 3px var(--mark);
+}
+.tile:is(.proposed, .targeted, .ballot-now)::after {
+  outline: 3px solid var(--selection);
+  outline-offset: -7px;
+}
+.tile.proposed::after {
+  outline-style: dashed;
+}
+.tile:is(.proposed, .targeted, .ballot-now) .turn-tag {
+  background: var(--selection);
+}
+.negative-clue {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: #0f1017ef;
+  color: var(--ink);
+  width: clamp(20px, 12cqmin, 32px);
+  aspect-ratio: 1;
+  border: 1px solid;
+  border-radius: 50%;
+  pointer-events: auto;
+}
+.negative-clue svg {
+  width: 75%;
+  height: 75%;
+}
+.negative-clue::after {
+  content: '';
+  position: absolute;
+  width: 96%;
+  height: 2px;
+  transform: rotate(-45deg);
+  background: white;
+  box-shadow: 0 0 0 1px #101017;
 }
 .turn-tag {
   flex: none;
@@ -3334,7 +3340,7 @@ button.off:hover:enabled {
 .stage.packed .speaker {
   grid-row: span 2;
 }
-.stage.large .speaker {
+.stage.large .speaker:not(.identity) {
   --mark: #ffdc92;
 }
 
@@ -3578,15 +3584,6 @@ button.off:hover:enabled {
 
 .obs .announcement span {
   font-size: 54px;
-}
-.obs .tile.active-turn {
-  --mark: #ffd776;
-}
-.obs .tile.targeted {
-  --mark: #67f6bc;
-}
-.obs .tile.proposed {
-  --mark: #f7a0cd;
 }
 .obs .tile.active-turn .turn-tag,
 .obs .tile.proposed .turn-tag,
@@ -4667,4 +4664,113 @@ button.off:hover:enabled {
   display: block;
   margin-top: 5px;
   color: #efd7be;
+}
+
+.final-line :is(.vote-mvp, .mvp-winner) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #ffe2a3;
+  max-width: 100%;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+.final-line .vote-mvp {
+  background: #392712;
+  border-color: #b48845;
+  min-height: 42px;
+  padding: 8px 12px;
+}
+.final-line .vote-mvp[aria-pressed='true'] {
+  color: #a4edd0;
+  border-color: #3e8169;
+  background: #152c26;
+}
+.mvp-ballot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.mvp-ballot p {
+  margin: 0;
+}
+.mvp-ballot > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  max-height: 46dvh;
+  overflow: auto;
+  gap: 6px;
+}
+.mvp-ballot > div button {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 9px;
+  gap: 7px;
+  min-height: 42px;
+  height: auto;
+}
+.mvp-ballot > div b {
+  color: #ffdb97;
+  font-variant-numeric: tabular-nums;
+}
+.mvp-ballot > div button[aria-pressed='true'] {
+  color: #ffe5b8;
+  background: #3d2d15;
+  border-color: #f4c66f;
+  opacity: 1;
+}
+.mvp-ballot button svg {
+  margin-left: auto;
+  flex-shrink: 0;
+  fill: currentColor;
+}
+.mvp-ballot > strong {
+  color: #9ae7ca;
+}
+.mvp-result {
+  position: absolute;
+  z-index: 16;
+  pointer-events: none;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 1em 1.8em;
+  border: 1px solid #efc178;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at top, #443325, #171418 68%);
+  box-shadow:
+    0 22px 100px #000b,
+    inset 0 0 0 5px #e4b46813;
+  font-size: clamp(17px, 2.1vw, 30px);
+  display: grid;
+  gap: 0.4em;
+  justify-items: center;
+  text-align: center;
+  color: #f5cd8f;
+  width: max-content;
+  max-width: 92%;
+  overflow-wrap: anywhere;
+}
+.mvp-result div {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  font-weight: 800;
+}
+.mvp-result svg {
+  width: 1.4em;
+  height: 1.4em;
+}
+.mvp-result strong {
+  color: #fff;
+  font:
+    600 1.55em Oswald,
+    sans-serif;
+}
+.mvp-result span {
+  font-size: 0.8em;
+}
+.obs .mvp-result {
+  font-size: 42px;
 }

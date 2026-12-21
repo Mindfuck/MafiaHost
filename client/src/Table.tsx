@@ -17,6 +17,7 @@ import {
   ScrollText,
   Radio,
   ChartColumn,
+  Trophy,
   Users,
   RefreshCw,
   Copy,
@@ -81,7 +82,7 @@ import { note, clearDiagnostics } from './diagnostics'
 import { Claims, Notebook, Restore } from './Extras'
 import { Handbook, descriptions } from './Insignia'
 import { Art, Grid, DealReveal } from './Grid'
-import { BroadcastStats, Summary } from './Recap'
+import { BroadcastStats, Summary, MvpBallot, MvpAnnouncement } from './Recap'
 import { capabilities, participant, useMedia, Voice } from './media'
 import { DeviceCheck, useInputs, baseFrame, type Devices } from './Devices'
 import { unlock, useSound } from './sound'
@@ -331,6 +332,8 @@ function nextLabel(v: View) {
     if (v.phase !== 'SPEECH') return 'Підтвердити вибір і завершити хід'
     return v.nominated ? 'Підтвердити виставлення №' + v.nominated : 'Підтвердити без виставлення'
   }
+  if (v.phase === 'BEFORE_DEFENSE')
+    return v.nominees.length ? 'Самозахист гравця №' + v.nominees[0] : 'Почати ніч'
   if (v.phase === 'DECIDE') {
     if (!v.nominees.length) return 'Почати ніч'
     if (v.nominees.length === 1) return 'До виключення №' + v.nominees[0]
@@ -370,8 +373,8 @@ function nextLabel(v: View) {
   if (v.phase === 'SPEECH' || v.phase === 'DEFENSE') {
     if (another)
       return (v.phase === 'DEFENSE' ? 'Самозахист гравця №' : 'Надати слово гравцю №') + another
-    if (!v.nominees.length && !v.nominated) return 'Почати ніч'
-    if (v.phase === 'SPEECH') return 'Самозахист гравця №' + v.nominees[0]
+    if (v.phase === 'SPEECH') return 'Завершити промови'
+    if (!v.nominees.length) return 'Почати ніч'
     return v.nominees.length === 1 ? 'До виключення №' + v.nominees[0] : 'Перейти до рішення'
   }
   if (v.phase === 'WAKE') return 'Розбудити місто'
@@ -710,6 +713,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
   useEffect(() => {
     if (me && !alive(me)) toggleClaim(false)
   }, [me?.status])
+  useEffect(() => {
+    if (dialog === 'mvp' && !v?.mvpBallot) show('')
+  }, [dialog, v?.mvpBallot])
   const checking = dialog === 'devices'
   useKeepAwake(!!v && !obs)
   const outputError = useOutputDevice(devices.output || '', () =>
@@ -1117,9 +1123,17 @@ export default function Table({ id, user }: { id: string; user: User }) {
       if (
         e.code === 'Space' &&
         !nights.includes(v!.phase) &&
-        !['WAKE', 'EXCLUSION', 'DECIDE', 'RESULTS', 'VOTE', 'DEAL', 'LOBBY', 'GAME_OVER'].includes(
-          v!.phase,
-        )
+        ![
+          'WAKE',
+          'EXCLUSION',
+          'BEFORE_DEFENSE',
+          'DECIDE',
+          'RESULTS',
+          'VOTE',
+          'DEAL',
+          'LOBBY',
+          'GAME_OVER',
+        ].includes(v!.phase)
       ) {
         e.preventDefault()
         act('timer')
@@ -1186,7 +1200,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     ['OBS', obsLink.current],
   ]
   const untimed =
-    ['EXCLUSION', 'DECIDE', 'RESULTS'].includes(v.phase) ||
+    ['EXCLUSION', 'BEFORE_DEFENSE', 'DECIDE', 'RESULTS'].includes(v.phase) ||
     night ||
     v.phase === 'WAKE' ||
     v.phase === 'DEAL' ||
@@ -1214,7 +1228,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     : v.interjection
       ? 'Слово надано №' + v.interjection
       : ''
-  const restrict = ['VOTE', 'DECIDE', 'RESULTS'].includes(v.phase)
+  const restrict = ['VOTE', 'BEFORE_DEFENSE', 'DECIDE', 'RESULTS'].includes(v.phase)
     ? 'Тиша за столом'
     : v.phase === 'DUEL'
       ? 'Лише дуелянти'
@@ -1419,6 +1433,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
         </div>
       )}
       {final && !obs && !morning && <Finale v={v} />}
+      {final && <MvpAnnouncement v={v} now={Math.max(now, v.serverTime)} />}
       {obs && <DealReveal v={v} now={now} />}
       {!(obs && v.meeting && v.settings.obsNight) && (
         <Announcement v={v} morning={morning} now={Math.max(now, v.serverTime)} />
@@ -1441,7 +1456,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       />
       {obs && final && v.obsStats && !morning && <BroadcastStats v={v} />}
       {final && !obs && summary ? (
-        <Summary v={v} award={(seat) => act('mvp', { seat })} />
+        <Summary v={v} />
       ) : (
         <Grid
           key={v.resetAt}
@@ -1458,6 +1473,27 @@ export default function Table({ id, user }: { id: string; user: User }) {
           {final && (
             <div className="row between final-line">
               <strong>{v.winner}</strong>
+              {v.mvp ? (
+                <strong className="mvp-winner" data-private>
+                  <Trophy /> MVP · №{v.mvp} · {v.players.find((p) => p.seat === v.mvp)?.name}
+                </strong>
+              ) : (
+                v.mvpBallot && (
+                  <button
+                    className="vote-mvp"
+                    onClick={() => show('mvp')}
+                    aria-pressed={!!v.mvpBallot.voted}
+                  >
+                    <Trophy />
+                    {v.mvpBallot.voted
+                      ? 'MVP'
+                      : v.mvpBallot.round > 1
+                        ? 'Переголосувати за MVP'
+                        : 'Голосувати за MVP'}{' '}
+                    · {v.mvpBallot.cast}/{v.mvpBallot.total}
+                  </button>
+                )
+              )}
               {host && (
                 <button
                   className="obs-stats-toggle"
@@ -1466,7 +1502,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                   onClick={() => act('obsStats', { value: !v.obsStats })}
                 >
                   <ChartColumn />
-                  <span>{v.obsStats ? 'Сховати статистику' : 'Показати статистику'}</span>
+                  <span>{v.obsStats ? 'Сховати статистику в OBS' : 'Показати статистику в OBS'}</span>
                 </button>
               )}
               {host && (
@@ -1559,6 +1595,18 @@ export default function Table({ id, user }: { id: string; user: User }) {
               Блокування діє лише за столом. Увімкнені пристрої доступні в OBS. Для повного вимкнення
               скористайтеся своїми кнопками.
             </small>
+          )}
+          {v.blocked && (
+            <small className="warn" data-private>
+              Спокусниця заблокувала ваш хід цієї ночі.
+            </small>
+          )}
+          {v.phase === 'BEFORE_DEFENSE' && (
+            <div className="decision-list">
+              {v.nominees.length
+                ? 'Порядок самозахисту · №' + v.nominees.join(' → №')
+                : 'Підозрюваних немає'}
+            </div>
           )}
           {host && v.nightSummary && (
             <div className="decision-list" data-private>
@@ -1790,7 +1838,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
           {sound}
         </Modal>
       )}
-      {dialog === 'report' && !obs && v.reports ? (
+      {dialog === 'mvp' && v.mvpBallot ? (
+        <Modal title="Голосування за MVP" close={() => show('')}>
+          <MvpBallot key={v.mvpBallot.round} v={v} act={act} />
+        </Modal>
+      ) : dialog === 'report' && !obs && v.reports ? (
         <ReportDialog
           target={v.reports}
           role={host ? 'host' : 'play'}
@@ -1901,10 +1953,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     всім» діє на промовах, захисті, перестрілці й голосуванні до повторного натискання.
                     Підтвердьте вибір або відсутність підозри окремою кнопкою. Потім передайте слово. До
                     голосування можна зняти підозру на картці. Під час промов цього гравця можна
-                    виставити знову. Після самозахисту дайте час на рішення і запустіть голосування.
-                    Після завершення таймера сервер зарахує пропущені голоси останньому виставленому.
-                    «Повернутись до столу» закриває результати на пульті й в OBS. Після початку дня можна
-                    запустити хвилину балагану. Ви самі починаєте промови, коли готові.
+                    виставити знову. Натисніть «Завершити промови», перевірте порядок підозрюваних і
+                    надайте слово першому. Після самозахисту дайте час на рішення і запустіть
+                    голосування. Після завершення таймера сервер зарахує пропущені голоси останньому
+                    виставленому. «Повернутись до столу» закриває результати на пульті й в OBS. Після
+                    початку дня можна запустити хвилину балагану. Ви самі починаєте промови, коли готові.
                   </p>
                   <p>
                     Відкрийте меню картки, щоб змінити фоли, статус або надати імунітет до ночі. Уночі

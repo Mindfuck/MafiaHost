@@ -169,7 +169,7 @@ try {
   act('obsNight')
   await page.locator('.inspection').waitFor()
   for (const [actor, target] of [
-    [3, 2],
+    // The escort blocked the sheriff.
     [6, 5],
     [5, 6],
   ]) {

@@ -26,6 +26,7 @@ export const phases = {
   DAY: 'Обговорення',
   BUZZ: 'Балаган',
   SPEECH: 'Промови',
+  BEFORE_DEFENSE: 'Промови завершено',
   DEFENSE: 'Самозахист',
   DECIDE: 'Час на рішення',
   VOTE: 'Голосування',
@@ -116,7 +117,17 @@ export const reactions = Object.keys(reactionLabels)
 export const reactionDuration = 4000
 export const reactionWait = 'Дочекайтесь завершення попередньої реакції'
 export function reactionPhase(phase: Phase) {
-  return ['DAY', 'BUZZ', 'SPEECH', 'DEFENSE', 'DECIDE', 'VOTE', 'RESULTS', 'DUEL'].includes(phase)
+  return [
+    'DAY',
+    'BUZZ',
+    'SPEECH',
+    'BEFORE_DEFENSE',
+    'DEFENSE',
+    'DECIDE',
+    'VOTE',
+    'RESULTS',
+    'DUEL',
+  ].includes(phase)
 }
 export function canReact(phase: Phase, player?: Player) {
   return (
@@ -288,13 +299,23 @@ export interface Game {
   timer: { seconds: number; end: number }
   log: Entry[]
   mvp?: number
+  mvpResult?: { at: number; count: number; total: number }
+  mvpPoll?: { round: number; candidates: number[]; votes: Record<number, number> }
   winner?: string
 }
 export type User = 'host' | 'play' | 'broadcast'
 export interface View extends Omit<
   Game,
-  'players' | 'night' | 'intel' | 'votes' | 'history' | 'lastHeal' | 'dayPicks' | 'dealt'
+  'mvpPoll' | 'players' | 'night' | 'intel' | 'votes' | 'history' | 'lastHeal' | 'dayPicks' | 'dealt'
 > {
+  mvpBallot?: {
+    round: number
+    candidates: number[]
+    voted?: number
+    cast: number
+    total: number
+    canClose: boolean
+  }
   dealCards?: { seat: number; role: Role; at: number; portrait?: number }[]
   proposals?: number[]
   resetAt?: number
@@ -307,6 +328,7 @@ export interface View extends Omit<
   players: (Player & { online: boolean; visible: boolean; mic: boolean; camera: boolean })[]
   intel: string[]
   history: Visit[]
+  blocked?: boolean
   nightMarks: NightMark[]
   targetsByActor?: Record<number, number[]>
   dealOptions?: Role[]
@@ -337,7 +359,7 @@ export function nominationTaken(g: Pick<Game, 'nominees' | 'nominatedBy'>, seat:
 }
 export function canWithdraw(g: Pick<Game, 'phase' | 'duel' | 'nominees'>, seat: number) {
   return (
-    ['SPEECH', 'DEFENSE', 'DECIDE', 'EXCLUSION'].includes(g.phase) &&
+    ['SPEECH', 'BEFORE_DEFENSE', 'DEFENSE', 'DECIDE', 'EXCLUSION'].includes(g.phase) &&
     !g.duel.length &&
     g.nominees.includes(seat)
   )
@@ -383,7 +405,7 @@ export function onAirRoles(phase: Phase, s: Settings) {
   return nights.includes(phase) || phase === 'WAKE' ? s.obsNight : s.spoilers
 }
 export function floorControl(phase: Phase) {
-  return ['SPEECH', 'DEFENSE', 'DUEL', 'DECIDE', 'VOTE', 'RESULTS'].includes(phase)
+  return ['SPEECH', 'BEFORE_DEFENSE', 'DEFENSE', 'DUEL', 'DECIDE', 'VOTE', 'RESULTS'].includes(phase)
 }
 export function hasFloor(g: Pick<Game, 'phase' | 'speaker' | 'duel'>, seat: number) {
   return g.phase === 'DUEL' ? g.duel.includes(seat) : g.speaker === seat

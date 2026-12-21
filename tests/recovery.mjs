@@ -188,6 +188,7 @@ try {
     act('confirmTurn')
     act('next')
   }
+  act('next') // enter the first defence from the full table
   act('next')
   act('next')
   await until(() => h.state.phase === 'DECIDE')

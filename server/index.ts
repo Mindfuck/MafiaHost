@@ -57,7 +57,7 @@ function removedByStep(g: Game, state?: Snapshot) {
     (seat) =>
       canWithdraw(g, seat) &&
       !state.game.nominees.includes(seat) &&
-      ['SPEECH', 'DEFENSE', 'DECIDE', 'DAY', 'EXCLUSION'].includes(state.game.phase),
+      ['SPEECH', 'BEFORE_DEFENSE', 'DEFENSE', 'DECIDE', 'DAY', 'EXCLUSION'].includes(state.game.phase),
   )
 }
 type RecordData = {
@@ -677,6 +677,12 @@ io.on('connection', (sock) => {
         stack.pop()
         ;(undo ? r.future : r.past).push(snapshot(r))
         const left = new Set(r.game.players.filter((p) => p.status === 'LEFT').map((p) => p.seat))
+        // Undoing a display or media setting cannot retract another person's secret vote.
+        if (state.game.phase === 'GAME_OVER' && r.game.phase === 'GAME_OVER') {
+          state.game.mvpPoll = r.game.mvpPoll
+          state.game.mvp = r.game.mvp
+          state.game.mvpResult = r.game.mvpResult
+        }
         r.game = state.game
         Object.assign(r.settings, state.flags)
         for (const n of revokedSeats(r)) exclude(r.game, r.settings, n, left.has(n))
@@ -684,12 +690,20 @@ io.on('connection', (sock) => {
         if (a.seat && revokedSeats(r).includes(a.seat)) check(false, 'Цього гравця вже виключено')
         const g = structuredClone(r.game),
           settings = { ...r.settings }
-        apply(g, settings, me, a)
+        const privateVote = a.type === 'mvp' || a.type === 'closeMvp'
+        apply(
+          g,
+          settings,
+          me,
+          a,
+          privateVote ? Array.from(r.clients.values(), (c) => c.seat) : undefined,
+        )
         // Once dealt cards are shown, undo must not reopen the role draft.
         if (r.game.phase === 'DEAL' && g.phase !== 'DEAL') r.past = []
         // A timed ballot is a single undo step. Undo returns to deliberation,
         // never to a partially counted ballot with an expired deadline.
-        else if (r.game.phase !== 'VOTE' && a.type !== 'resultsVisible') r.past.push(snapshot(r))
+        else if (!privateVote && r.game.phase !== 'VOTE' && a.type !== 'resultsVisible')
+          r.past.push(snapshot(r))
         if (r.past.length > 100) r.past.shift()
         if (a.type !== 'resultsVisible') r.future = []
         r.game = g

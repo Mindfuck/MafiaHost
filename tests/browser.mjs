@@ -112,7 +112,7 @@ try {
   }
   assert.equal(await clients[0].getByTitle('Заявити').count(), 1)
   assert.equal(await clients[1].getByTitle('Заявити').count(), 0)
-  await panel.getByText(/Далі → Знайомство з Доном/).click()
+  await panel.getByText(/Далі → Знайомство з мафією/).click()
   await panel.getByText(/Далі → Знайомство з шерифом/).click()
   await panel.getByText('Почати день').click()
   await clients[0].getByTitle('Заявити').click()
@@ -152,7 +152,13 @@ try {
       .locator('.nomination-flash')
       .getByText(/Виставлено №3/)
       .waitFor()
+  await panel.locator('.nomination-flash').waitFor({ state: 'hidden' })
+  for (const c of viewers) {
+    await c.locator('.nomination-flash').waitFor({ state: 'hidden' })
+    assert.equal(await c.locator('.announcement').count(), 0)
+  }
   await panel.getByText('Надати слово гравцю №2').click()
+  await panel.locator('.announcement').getByText('Промова гравця №2').waitFor()
   await clients[1].locator('.options').getByText('4', { exact: true }).click()
   await panel.locator('.options button.chosen').getByText('4', { exact: true }).waitFor()
   await panel.getByText('Підтвердити виставлення №4').click()
@@ -163,6 +169,11 @@ try {
   await panel.getByText('Підтвердити без виставлення').click()
   await panel.getByText('Надати слово гравцю №4').click()
   await panel.getByText('Підтвердити без виставлення').click()
+  await panel.getByRole('button', { name: 'Завершити промови' }).click()
+  for (const c of viewers) {
+    await c.locator('.stage:not(.focus)').waitFor()
+    assert.equal(await c.locator('.tile.speaker').count(), 0)
+  }
   await panel.getByRole('button', { name: 'Самозахист гравця №3' }).click()
   await panel.locator('.phase').getByText('Самозахист').waitFor()
   await clients[2].locator('.phase').getByText('Самозахист').waitFor()

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   Crown,
   Crosshair,
@@ -14,7 +15,15 @@ import {
   Vote,
   X,
 } from 'lucide-react'
-import { alive, finalStatuses, roles, statuses, type Entry, type View } from '../../shared/model'
+import {
+  alive,
+  finalStatuses,
+  roles,
+  statuses,
+  type Act,
+  type Entry,
+  type View,
+} from '../../shared/model'
 import { SymbolForRole } from './Insignia'
 import { Art } from './Grid'
 
@@ -99,7 +108,90 @@ function Moment({ v, entry }: { v: View; entry: Entry }) {
   }
 }
 
-export function Summary({ v, award }: { v: View; award: (seat: number) => void }) {
+export function MvpBallot({ v, act }: { v: View; act: Act }) {
+  const [choice, choose] = useState(0)
+  const poll = v.mvpBallot
+  if (!poll) return null
+  return (
+    <section className="mvp-ballot" data-private>
+      <p>
+        {poll.round > 1
+          ? 'Нічия · тур ' + poll.round + '. Виберіть одного з лідерів.'
+          : 'Хто найкраще зіграв у цій партії? Голосують усі гравці й ведучий.'}
+      </p>
+      <div>
+        {poll.candidates.map((n) => {
+          const player = v.players.find((p) => p.seat === n)!
+          const selected = (poll.voted ?? choice) === n
+          return (
+            <button
+              key={n}
+              aria-pressed={selected}
+              aria-label={'MVP · №' + n}
+              disabled={n === v.me || !!poll.voted}
+              onClick={() => choose(n)}
+            >
+              <b>№{n}</b>
+              <span>
+                {player.name}
+                {n === v.me ? ' (ви)' : ''}
+              </span>
+              {selected && <Star />}
+            </button>
+          )
+        })}
+      </div>
+      {poll.voted ? (
+        <strong>Ваш голос за №{poll.voted} зараховано</strong>
+      ) : (
+        <button
+          className="primary"
+          disabled={!choice}
+          onClick={() => act('mvp', { target: choice, value: poll.round })}
+        >
+          {choice ? 'Проголосувати за №' + choice : 'Оберіть гравця'}
+        </button>
+      )}
+      <small>
+        Голосів · {poll.cast} з {poll.total}. Кожен має один таємний голос у турі.
+      </small>
+      {poll.canClose && (
+        <button
+          onClick={() => {
+            if (
+              window.confirm(
+                'Усі присутні проголосували. Завершити тур без голосів тих, хто не в мережі?',
+              )
+            )
+              act('closeMvp', { value: poll.round })
+          }}
+        >
+          Завершити без відсутніх
+        </button>
+      )}
+    </section>
+  )
+}
+export function MvpAnnouncement({ v, now }: { v: View; now: number }) {
+  const result = v.mvpResult
+  if (!result || now >= result.at + 8000) return null
+  const winner = v.players.find((p) => p.seat === v.mvp)
+  if (!winner) return null
+  return (
+    <section className="mvp-result" role="status" data-private>
+      <div>
+        <Trophy /> MVP партії
+      </div>
+      <strong>
+        №{winner.seat} · {winner.name}
+      </strong>
+      <span>
+        Голосів · {result.count} з {result.total}
+      </span>
+    </section>
+  )
+}
+export function Summary({ v }: { v: View }) {
   const rounds: { label: string; night: boolean; events: Entry[] }[] = []
   for (const entry of v.log) {
     if (!entry.highlight) continue
@@ -137,20 +229,10 @@ export function Summary({ v, award }: { v: View; award: (seat: number) => void }
                   {!alive(p) && <small>{statuses[p.status]}</small>}
                 </div>
               </div>
-              {v.mvp === p.seat ? (
+              {v.mvp === p.seat && (
                 <strong className="recap-mvp">
                   <Star /> MVP
                 </strong>
-              ) : (
-                v.user === 'host' && (
-                  <button
-                    title="Призначити MVP"
-                    aria-label={'Призначити MVP · №' + p.seat}
-                    onClick={() => award(p.seat)}
-                  >
-                    <Star />
-                  </button>
-                )
               )}
             </div>
           ))}

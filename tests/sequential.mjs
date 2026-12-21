@@ -66,6 +66,7 @@ try {
     act('confirmTurn')
     act('next')
   }
+  act('next') // enter the first defence from the full table
   act('next')
   act('next')
   for (let i = 0; i < 2; i++) {

@@ -127,7 +127,7 @@ try {
   await panel.locator('[data-seat="1"]').click({ button: 'right' })
   await panel.getByLabel('Обміняти карти').selectOption('2')
   await panel.getByText(/Перша ніч/).click()
-  await panel.getByText(/Далі → Знайомство з Доном/).click()
+  await panel.getByText(/Далі → Знайомство з мафією/).click()
   await panel.getByText(/Далі → Знайомство з шерифом/).click()
   await panel.getByText('Почати день').click()
   await panel.getByText('Балаган · 60 с').click()
@@ -204,10 +204,13 @@ try {
   panel.once('dialog', (d) => d.dismiss())
   await panel.locator('[data-seat="4"] .suspicion').click()
   await panel.locator('[data-seat="4"] .suspicion').waitFor()
-  for (const title of ['Надати слово гравцю №4', 'Надати слово гравцю №5', 'Самозахист гравця №3']) {
+  for (const title of ['Надати слово гравцю №4', 'Надати слово гравцю №5', 'Завершити промови']) {
     await panel.getByText('Підтвердити без виставлення').click()
     await panel.getByRole('button', { name: title, exact: true }).click()
   }
+  await obs.locator('.stage:not(.focus)').waitFor()
+  await shot(panel, 'before-defense')
+  await panel.getByRole('button', { name: 'Самозахист гравця №3' }).click()
   await panel.getByRole('button', { name: 'Самозахист гравця №4' }).click()
   await panel.getByText('Перейти до рішення').click()
   await guest.locator('.verdict').getByText('Без вибору → №4').waitFor()
@@ -317,14 +320,35 @@ try {
       .locator('.obs-stats-toggle')
       .evaluate((el) => el.offsetWidth > 140 && el.offsetHeight < 72),
   )
-  await panel.getByText('Показати статистику').click()
+  await panel.getByText('Показати статистику в OBS').click()
   await obs.locator('.air-stats').waitFor()
   assert.equal(await guest.locator('.air-stats').count(), 0)
   assert.equal(await panel.locator('.recap-vote').count(), 1)
-  await panel.getByLabel('Призначити MVP · №2').click()
+  for (const [device, n] of [
+    [panel, 2],
+    [guest, 3],
+  ]) {
+    await device.locator('.vote-mvp').click()
+    if (device === guest) assert.ok(await guest.getByLabel('MVP · №2').isDisabled())
+    await device.getByLabel('MVP · №' + n).click()
+    await fits(device)
+    if (device === guest) await shot(guest, 'mvp-vote-phone')
+    await device.getByText('Проголосувати за №' + n, { exact: true }).click()
+    await device
+      .locator('.mvp-ballot')
+      .getByText(/Ваш голос/)
+      .waitFor()
+    await close(device)
+  }
+  for (const socket of sockets) socket.emit('act', { type: 'mvp', value: 1, target: 2 })
+  for (const device of [obs, panel, guest])
+    await device.locator('.mvp-result').getByText('№2 · Віра').waitFor()
+  await shot(obs, 'mvp-obs')
+  await shot(guest, 'mvp-phone')
+  await obs.locator('.mvp-result').waitFor({ state: 'hidden' })
   await obs.locator('.air-stats li').filter({ hasText: 'Віра' }).getByText('MVP').waitFor()
   await shot(obs, 'stats')
-  await panel.getByText('Сховати статистику').click()
+  await panel.getByText('Сховати статистику в OBS').click()
   await obs.locator('.air-stats').waitFor({ state: 'detached' })
   await obs.close()
   await panel.getByText('Показати стіл').click()
@@ -341,7 +365,7 @@ try {
     [4, 'ELIMINATED_DISCONNECT'],
     [5, 'ELIMINATED_FOULS'],
   ]) {
-    await panel.locator('[data-seat="' + seat + '"]').click()
+    await panel.locator('[data-seat="' + seat + '"]').click({ button: 'right' })
     await panel.getByLabel('Статус').selectOption(value)
     await panel
       .locator('[data-seat="' + seat + '"] .final-status[data-status="' + value + '"]')

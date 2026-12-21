@@ -46,7 +46,6 @@ import {
   type Act,
   floorControl,
   hasFloor,
-  isMob,
   marks,
   type Mark,
   type NightMark,
@@ -272,7 +271,6 @@ function Tile({
     (night || voting) &&
     !obs &&
     !host &&
-    !out &&
     (director || accept || (mode === 'AUTO' && v.pending[who] === undefined)) &&
     options?.includes(p.seat)
   const pending =
@@ -290,41 +288,42 @@ function Tile({
     ((!director && v.phase === 'DAY') || v.phase === 'SPEECH') &&
     !host &&
     !out &&
-    (director || ((v.phase === 'DAY' || v.speaker === v.me) && canAnnotate(v))) &&
+    (director
+      ? v.players.some((x) => x.seat === v.speaker && alive(x))
+      : (v.phase === 'DAY' || v.speaker === v.me) && canAnnotate(v)) &&
     p.seat !== (director ? v.speaker : v.me)
   const movable = director && !host && (v.phase === 'LOBBY' || v.draft?.includes(p.seat))
   const own = v.players.find((x) => x.seat === v.me)
   const visits = v.history.filter((x) => x.target === p.seat)
-  const last = visits.find((x) => x.result === 'Мафія' || x.result === 'Шериф') ?? visits.at(-1)
-  const team = v.user === 'play' && isMob(own?.role) && isMob(p.role) && p.seat !== v.me
+  const negative = visits.find((x) => x.result === 'Не шериф' || x.result === 'Не мафія')
   const reveal = obs && onAirRoles(v.phase, v.settings) && p.role
-  const frame =
-    final && !reveal
-      ? ''
-      : reveal
-        ? 'identity ' + p.role
-        : team
-          ? 'mob'
-          : last?.result === 'Мафія'
-            ? 'mob'
-            : last?.result === 'Шериф' || last?.result === 'Не мафія'
-              ? 'clear'
-              : last
-                ? 'visited'
-                : ''
+  const frameRole = known ?? p.role ?? (notes && mark && mark in roles ? (mark as Role) : undefined)
+  const selectable = pick || (nominate && !nominationTaken(v, p.seat)) || tieBreak
+  const blocked =
+    director &&
+    !host &&
+    !movable &&
+    !selectable &&
+    (out ||
+      active ||
+      v.speaker === p.seat ||
+      v.targetsByActor ||
+      v.phase === 'SPEECH' ||
+      v.outcome?.decide)
   return (
     <motion.div
       style={{ gridColumn: 'span ' + span }}
       layout={v.settings.effects && !out}
       transition={{ duration: 0.38 }}
       data-seat={p.seat}
+      data-role={frameRole}
       className={[
         'tile',
         final ? 'final-seat' : '',
         drag,
         movable ? 'movable' : '',
         active ? 'active-turn' : '',
-        pick || (nominate && !nominationTaken(v, p.seat)) || tieBreak ? 'can-pick' : '',
+        selectable ? 'can-pick' : blocked ? 'unavailable' : '',
         !final && v.nominated === p.seat ? 'proposed' : '',
         ballotNow ? 'ballot-now' : '',
         v.outcome?.selected === p.seat ? 'targeted' : '',
@@ -333,7 +332,7 @@ function Tile({
         host ? 'presenter' : '',
         out && !live && !final ? 'departed' : '',
         live && !final ? 'streamer' : '',
-        frame,
+        frameRole ? 'identity' : visits.length && !final ? 'visited' : '',
         p.mic && peer?.isSpeaking ? 'speaking' : '',
         v.user === 'host' && !host ? 'editable' : '',
       ].join(' ')}
@@ -348,7 +347,6 @@ function Tile({
         if (tieBreak) act('tieBreak', { target: p.seat })
         else if (pick) act(accept ? 'accept' : 'pick', { seat: who, target: p.seat })
         else if (nominate) act('nominate', { target: p.seat })
-        else edit()
       }}
     >
       {movable && (
@@ -516,6 +514,17 @@ function Tile({
                           ? 'Знайомство'
                           : 'Хід'}
                   </i>
+                </span>
+              )}
+              {!known && negative && (
+                <span
+                  className="negative-clue"
+                  data-private
+                  data-role={negative.phase === 'DON' ? 'sheriff' : 'mafia'}
+                  title={'Ніч ' + negative.night + ' · ' + negative.result}
+                  aria-label={negative.result}
+                >
+                  <SymbolForRole role={negative.phase === 'DON' ? 'sheriff' : 'mafia'} />
                 </span>
               )}
               <Visits marks={v.nightMarks.filter((x) => x.target === p.seat)} />

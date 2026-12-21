@@ -142,6 +142,8 @@ try {
   await playing(host)
   console.log('Android lowered camera frame rate in place, online event preserved the healthy feed')
   await host.locator('[data-seat="1"]').click()
+  assert.equal(await host.locator('.modal').count(), 0)
+  await host.locator('[data-seat="1"]').click({ button: 'right' })
   await host.getByRole('button', { name: 'Вимкнути мікрофон', exact: true }).click()
   await host.getByRole('button', { name: 'Вимкнути камеру', exact: true }).click()
   await player.getByText('Ведучий вимкнув мікрофон і камеру.').waitFor()

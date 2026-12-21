@@ -300,8 +300,12 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
     v.user === 'host' || v.actors.includes(v.me) || (v.user === 'broadcast' && v.settings.obsNight)
   // Retain the transition for its whole animation, including clock ticks.
   const key = [v.phase, v.speaker, v.meeting, v.nightNumber, v.day].join('-')
-  const [entry, update] = useState({ key, dark, change: false })
-  if (entry.key !== key) update({ key, dark, change: dark !== entry.dark })
+  // A nomination interrupts the banner, but the speaker's turn has not changed.
+  // Remember this even if the host withdraws the nomination before it fades.
+  const announced = v.phase === 'SPEECH' && v.notice?.actor === v.speaker
+  const [entry, update] = useState({ key, dark, change: false, announced })
+  if (entry.key !== key) update({ key, dark, change: dark !== entry.dark, announced })
+  else if (announced && !entry.announced) update({ ...entry, announced })
   if (v.notice && now < v.notice.at + 3600) {
     const { actor, target } = v.notice
     return (
@@ -334,6 +338,7 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
   }
   if (v.confirmed) return <Confirmed key={v.confirmed.at} v={v} />
   if (
+    entry.announced ||
     !v.settings.effects ||
     ['LOBBY', 'GAME_OVER', 'VOTE', 'RESULTS', 'DECIDE'].includes(v.phase) ||
     (night && !active && !entry.change)

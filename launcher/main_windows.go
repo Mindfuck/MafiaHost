@@ -13,6 +13,9 @@ import (
 
 const suffix = ".exe"
 
+// Explorer reads PE resources, while the tray uses the embedded ICO below.
+//
+//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico hat.ico -o icon_windows_amd64.syso
 //go:embed hat.ico
 var icon []byte
 var job windows.Handle
