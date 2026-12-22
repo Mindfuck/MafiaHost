@@ -2540,6 +2540,12 @@ button.off:hover:enabled {
   color: #ffda9a;
   border-color: #a7844d;
 }
+/* Below the badges there may be only enough room for the player's caption. */
+@container (max-height: 145px) {
+  .table .tile .quick-media .interject {
+    position: static;
+  }
+}
 .table .tile .quick-media .interject[aria-pressed='true'] {
   background: #ffce85;
   color: #251507;

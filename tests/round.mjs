@@ -32,6 +32,7 @@ const room = {
   ...settings,
   seats: 5,
   voteSeconds: 8,
+  sequential: false,
   effects: false,
   dayMode: 'AUTO',
   peaceful: true,
@@ -266,6 +267,27 @@ try {
     assert.equal(await view.locator('[data-seat="3"] .farewell').count(), 0)
   }
   await guest.locator('.phase').getByText('Прощальна промова №3').waitFor()
+  await panel.setViewportSize({ width: 360, height: 780 })
+  // A low tile with both a suspicion and a vote count used to put the interjection
+  // button over the player's role. Wait for the matrix to settle after resizing.
+  await panel.waitForFunction(() => {
+    const buttons = [...document.querySelectorAll('.tile .interject')]
+    return (
+      buttons.some((button) => button.closest('.tile').clientHeight <= 145) &&
+      buttons.every((button) => {
+        const tile = button.closest('.tile')
+        const rect = button.getBoundingClientRect()
+        return (
+          rect.bottom <= tile.querySelector('.caption').getBoundingClientRect().top + 1 &&
+          rect.left >= tile.querySelector('.seat-name').getBoundingClientRect().right - 1 &&
+          (tile.clientHeight > 145 ||
+            Math.abs(rect.y - button.nextElementSibling.getBoundingClientRect().y) < 1)
+        )
+      })
+    )
+  })
+  await shot(panel, 'farewell-host-phone')
+  await panel.setViewportSize({ width: 1440, height: 900 })
   await shot(guest, 'farewell-phone')
   await panel.getByRole('button', { name: 'Виключити №3', exact: true }).click()
   await panel.locator('[data-seat="3"] .farewell').waitFor()
