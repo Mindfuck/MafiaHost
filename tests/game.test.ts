@@ -52,6 +52,15 @@ test('a complete classic deal is unique per seat and matches the preset', () => 
   ])
   apply(g, s, 0, { type: 'next' })
   assert.throws(() => apply(g, s, 1, { type: 'pick', target: 4 }))
+  assert.equal(g.phase, 'NIGHT_START')
+  const start = project(g, s, 'host', 0, [])
+  assert.equal(start.meeting, false)
+  assert.deepEqual(start.actors, [])
+  assert.equal(start.nextNight, 'DON')
+  assert.equal(start.timer.end, 0)
+  assert.ok(g.players.every((p) => !talking(g, p.seat)))
+  apply(g, s, 0, { type: 'next', step: stepId(start) })
+  assert.throws(() => apply(g, s, 0, { type: 'next', step: stepId(start) }), /змінився/)
   for (const phase of ['DON', 'MAFIA', 'SHERIFF']) {
     assert.equal(g.phase, phase)
     assert.equal(g.meeting, true)
@@ -355,9 +364,16 @@ test('table restrictions, OBS and personal publication permissions are independe
   assert.equal(talking(g, 1), false)
   assert.equal(cameraAllowed(g, 1), false)
   assert.deepEqual(project(g, s, 'play', 1, [0, 1]).publishing, { camera: false, mic: false })
-  assert.deepEqual(project(g, s, 'play', 1, [0, 1, -1]).publishing, { camera: true, mic: true })
+  assert.deepEqual(project(g, s, 'play', 1, [0, 1, -1]).publishing, { camera: true, mic: false })
   const obs = project(g, s, 'broadcast', -1, [-1])
-  assert.ok(obs.players.every((p) => p.camera && p.mic))
+  assert.ok(obs.players.every((p) => p.camera && p.mic === (p.seat === 0)))
+  assert.throws(() => act('muted', { seat: 1, value: false }, 1))
+  act('streamer', { seat: 1 })
+  assert.ok(project(g, s, 'play', 1, [-1]).publishing?.mic)
+  assert.ok(!project(g, s, 'play', 1, []).publishing?.mic)
+  assert.ok(!project(g, s, 'play', 2, [-1]).players[0].mic)
+  assert.ok(project(g, s, 'broadcast', -1, [-1]).players[0].mic)
+  act('streamer', { seat: 0 })
   assert.ok(!project(g, s, 'host', 0, [-1]).players[0].camera)
   act('status', { seat: 2, value: 'ELIMINATED_VOTE' })
   act('status', { seat: 4, value: 'ELIMINATED_NIGHT' })
@@ -553,7 +569,7 @@ test('an automatic draft is private until approved, with a fixed deck and seat o
   assert.throws(() => act('role', { seat: 1, value: 'civil' }))
 })
 
-test('night and deal restrictions never cut the OBS streamer, and the finale restores everyone', () => {
+test('night and deal restrictions never cut the OBS streamer, and the finale preserves manual mutes until explicitly lifted', () => {
   const { g, s, act } = table()
   act('streamer', { seat: 1 })
   for (const phase of ['DON', 'MAFIA', 'SHERIFF', 'CHECK', 'DEAL'] as const) {
@@ -572,26 +588,35 @@ test('night and deal restrictions never cut the OBS streamer, and the finale res
   act('muteAll', { value: true })
   act('hideAll', { value: true })
   act('winner', { value: 'Нічия' })
+  assert.ok(g.players.every((p) => !talking(g, p.seat)))
+  assert.ok(project(g, s, 'broadcast', -1, []).obsFinale)
+  assert.throws(() => act('discussion', {}, 2))
+  act('discussion')
+  assert.equal(project(g, s, 'broadcast', -1, []).obsFinale, false)
+  assert.equal(project(g, s, 'host', 0, []).obsFinale, false)
+  act('muteAll', { value: false })
   for (const p of g.players)
     assert.ok(talking(g, p.seat) && cameraAllowed(g, p.seat) && canSee(g, 2, p.seat))
 })
 
-test('speech, defence and timed discussion release the relevant host mutes', () => {
+test('speech, defence and timed discussion preserve explicit host mutes', () => {
   const { g, act } = table()
   g.phase = 'DAWN'
   act('muteAll', { value: true })
   assert.throws(() => act('buzz'))
   act('next')
   act('buzz')
-  assert.ok(g.players.every((p) => talking(g, p.seat)))
-  act('muteAll', { value: true })
+  assert.ok(g.players.every((p) => !talking(g, p.seat)))
   act('next')
+  assert.ok(!talking(g, 1))
+  act('muteAll', { value: false })
   assert.ok(talking(g, 1) && !talking(g, 2))
   act('nominate', { target: 2 }, 1)
   act('confirmTurn')
   act('next')
   assert.ok(talking(g, 2))
   act('muted', { seat: 2, value: true })
+  act('nominate', { target: 3 }, 2)
   for (let i = 2; i <= 8; i++) {
     act('confirmTurn')
     act('next')
@@ -600,6 +625,10 @@ test('speech, defence and timed discussion release the relevant host mutes', () 
   assert.equal(g.speaker, 0)
   act('next')
   assert.equal(g.phase, 'DEFENSE')
+  assert.ok(!talking(g, 2))
+  act('openFloor', { value: true })
+  assert.ok(!talking(g, 2))
+  act('muted', { seat: 2, value: false })
   assert.ok(talking(g, 2))
 })
 
@@ -635,6 +664,8 @@ test('removing the final suspect does not assign votes to an unrelated guest', (
   assert.ok(closeVote(g, s, g.timer.end))
   assert.equal(g.phase, 'RESULTS')
   act('next')
+  assert.equal(g.phase, 'NIGHT_START')
+  act('next')
   assert.equal(g.phase, 'ESCORT')
   assert.equal(g.players[7].status, 'ALIVE')
 })
@@ -643,6 +674,8 @@ test('introductions do not record actions, escort starts every active night and 
   const { g, s, act } = table()
   g.phase = 'DEAL'
   s.peaceful = false
+  act('next')
+  assert.equal(g.phase, 'NIGHT_START')
   act('next')
   for (const phase of ['ESCORT', 'DON', 'MAFIA', 'SHERIFF', 'DOCTOR']) {
     assert.equal(g.phase, phase)
@@ -686,7 +719,7 @@ test('introductions do not record actions, escort starts every active night and 
   assert.equal(g.phase, 'SHERIFF')
 })
 
-test('only suspect keeps a defence, then receives a host-controlled verdict without a fabricated ballot', () => {
+test('only suspect skips defence, then receives a host-controlled verdict without a fabricated ballot', () => {
   for (const shield of [true, false]) {
     const { g, act } = table()
     g.phase = 'DAY'
@@ -707,12 +740,11 @@ test('only suspect keeps a defence, then receives a host-controlled verdict with
     assert.equal(g.phase, 'BEFORE_DEFENSE')
     assert.equal(g.speaker, 0)
     act('next')
-    assert.equal(g.phase, 'DEFENSE')
+    assert.equal(g.phase, 'EXCLUSION')
     assert.ok(!g.reminder && !g.passed && !g.nominated)
-    assert.equal(g.speaker, 8)
+    assert.equal(g.speaker, 0)
     assert.throws(() => act('immune', { seat: 8, value: true }, 8))
     act('immune', { seat: 8, value: shield })
-    act('next')
     assert.equal(g.phase, 'EXCLUSION')
     assert.equal(g.players[7].status, 'ALIVE')
     assert.throws(() => act('pick', { target: 8 }, 1))
@@ -730,6 +762,8 @@ test('only suspect keeps a defence, then receives a host-controlled verdict with
     assert.ok(g.outcome?.message.includes('№8'))
     act('next')
     assert.equal(g.players[7].immune, undefined)
+    assert.equal(g.phase, 'NIGHT_START')
+    act('next')
     assert.equal(g.phase, 'ESCORT')
     assert.equal(g.ballots, undefined)
   }
@@ -771,6 +805,8 @@ test('ballot closes only at its deadline and keeps the ordered automatic result 
   act('timer', { value: 'add' })
   act('timer', { value: 'reset' })
   assert.equal(g.timer.seconds, 30)
+  assert.ok(!talking(g, 4))
+  act('muted', { seat: 4, value: false })
   assert.ok(talking(g, 4) && !talking(g, 7) && cameraAllowed(g, 4))
   assert.ok(project(g, s, 'broadcast', -1, []).resultsHidden)
   act('resultsVisible', { value: true })
@@ -783,7 +819,7 @@ test('ballot closes only at its deadline and keeps the ordered automatic result 
   assert.throws(() => act('next', { step: resultsStep }), /змінився/)
   assert.ok(!talking(g, 4))
   act('next')
-  assert.equal(g.phase, 'ESCORT')
+  assert.equal(g.phase, 'NIGHT_START')
   assert.equal(g.outcome, undefined)
 })
 
@@ -1127,7 +1163,7 @@ test('host-only withdrawal frees the seat for a new nomination from another spea
   assert.equal(g.phase, 'EXCLUSION')
   act('withdrawNomination', { seat: 5, value: true })
   act('next')
-  assert.equal(g.phase, 'ESCORT')
+  assert.equal(g.phase, 'NIGHT_START')
   assert.equal(g.nominatedBy, undefined)
   g.phase = 'WAKE'
   act('next')
@@ -1231,8 +1267,10 @@ test('sunrise contains only this night’s actual victims and survives a decisiv
   const first = g.sunrise
   assert.throws(() => act('buzz'))
   act('next')
-  act('buzz')
   assert.deepEqual(obs().sunrise, first)
+  act('buzz')
+  assert.ok(obs().buzzAt)
+  assert.equal(obs().sunrise, undefined)
   g.phase = 'WAKE'
   g.night = { MAFIA: { 1: 8, 2: 8 }, MANIAC: { 6: 8 }, DOCTOR: { 4: 8 } }
   act('next')
@@ -1381,7 +1419,10 @@ test('blocked roles retain their phases without actions, including both turns of
       }
     }
     assert.equal(g.phase, 'WAKE')
-    assert.deepEqual(seen, seat === 1 ? ['MAFIA', 'DON'] : [role.toUpperCase()])
+    assert.deepEqual(
+      seen,
+      seat === 1 ? ['MAFIA', 'DON'] : seat === 4 ? ['DOCTOR', 'DOCTOR_CHECK'] : [role.toUpperCase()],
+    )
     act('next')
     assert.equal(g.history?.[seat], undefined)
   }
@@ -1431,4 +1472,47 @@ test('a host can finish MVP with a disconnected seat only once everyone present 
   assert.throws(() => apply(g, s, 1, close, [0, 1]))
   apply(g, s, 0, close, [0, 1])
   assert.equal(g.mvp, 2)
+})
+
+test('doctor checks independently of healing, including eliminated seats, with private results', () => {
+  for (const found of [true, false]) {
+    const { g, s, act } = table()
+    g.players[5].role = 'maniac'
+    g.players[5].status = 'ELIMINATED_VOTE'
+    g.phase = 'DOCTOR'
+    g.meeting = false
+    g.night = { MAFIA: { 1: 8, 2: 8 } }
+    g.nightNumber = 2
+    const doctor = () => project(g, s, 'play', 4, [])
+    act('pick', { target: 8 }, 4)
+    act('confirmTurn')
+    assert.equal(project(g, s, 'host', 0, []).nextNight, 'DOCTOR_CHECK')
+    act('next')
+    assert.equal(g.phase, 'DOCTOR_CHECK')
+    assert.deepEqual(doctor().actions, {})
+    assert.ok(doctor().targets.includes(6) && !doctor().targets.includes(4))
+    const target = found ? 6 : 7
+    act('pick', { target }, 4)
+    assert.throws(() => act('next'))
+    act('confirmTurn')
+    assert.equal(g.phase, 'CHECK')
+    assert.equal(doctor().inspection?.result, found ? 'Маніяк' : 'Не маніяк')
+    assert.equal(project(g, s, 'play', 3, []).inspection, undefined)
+    assert.equal(project(g, { ...s, obsNight: false }, 'broadcast', -1, []).inspection, undefined)
+    assert.equal(project(g, { ...s, obsNight: true }, 'broadcast', -1, []).inspection?.target, target)
+    assert.deepEqual(
+      doctor()
+        .nightMarks.map((x) => x.phase)
+        .sort(),
+      ['DOCTOR', 'DOCTOR_CHECK'],
+    )
+    act('next')
+    assert.equal(g.phase, 'WAKE')
+    act('next')
+    assert.deepEqual(g.sunrise?.victims, [])
+    assert.equal(g.lastHeal, 8)
+    assert.equal(doctor().history.length, 2)
+    assert.equal(doctor().players[5].role, found ? 'maniac' : undefined)
+    assert.deepEqual(project(g, s, 'play', 3, []).nightMarks, [])
+  }
 })

@@ -84,6 +84,7 @@ try {
   act('restoreStatus', 9, 'ELIMINATED_FOULS')
   act('restoreStatus', 10, 'ELIMINATED_DISCONNECT')
   act('restoreStart', undefined, 'MAFIA')
+  act('next')
   const air = await join('', 'broadcast')
   const received = []
   for (const [i, s] of sockets.entries()) s.on('reaction', () => received.push(i))
@@ -169,7 +170,7 @@ try {
   act('obsNight')
   await page.locator('.inspection').waitFor()
   act('next')
-  await page.locator('.air-header strong').filter({ hasText: 'Перевірка Шерифа' }).waitFor()
+  await page.locator('.air-header strong').filter({ hasText: 'Перевірка шерифа' }).waitFor()
   await feed.getByText('№3 · Дію заблоковано').waitFor()
   await page.locator('[data-seat="3"].active-turn').waitFor()
   // The same two night actions and the turn indicator must adapt in both directions.
@@ -202,22 +203,30 @@ try {
   ])
   for (const [actor, target] of [
     [6, 5],
+    [6, 5],
     [5, 6],
   ]) {
     act('next')
     act('pick', actor, undefined, target)
     act('accept', actor, undefined, target)
     act('confirmTurn')
+    if (actor === 6) await page.locator('[data-seat="5"] [data-action="DOCTOR"]').waitFor()
   }
   act('next')
-  await feed.getByText(/Хід лікаря/).waitFor()
+  await feed.getByText(/Лікування/).waitFor()
+  await feed.getByText(/Пошук маніяка/).waitFor()
+  await page.locator('[data-seat="5"] [data-action="DOCTOR_CHECK"][data-state=confirmed]').waitFor()
   await page.locator('.air-header strong').filter({ hasText: 'Підсумки ночі' }).waitFor()
-  assert.equal(await page.locator('[data-seat="5"] .visits [data-action]').count(), 2)
+  assert.equal(await page.locator('[data-seat="5"] .visits [data-action]').count(), 3)
   await shot(page, 'wake-actions')
   await page.evaluate(() => {
     window.exits = []
+    window.started = performance.now()
     document.addEventListener('animationstart', (e) => {
-      if (e.animationName === 'depart') window.exits.push(e.target.closest('[data-seat]').dataset.seat)
+      if (e.animationName === 'depart') {
+        window.delay = performance.now() - window.started
+        window.exits.push(e.target.closest('[data-seat]').dataset.seat)
+      }
     })
   })
   act('next')
@@ -228,6 +237,7 @@ try {
   assert.equal(await page.locator('.obs.night').count(), 0)
   await page.waitForFunction(() => window.exits.length > 0)
   assert.deepEqual(await page.evaluate(() => window.exits), ['6'])
+  assert.ok(await page.evaluate(() => window.delay >= 750))
   const stamp = page.locator('[data-seat="6"] [data-departing]')
   assert.match(await stamp.getAttribute('data-departing'), /№6 · Вбито вночі/)
   assert.equal(await stamp.evaluate((el) => getComputedStyle(el, '::after').animationName), 'exit-seal')

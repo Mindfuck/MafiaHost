@@ -92,15 +92,19 @@ function setSpeaker(g: Game, s: Settings, seat: number) {
     if (pick && !nominationTaken(g, pick.target)) g.nominated = pick.target
     g.dayPicks = g.dayPicks?.filter((x) => x.actor !== seat)
   }
-  player(g, seat).muted = false
   g.speaker = seat
   audit(g, phaseLabel(g))
   const seconds = speechDuration(g.phase, s)
   g.timer = { seconds, end: Date.now() + seconds * 1000 }
 }
 function enter(g: Game, s: Settings, phase: Phase) {
-  if (!['DAWN', 'DAY', 'BUZZ', 'SPEECH', 'GAME_OVER'].includes(phase)) delete g.sunrise
-  if (phase !== 'GAME_OVER') delete g.obsStats
+  if (!['DAWN', 'DAY', 'SPEECH', 'GAME_OVER'].includes(phase)) delete g.sunrise
+  if (phase !== 'GAME_OVER') {
+    delete g.obsStats
+    delete g.obsFinale
+  }
+  if (phase === 'BUZZ') g.buzzAt = Date.now()
+  else delete g.buzzAt
   delete g.interjection
   delete g.nominated
   delete g.reminder
@@ -121,13 +125,9 @@ function enter(g: Game, s: Settings, phase: Phase) {
   if (!['SPEECH', 'BEFORE_DEFENSE', 'DEFENSE'].includes(phase)) delete g.notice
   if (!['BUZZ', 'SPEECH'].includes(phase)) delete g.dayPicks
   delete g.voteQueue
-  if (phase === 'GAME_OVER' || phase === 'BUZZ') {
-    for (const p of g.players) {
-      if (phase === 'GAME_OVER') p.hidden = false
-      if (phase === 'GAME_OVER' || alive(p)) p.muted = false
-    }
-  }
-  if (!g.meeting && phase !== 'DEAL') delete g.dealt
+  // A change of speaker or phase may lift the game's silence, never the host's mute.
+  if (phase === 'GAME_OVER') for (const p of g.players) p.hidden = false
+  if (!g.meeting && phase !== 'DEAL' && phase !== 'NIGHT_START') delete g.dealt
   g.phase = phase
   g.pending = {}
   g.speaker = 0
@@ -233,6 +233,10 @@ function phaseSeats(g: Game, phase = g.phase) {
         alive(p) &&
         (phase === 'VOTE' ||
           (phase === 'MAFIA' && isMob(p.role)) ||
+          // Keep the check after an elimination so the phase order cannot reveal the maniac.
+          (phase === 'DOCTOR_CHECK' &&
+            p.role === 'doctor' &&
+            g.players.some((x) => x.role === 'maniac')) ||
           (nights.includes(phase) && p.role?.toUpperCase() === phase)),
     )
     .map((p) => p.seat)
@@ -240,13 +244,16 @@ function phaseSeats(g: Game, phase = g.phase) {
 export function actors(g: Game, phase = g.phase) {
   return phaseSeats(g, phase).filter((seat) => !blocked(g, seat, phase))
 }
+function isInspection(phase: Phase) {
+  return phase === 'DON' || phase === 'SHERIFF' || phase === 'DOCTOR_CHECK'
+}
 function targets(g: Game, s: Settings, seat: number) {
   const healedSelf =
     g.history?.[seat]?.filter(
       (x) => x.phase === 'DOCTOR' && x.target === seat && x.result === 'Лікування',
     ).length || 0
   const self = s.selfHeal && (!s.selfHealLimit || healedSelf < s.selfHealLimit)
-  const inspect = g.phase === 'DON' || g.phase === 'SHERIFF'
+  const inspect = isInspection(g.phase)
   const choices = g.players
     .filter((p) => alive(p) || (inspect && !!p.role))
     .filter((p) => {
@@ -284,6 +291,7 @@ function winnerOf(g: Game) {
 function finish(g: Game, s: Settings, winner = winnerOf(g)) {
   if (!winner) return false
   g.winner = winner
+  g.obsFinale = true
   enter(g, s, 'GAME_OVER')
   record(g, winner)
   return true
@@ -344,13 +352,17 @@ function inspect(g: Game, phase: Phase, actor: number, target: number) {
   const role = player(g, target).role
   const result = Object.values(g.night.ESCORT || {}).includes(actor)
     ? 'Дію заблоковано'
-    : phase === 'DON'
-      ? role === 'sheriff'
-        ? 'Шериф'
-        : 'Не шериф'
-      : isMob(role)
-        ? 'Мафія'
-        : 'Не мафія'
+    : phase === 'DOCTOR_CHECK'
+      ? role === 'maniac'
+        ? 'Маніяк'
+        : 'Не маніяк'
+      : phase === 'DON'
+        ? role === 'sheriff'
+          ? 'Шериф'
+          : 'Не шериф'
+        : isMob(role)
+          ? 'Мафія'
+          : 'Не мафія'
   const visit = { night: g.nightNumber || g.day, phase, target, result }
   const history = (g.history ??= {})
   ;(history[actor] ??= []).push(visit)
@@ -367,7 +379,7 @@ function resolveNight(g: Game) {
     for (const [seat, target] of Object.entries(g.night[phase] || {})) {
       const actor = +seat
       if (!actors(g, phase).includes(actor) || !target) continue
-      if (phase === 'DON' || phase === 'SHERIFF') {
+      if (isInspection(phase)) {
         // Older checkpoints may be past a check without its result yet.
         if (!history[actor]?.some((x) => x.night === (g.nightNumber || g.day) && x.phase === phase))
           inspect(g, phase, actor, target)
@@ -407,19 +419,21 @@ function startNight(g: Game, s: Settings) {
   delete g.draft
   delete g.nominatedBy
   g.intro = g.phase === 'DEAL'
-  g.meeting = g.intro
+  g.meeting = false
   for (const p of g.players) delete p.immune
   g.nightNumber = (g.nightNumber || 0) + 1
   g.night = {}
   g.duel = []
   g.nominees = []
   g.votes = {}
-  enter(g, s, firstTurn(g))
+  enter(g, s, 'NIGHT_START')
 }
 // Introductions are independent of the action order. The Don also joins the group.
 const meetingOrder: Phase[] = ['ESCORT', 'DON', 'MAFIA', 'SHERIFF', 'DOCTOR', 'MANIAC']
-function firstTurn(g: Game) {
-  return (g.meeting ? meetingOrder : nightTurns).find((phase) => phaseSeats(g, phase).length) ?? 'WAKE'
+function firstTurn(g: Game, introduction = g.meeting) {
+  return (
+    (introduction ? meetingOrder : nightTurns).find((phase) => phaseSeats(g, phase).length) ?? 'WAKE'
+  )
 }
 function meeting(g: Game, s: Settings) {
   // A saved peaceful first night from before introductions is at the mafia meeting.
@@ -580,7 +594,7 @@ function confirmTurn(g: Game, s: Settings, a: Action) {
         ' → ' +
         (target ? '№' + target : target === 0 ? 'без пострілу' : 'немає цілі'),
     )
-    if (target && (phase === 'DON' || phase === 'SHERIFF')) {
+    if (target && isInspection(phase)) {
       g.inspection = inspect(g, phase, participants[0], target)
       enter(g, s, 'CHECK')
       audit(g, 'Перевірка №' + participants[0] + ' → №' + target + ' · ' + g.inspection.result)
@@ -635,6 +649,11 @@ function next(g: Game, s: Settings) {
       return deal(g, s)
     case 'DEAL':
       return startNight(g, s)
+    case 'NIGHT_START': {
+      const phase = firstTurn(g, g.intro)
+      g.meeting = !!g.intro && phase !== 'WAKE'
+      return enter(g, s, phase)
+    }
     case 'DAWN':
       return enter(g, s, 'DAY')
     case 'BUZZ':
@@ -651,7 +670,7 @@ function next(g: Game, s: Settings) {
       return toBallot(g, s)
     }
     case 'BEFORE_DEFENSE':
-      return g.nominees.length ? enter(g, s, 'DEFENSE') : startNight(g, s)
+      return g.nominees.length > 1 ? enter(g, s, 'DEFENSE') : toBallot(g, s)
     case 'DUEL':
       return toBallot(g, s)
     case 'EXCLUSION':
@@ -1028,7 +1047,8 @@ export function apply(
           (val ? ' вимкнено' : ' дозволено') +
           ' для всіх',
       )
-      for (const p of g.players.filter(alive)) p[a.type === 'muteAll' ? 'muted' : 'hidden'] = val
+      for (const p of g.players)
+        if (alive(p) || g.phase === 'GAME_OVER') p[a.type === 'muteAll' ? 'muted' : 'hidden'] = val
       return
     case 'muted':
     case 'hidden':
@@ -1057,8 +1077,13 @@ export function apply(
       check(!['LOBBY', 'DEAL'].includes(g.phase) && typeof val === 'string' && val.length > 0)
       finish(g, s, val)
       break
+    case 'discussion':
+      check(g.phase === 'GAME_OVER')
+      g.obsFinale = false
+      return
     case 'obsStats':
       check(g.phase === 'GAME_OVER' && typeof val === 'boolean')
+      if (val) g.obsFinale = false
       g.obsStats = val
       audit(g, val ? 'Статистику виведено в OBS' : 'Статистику в OBS приховано')
       return
@@ -1216,6 +1241,8 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
       // not whether the person is the Don. That clue stays in private history.
       if (g.history?.[me]?.some((x) => x.target === p.seat && x.result === 'Шериф'))
         return 'sheriff' as const
+      if (g.history?.[me]?.some((x) => x.target === p.seat && x.result === 'Маніяк'))
+        return 'maniac' as const
     }
   }
   const vote = g.phase === 'VOTE',
@@ -1234,10 +1261,14 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
     notice: g.notice,
     turnDone: host || air || g.phase === 'SPEECH' || active.includes(me) ? g.turnDone : undefined,
     resultsHidden: g.resultsHidden,
+    buzzAt: g.buzzAt,
+    obsFinale: finished && user !== 'play' ? g.obsFinale : undefined,
     obsStats: finished && user !== 'play' ? g.obsStats : undefined,
     // Only finalized cards, and only on a broadcast authorized for night reveals.
     dealCards:
-      user === 'broadcast' && s.obsNight && (g.phase === 'DEAL' || meeting(g, s))
+      user === 'broadcast' &&
+      s.obsNight &&
+      (g.phase === 'DEAL' || (g.phase === 'NIGHT_START' && g.intro) || meeting(g, s))
         ? g.dealt?.flatMap(({ seat, at }) => {
             const p = g.players.find((x) => x.seat === seat)
             return p?.role &&
@@ -1313,7 +1344,12 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
     nightMarks: finished ? [] : nightMarks(g, s, user, me),
     dealOptions: host && g.phase === 'DEAL' ? [...new Set(remaining(g, s))] : undefined,
     nextIssue: host ? nextIssue(g, s) : undefined,
-    nextNight: host && nights.includes(g.phase) ? following(g) : undefined,
+    nextNight:
+      host && nights.includes(g.phase)
+        ? g.phase === 'NIGHT_START'
+          ? firstTurn(g, g.intro)
+          : following(g)
+        : undefined,
     nightSummary:
       (host || air) && g.phase === 'WAKE'
         ? nightTurns.flatMap((phase) =>

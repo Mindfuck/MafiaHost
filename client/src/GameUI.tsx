@@ -320,9 +320,17 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
       </section>
     )
   }
+  if (v.phase === 'BUZZ')
+    return v.buzzAt && now < v.buzzAt + 3600 ? (
+      <section className="announcement buzz-announcement" role="status" key={v.buzzAt}>
+        <span>
+          <small>Ведучий надав час на балаган</small>60 секунд
+        </span>
+      </section>
+    ) : null
   if (morning) return <MorningReport v={v} />
   // The public result replaces the generic daybreak transition.
-  if (v.sunrise && ['DAWN', 'DAY', 'BUZZ'].includes(v.phase)) return null
+  if (v.sunrise && ['DAWN', 'DAY'].includes(v.phase)) return null
   if (v.phase === 'CHECK' && v.inspection) {
     const x = v.inspection
     return (
@@ -348,7 +356,11 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
   )
     return null
   const role =
-    v.user === 'play' && v.meeting && entry.change && v.players.find((p) => p.seat === v.me)?.role
+    v.user === 'play' &&
+    v.phase === 'NIGHT_START' &&
+    v.intro &&
+    entry.change &&
+    v.players.find((p) => p.seat === v.me)?.role
   const period = entry.change
     ? dark
       ? 'Настає ніч ' + (v.nightNumber || v.day)
@@ -375,21 +387,27 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
   )
 }
 
-export function Finale({ v }: { v: View }) {
-  const [open, set] = useState(true)
+export function Finale({ v, act }: { v: View; act: Act }) {
+  const [localOpen, set] = useState(true)
+  const obs = v.user === 'broadcast'
+  const open = v.user === 'play' ? localOpen : v.obsFinale !== false && !v.obsStats
+  const dismiss = () => {
+    if (v.user === 'host') act('discussion')
+    else if (!obs) set(false)
+  }
   useEffect(() => {
-    if (!open) return
+    if (!open || obs) return
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') set(false)
+      if (e.key === 'Escape') dismiss()
     }
     window.addEventListener('keydown', key)
     return () => {
       window.removeEventListener('keydown', key)
     }
-  }, [open])
+  }, [open, obs, act])
   if (!open) return null
   return (
-    <div className="cover finale" onClick={() => set(false)}>
+    <div className="cover finale" onClick={dismiss}>
       <section
         className={'box victor ' + (v.settings.effects ? 'animate' : '')}
         role="dialog"
@@ -414,10 +432,12 @@ export function Finale({ v }: { v: View }) {
               </div>
             ))}
         </div>
-        <button autoFocus onClick={() => set(false)}>
-          <X />
-          До обговорення
-        </button>
+        {!obs && (
+          <button autoFocus onClick={dismiss}>
+            <X />
+            До обговорення
+          </button>
+        )}
       </section>
     </div>
   )

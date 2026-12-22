@@ -221,6 +221,8 @@ try {
   await until(() => h.state.phase === 'RESULTS')
   assert.equal(h.state.players[1].status, 'ELIMINATED_VOTE')
   act('next')
+  await until(() => h.state.phase === 'NIGHT_START')
+  act('next')
   await until(() => h.state.phase === 'MAFIA')
   console.log('Interrupted ballot counted once, undo and redo retain the outcome')
 } finally {

@@ -211,6 +211,12 @@ function Choice({
   if (!nomination && (!v.actors.length || (!host && !v.actors.includes(v.me)))) return null
   if (host && !nomination && !day && !v.targetsByActor) return null
   const proposed = v.pending[v.me]
+  const pending = nomination ? undefined : v.pending[actor]
+  const selection = nomination ? v.nominated : (pending ?? v.actions[actor])
+  const previous =
+    pending !== undefined && v.actions[actor] !== undefined && pending !== v.actions[actor] ? (
+      <small data-private>Попередній вибір · {label(v.actions[actor])}</small>
+    ) : null
   const showAgreement = !day && !nomination && v.phase === 'MAFIA' && v.actors.length > 1
   const overview = (
     <div className="decision-list" data-private>
@@ -227,7 +233,7 @@ function Choice({
         {showAgreement && overview}
         {proposed !== undefined ? (
           <div className="row wrapline proposal" data-private>
-            Ведучий пропонує · {label(proposed)}
+            Ведучий пропонує · {label(proposed)} {previous}
             <button onClick={() => act('accept', { target: proposed })}>Підтвердити</button>
             <button onClick={() => act('cancel', { target: proposed })}>Скасувати</button>
           </div>
@@ -269,6 +275,7 @@ function Choice({
             ))}
           </Select>
         )}
+        {previous}
         {targets.map((n) => (
           <button
             key={n}
@@ -276,14 +283,8 @@ function Choice({
             title={
               nomination && nominationTaken(v, n) ? '№' + n + ' уже виставляли сьогодні' : undefined
             }
-            aria-pressed={
-              nomination ? v.nominated === n : v.actions[actor] === n || v.pending[actor] === n
-            }
-            className={
-              (nomination ? v.nominated === n : v.actions[actor] === n || v.pending[actor] === n)
-                ? 'chosen'
-                : ''
-            }
+            aria-pressed={selection === n}
+            className={selection !== n ? '' : pending !== undefined ? 'pending-choice' : 'chosen'}
             onClick={() =>
               nomination ? act('nominate', { target: n }) : act('pick', { seat: actor, target: n })
             }
@@ -340,7 +341,11 @@ function nextLabel(v: View) {
     return v.nominated ? 'Підтвердити виставлення №' + v.nominated : 'Підтвердити без виставлення'
   }
   if (v.phase === 'BEFORE_DEFENSE')
-    return v.nominees.length ? 'Самозахист гравця №' + v.nominees[0] : 'Почати ніч'
+    return v.nominees.length > 1
+      ? 'Самозахист гравця №' + v.nominees[0]
+      : v.nominees.length
+        ? 'До виключення №' + v.nominees[0]
+        : 'Почати ніч'
   if (v.phase === 'DECIDE') {
     if (!v.nominees.length) return 'Почати ніч'
     if (v.nominees.length === 1) return 'До виключення №' + v.nominees[0]
@@ -369,6 +374,7 @@ function nextLabel(v: View) {
       : v.outcome?.tie && v.duel.length > 1
         ? 'Почати перестрілку'
         : 'Почати ніч'
+  if (v.phase === 'NIGHT_START' && v.intro && v.nextNight !== 'WAKE') return 'Почати знайомство'
   if (v.meeting)
     return v.nextNight
       ? 'Далі → ' + introductions[v.nextNight]
@@ -391,6 +397,8 @@ function nextLabel(v: View) {
     return v.nominees.length === 1 ? 'До виключення №' + v.nominees[0] : 'Перейти до рішення'
   }
   if (v.phase === 'WAKE') return 'Розбудити місто'
+  if (v.nextNight === 'DOCTOR_CHECK') return 'Перейти до пошуку маніяка'
+  if (v.nextNight === 'WAKE') return 'Завершити ніч'
   if (nights.includes(v.phase))
     return v.nextNight ? 'Перейти до ходу ' + nightNames[v.nextNight] : 'Завершити ніч'
   return names[v.phase as keyof typeof names] || 'Наступна фаза'
@@ -1246,9 +1254,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
     : v.phase === 'DUEL'
       ? 'Лише дуелянти'
       : 'Лише промовець'
-  const activePlayers = v.players.filter((p) => p.seat && alive(p))
-  const blockedMedia = (me?.muted || me?.hidden) && v.broadcasting
-  const myMic = !!inputs.audio.track
+  const activePlayers = v.players.filter((p) => p.seat && (final || alive(p)))
+  const myMic = !!inputs.audio.track && !!v.publishing?.mic && devices.mic
   const myCam = !!inputs.video.track
   const sound = (
     <div className="sound-mixer">
@@ -1445,7 +1452,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
           </div>
         </div>
       )}
-      {final && !obs && !morning && <Finale v={v} />}
+      {final && !morning && <Finale v={v} act={act} />}
       {final && <MvpAnnouncement v={v} now={Math.max(now, v.serverTime)} />}
       {obs && <DealReveal v={v} now={now} />}
       {!(obs && v.meeting && v.settings.obsNight) && (
@@ -1581,32 +1588,17 @@ export default function Table({ id, user }: { id: string; user: User }) {
               після вибуття.
             </small>
           )}
-          {(me?.muted || me?.hidden) && (
-            <small>
-              Ведучий вимкнув{' '}
-              {[me.muted && 'мікрофон', me.hidden && 'камеру'].filter(Boolean).join(' і ')}.
-            </small>
-          )}
-          {((me?.muted && !v.publishing?.mic) || (me?.hidden && !v.publishing?.camera)) && (
-            <small>
-              Після дозволу ведучого{' '}
-              {[
-                me?.muted &&
-                  !v.publishing?.mic &&
-                  'мікрофон ' + (devices.mic ? 'увімкнеться' : 'залишиться вимкненим'),
-                me?.hidden &&
-                  !v.publishing?.camera &&
-                  'камера ' + (devices.cam ? 'увімкнеться' : 'залишиться вимкненою'),
-              ]
-                .filter(Boolean)
-                .join(', ')}
-              .
-            </small>
-          )}
-          {blockedMedia && (
-            <small className="warn">
-              Блокування діє лише за столом. Увімкнені пристрої доступні в OBS. Для повного вимкнення
-              скористайтеся своїми кнопками.
+          {me && (!me.mic || me.hidden) && (
+            <small className="warn" id="mic-restriction" role="status">
+              {(me.muted || me.hidden) && (
+                <>
+                  Ведучий вимкнув{' '}
+                  {[me.muted && 'мікрофон', me.hidden && 'камеру'].filter(Boolean).join(' і ')}.{' '}
+                </>
+              )}
+              {!me.muted && !me.mic && 'Мікрофон вимкнено за правилами гри. '}
+              {!me.mic && v.publishing?.mic && 'Кнопка мікрофона керує лише звуком в OBS. '}
+              {me.hidden && v.publishing?.camera && 'Ваша ввімкнена камера доступна в OBS.'}
             </small>
           )}
           {host && v.blockedActors.length > 0 && (
@@ -1622,9 +1614,11 @@ export default function Table({ id, user }: { id: string; user: User }) {
           )}
           {v.phase === 'BEFORE_DEFENSE' && (
             <div className="decision-list">
-              {v.nominees.length
-                ? 'Порядок самозахисту · №' + v.nominees.join(' → №')
-                : 'Підозрюваних немає'}
+              {v.nominees.length === 1
+                ? 'Єдиний підозрюваний · №' + v.nominees[0] + ' · Без самозахисту й голосування'
+                : v.nominees.length
+                  ? 'Порядок самозахисту · №' + v.nominees.join(' → №')
+                  : 'Підозрюваних немає'}
             </div>
           )}
           {host && v.nightSummary && (
@@ -1667,8 +1661,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
             <button
               title="Мікрофон"
               aria-pressed={myMic}
-              className={inputs.audio.track ? '' : 'off'}
-              disabled={!v.publishing?.mic && !(me?.muted && alive(me))}
+              className={myMic ? '' : 'off'}
+              disabled={!v.publishing?.mic}
+              aria-describedby={me && !me.mic ? 'mic-restriction' : undefined}
               onClick={() =>
                 inputs.audio.error ? inputs.audio.retry() : edit({ ...devices, mic: !devices.mic })
               }
@@ -1964,16 +1959,18 @@ export default function Table({ id, user }: { id: string; user: User }) {
               host ? (
                 <>
                   <p>
-                    Кнопки на картках і групові кнопки керують пристроями за столом. В OBS залишаються
-                    дозволені фазою потоки активних гравців, які вони ввімкнули самі.
+                    Вимкнений вами мікрофон залишається заблокованим до вашого дозволу, навіть під час
+                    промови, балагану й після фіналу. Стрімер сам керує своїм голосом в OBS. Якщо ви
+                    приховаєте камеру живого гравця за столом, вона залишиться в ефірі.
                   </p>
                   <p>
                     Під час промови кнопка з бульбашкою на картці дає слово до кінця ходу. «Дати слово
                     всім» діє на промовах, захисті, перестрілці й голосуванні до повторного натискання.
                     Підтвердьте вибір або відсутність підозри окремою кнопкою. Потім передайте слово. До
                     голосування можна зняти підозру на картці. Під час промов цього гравця можна
-                    виставити знову. Натисніть «Завершити промови», перевірте порядок підозрюваних і
-                    надайте слово першому. Після самозахисту дайте час на рішення і запустіть
+                    виставити знову. Натисніть «Завершити промови». Якщо підозрюваний один, перейдіть до
+                    рішення про виключення без самозахисту й голосування. Якщо їх кілька, дайте кожному
+                    30 секунд на самозахист у порядку виставлення. Далі дайте час на рішення й запустіть
                     голосування. Після завершення таймера сервер зарахує пропущені голоси останньому
                     виставленому. «Повернутись до столу» закриває результати на пульті й в OBS. Надайте
                     заголосованому гравцю 30 секунд на прощальну промову, а потім натисніть «Виключити
@@ -1982,11 +1979,14 @@ export default function Table({ id, user }: { id: string; user: User }) {
                   </p>
                   <p>
                     Відкрийте меню картки, щоб змінити фоли, статус або надати імунітет до ночі. Уночі
-                    натисніть картку, щоб запропонувати ціль. Меню гравця відкривається правою кнопкою
-                    або довгим дотиком. Підтвердьте нічний вибір, потім почніть наступний хід. Якщо
-                    спокусниця заблокувала єдиного учасника ходу, переходьте далі без підтвердження. Усі
-                    дії є в журналі між стрілками. Завершіть ніч, звірте підсумки й натисніть «Розбудити
-                    місто», щоб перейти до дня.
+                    спершу зачекайте, поки місто засне. Натисніть «Почати знайомство» у першу ніч або
+                    перейдіть до першого ходу в наступні ночі. Натисніть картку, щоб запропонувати ціль.
+                    Пунктир позначає пропозицію, суцільна рамка — прийнятий вибір. Меню гравця
+                    відкривається правою кнопкою або довгим дотиком. Підтвердьте нічний вибір, потім
+                    почніть наступний хід. Якщо спокусниця заблокувала єдиного учасника ходу, переходьте
+                    далі без підтвердження. Усі дії є в журналі між стрілками. Завершіть ніч, звірте
+                    підсумки й натисніть «Розбудити місто», щоб перейти до дня. У фіналі «До обговорення»
+                    закриває банер перемоги на пульті й в OBS.
                   </p>
                   <p>
                     Space — таймер · N — далі · Ctrl + Z / Y — скасувати / повторити · 1–9, 0 та Alt +
@@ -1998,9 +1998,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
                   За промову можна виставити одного гравця. Змініть номер або скасуйте необов’язкове
                   виставлення до підтвердження ведучим. Номер біля підозри показує, хто її висунув. Мітки
                   з оком підтверджені й захищені від зміни. Натисніть мітку на картці, щоб обрати
-                  приватну позначку. Для нічного вибору натисніть саму картку. Живі гравці можуть
-                  натиснути «Заявити». Удень заяви бачать усі, вночі вони доступні лише живим мафіозі та
-                  Дону.
+                  приватну позначку. Щоб обрати ціль уночі, натисніть картку або номер. Пропозицію
+                  ведучого можна підтвердити або відхилити. Якщо мікрофон заблоковано, причина з’явиться
+                  біля кнопок. Живі гравці можуть натиснути «Заявити». Удень заяви бачать усі, вночі вони
+                  доступні лише живим мафіозі та Дону після початку знайомства або нічних ходів.
                 </p>
               )
             ) : dialog === 'role' ? (

@@ -128,13 +128,24 @@ try {
   await panel.locator('[data-seat="1"]').click({ button: 'right' })
   await panel.getByLabel('Обміняти карти').selectOption('2')
   await panel.getByText(/Перша ніч/).click()
+  await panel.locator('.phase').getByText('Місто засинає').waitFor()
+  assert.equal(await panel.locator('.active-turn,.options').count(), 0)
+  await panel.getByText('Почати знайомство', { exact: true }).click()
   await panel.getByText(/Далі → Знайомство з мафією/).click()
   await panel.getByText(/Далі → Знайомство з шерифом/).click()
   await panel.getByText('Почати день').click()
-  await panel.getByText('Балаган · 60 с').click()
-  await guest.locator('.phase').getByText('Балаган').waitFor()
   await guest.locator('.morning-report').getByText('Ніч минула без втрат').waitFor()
   await shot(guest, 'peace-phone')
+  const obs = await open(links.broadcast, 1920, 1080)
+  await obs.locator('.air-header').waitFor()
+  await panel.getByText('Балаган · 60 с').click()
+  await guest.locator('.phase').getByText('Балаган').waitFor()
+  await Promise.all(
+    [guest, panel, obs].map((p) =>
+      p.locator('.buzz-announcement').getByText('Ведучий надав час на балаган').waitFor(),
+    ),
+  )
+  await shot(obs, 'obs-buzz')
   await guest.getByRole('button', { name: 'Мітка №1' }).click()
   await shot(guest, 'marks')
   assert.ok(
@@ -181,7 +192,6 @@ try {
   assert.equal(await panel.locator('.cancel-nomination').count(), 0)
   await panel.getByText('Підтвердити виставлення №3').click()
   await panel.getByText('Надати слово гравцю №2').click()
-  const obs = await open(links.broadcast, 1920, 1080)
   await obs.locator('[data-seat="3"] .suspicion').filter({ hasText: '№1' }).waitFor()
   await guest.locator('[data-seat="3"]').click()
   await guest.getByText(/№3 уже виставляли/).waitFor()
@@ -324,7 +334,13 @@ try {
   }
   await panel.locator('.victor').waitFor()
   await shot(panel, 'final')
+  await obs.locator('.victor').waitFor()
+  assert.equal(
+    await obs.locator('.victor h1').textContent(),
+    await panel.locator('.victor h1').textContent(),
+  )
   await panel.getByText('До обговорення').click()
+  await obs.locator('.victor').waitFor({ state: 'hidden' })
   if (!ended) await guest.getByText('До обговорення').click()
   await panel.getByText('Нова гра', { exact: true }).waitFor()
   await shot(panel, 'host-finale')

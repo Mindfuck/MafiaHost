@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import {
   BadgeX,
   Eye,
@@ -102,6 +102,7 @@ export function Art({ role, seat, v }: { role?: Role; seat: number; v: View }) {
 type Person = View['players'][number]
 const nightIcons = {
   DOCTOR: [HeartPulse, 'Лікування'],
+  DOCTOR_CHECK: [ScanEye, 'Пошук маніяка'],
   ESCORT: [Ban, 'Блокування'],
   MAFIA: [Crosshair, 'Постріл'],
   DON: [Search, 'Дон'],
@@ -198,9 +199,15 @@ function knownRole(v: View, p: Person) {
   if (v.user !== 'play' || !p.seat || p.seat === v.me || v.phase === 'GAME_OVER') return
   if (p.role) return p.role
   const known = v.history.find(
-    (x) => x.target === p.seat && (x.result === 'Мафія' || x.result === 'Шериф'),
+    (x) => x.target === p.seat && ['Мафія', 'Шериф', 'Маніяк'].includes(x.result),
   )
-  return known?.result === 'Мафія' ? 'mafia' : known?.result === 'Шериф' ? 'sheriff' : undefined
+  return known?.result === 'Мафія'
+    ? 'mafia'
+    : known?.result === 'Шериф'
+      ? 'sheriff'
+      : known?.result === 'Маніяк'
+        ? 'maniac'
+        : undefined
 }
 
 function Suspicion({ v, seat, act }: { v: View; seat: number; act: Act }) {
@@ -348,7 +355,11 @@ function Tile({
   const movable = director && !host && (v.phase === 'LOBBY' || v.draft?.includes(p.seat))
   const own = v.players.find((x) => x.seat === v.me)
   const visits = v.history.filter((x) => x.target === p.seat)
-  const negative = visits.find((x) => x.result === 'Не шериф' || x.result === 'Не мафія')
+  const negative = visits.find((x) => ['Не шериф', 'Не мафія', 'Не маніяк'].includes(x.result))
+  const negativeRole =
+    negative?.phase === 'DON' ? 'sheriff' : negative?.phase === 'DOCTOR_CHECK' ? 'maniac' : 'mafia'
+  const reduceMotion = useReducedMotion()
+  const animate = v.settings.effects && !reduceMotion
   const reveal = obs && onAirRoles(v.phase, v.settings) && p.role
   const frameRole = known ?? p.role ?? (notes && mark && mark in roles ? (mark as Role) : undefined)
   const selectable = pick || (nominate && !nominationTaken(v, p.seat)) || tieBreak
@@ -366,8 +377,9 @@ function Tile({
   return (
     <motion.div
       style={{ gridColumn: 'span ' + span }}
-      layout={v.settings.effects && !out}
-      transition={{ duration: 0.38 }}
+      layout={animate}
+      layoutId={animate ? 'seat-' + p.seat : undefined}
+      transition={{ layout: { duration: cameraMs / 1000, ease: [0.28, 0.64, 0.24, 1] } }}
       data-seat={p.seat}
       data-role={frameRole}
       className={[
@@ -572,11 +584,11 @@ function Tile({
                   <span
                     className="negative-clue"
                     data-private
-                    data-role={negative.phase === 'DON' ? 'sheriff' : 'mafia'}
+                    data-role={negativeRole}
                     title={'Ніч ' + negative.night + ' · ' + negative.result}
                     aria-label={negative.result}
                   >
-                    <SymbolForRole role={negative.phase === 'DON' ? 'sheriff' : 'mafia'} />
+                    <SymbolForRole role={negativeRole} />
                   </span>
                 )}
                 <Visits marks={v.nightMarks.filter((x) => x.target === p.seat)} />
@@ -695,6 +707,7 @@ function Matrix({ people, render }: { people: Slot[]; render: (p: Slot, span: nu
     </div>
   )
 }
+const cameraMs = 740
 export function Grid({
   v,
   room,
@@ -712,20 +725,24 @@ export function Grid({
   who: number
   choose: (seat: number) => void
 }) {
-  // Trigger the animation on the current element exactly once. A focus
-  // change may remount the tile while the original animation is running.
+  // A focus change may move a player to a different matrix. Find the new
+  // element after the layout transition, without restarting on socket ticks.
   const stage = useRef<HTMLDivElement>(null)
   const previous = useRef(v.players)
+  const departures = useRef(new Map<number, string>())
+  const reduceMotion = useReducedMotion()
+  const effects = v.settings.effects && !reduceMotion && v.phase !== 'GAME_OVER' && v.phase !== 'LOBBY'
+  const arrangement = v.players.map((p) => p.seat + (alive(p) ? '+' : '-')).join()
   useLayoutEffect(() => {
     const old = previous.current
     previous.current = v.players
-    if (!v.settings.effects || v.phase === 'GAME_OVER' || v.phase === 'LOBBY') return
+    if (!effects) return departures.current.clear()
     for (const p of v.players) {
-      if (alive(p) || !old.some((o) => o.seat === p.seat && alive(o))) continue
-      const exit = stage.current?.querySelector('[data-seat="' + p.seat + '"] :is(.farewell, .on-air)')
-      exit?.setAttribute('data-departing', '№' + p.seat + ' · ' + statuses[p.status])
+      if (alive(p)) departures.current.delete(p.seat)
+      else if (old.some((o) => o.seat === p.seat && alive(o)))
+        departures.current.set(p.seat, '№' + p.seat + ' · ' + statuses[p.status])
     }
-  }, [v.players, v.settings.effects, v.phase])
+  }, [v.players, effects])
   const { hover, gestures } = useSeatDrag(v, act)
   const [markAt, openMark] = useState(0)
   const selected = v.players.find((p) => p.seat === markAt && alive(p))
@@ -822,6 +839,28 @@ export function Grid({
     return () => query.removeEventListener('change', update)
   }, [])
   const packed = large && (wideScreen || v.user === 'broadcast')
+  useLayoutEffect(() => {
+    if (!effects || !departures.current.size) return
+    let timer: number
+    const show = () => {
+      for (const [seat, label] of departures.current) {
+        const exit = stage.current?.querySelector('[data-seat="' + seat + '"] :is(.farewell, .on-air)')
+        exit?.setAttribute('data-departing', label)
+      }
+      departures.current.clear()
+    }
+    const schedule = () => {
+      clearTimeout(timer)
+      timer = window.setTimeout(show, cameraMs + 120)
+    }
+    const resize = new ResizeObserver(schedule)
+    if (stage.current) resize.observe(stage.current)
+    schedule()
+    return () => {
+      clearTimeout(timer)
+      resize.disconnect()
+    }
+  }, [arrangement, v.phase, v.speaker, packed, effects])
   if (v.user === 'broadcast' && v.settings.obsNight && v.meeting && v.actors.length)
     return <Introduction key={v.phase} v={v} tile={tile} />
   return (
@@ -902,7 +941,7 @@ function Introduction({ v, tile }: { v: View; tile: (person: Slot, span: number)
   const player = v.players.find((p) => p.seat === v.actors[index % count])!
   const host = v.players.find((p) => !p.seat)!
   return (
-    <div className="stage introduction">
+    <div className={'stage introduction' + (v.settings.effects ? ' animate' : '')}>
       {tile(player, 1)}
       {player.role && <Portrait key={player.seat} v={v} seat={player.seat} role={player.role} />}
       {tile(host, 1)}

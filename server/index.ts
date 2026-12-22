@@ -690,6 +690,8 @@ io.on('connection', (sock) => {
         if (a.seat && revokedSeats(r).includes(a.seat)) check(false, 'Цього гравця вже виключено')
         const g = structuredClone(r.game),
           settings = { ...r.settings }
+        const displayOnly =
+          a.type === 'resultsVisible' || a.type === 'discussion' || a.type === 'obsStats'
         const privateVote = a.type === 'mvp' || a.type === 'closeMvp'
         apply(
           g,
@@ -702,10 +704,9 @@ io.on('connection', (sock) => {
         if (r.game.phase === 'DEAL' && g.phase !== 'DEAL') r.past = []
         // A timed ballot is a single undo step. Undo returns to deliberation,
         // never to a partially counted ballot with an expired deadline.
-        else if (!privateVote && r.game.phase !== 'VOTE' && a.type !== 'resultsVisible')
-          r.past.push(snapshot(r))
+        else if (!privateVote && r.game.phase !== 'VOTE' && !displayOnly) r.past.push(snapshot(r))
         if (r.past.length > 100) r.past.shift()
-        if (a.type !== 'resultsVisible') r.future = []
+        if (!displayOnly) r.future = []
         r.game = g
         r.settings = settings
         if (g.phase !== 'LOBBY') r.locked = true

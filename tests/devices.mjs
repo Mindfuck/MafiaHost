@@ -221,13 +221,21 @@ try {
   await playing(obs)
   await host.getByTitle('Вимкнути всі камери за столом').click()
   await host.getByTitle('Вимкнути всі мікрофони за столом').click()
-  await player.getByText(/Блокування діє лише за столом/).waitFor()
+  await player
+    .locator('#mic-restriction')
+    .filter({ hasText: /Ведучий вимкнув мікрофон і камеру/ })
+    .waitFor()
+  assert.ok(await player.getByTitle('Мікрофон', { exact: true }).isDisabled())
   await host.waitForFunction(
     () =>
       !document.querySelector('[data-seat="1"] video') &&
       ![...document.querySelectorAll('.table > audio')].some((a) => a.srcObject?.active),
   )
-  await playing(obs)
+  await obs.waitForFunction(
+    () =>
+      document.querySelector('[data-seat="1"] video')?.videoWidth > 0 &&
+      !document.querySelector('.table > audio[data-peer="1"]'),
+  )
   await host.getByTitle('Дозволити всі камери за столом').click()
   await host.getByTitle('Дозволити всі мікрофони за столом').click()
   await playing(host)

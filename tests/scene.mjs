@@ -205,6 +205,7 @@ try {
   assert.match(await obs.locator('.brand img').getAttribute('src'), /lebiga/)
   for (const phase of [
     'Роздача ролей',
+    'Місто засинає',
     'Знайомство з Доном',
     'Знайомство з мафією',
     'Знайомство з шерифом',
@@ -213,22 +214,25 @@ try {
   ]) {
     act('next')
     await obs.locator('.air-header strong').filter({ hasText: phase }).waitFor()
-    if (phase.startsWith('Знайомство')) {
+    if (phase === 'Місто засинає') {
+      assert.equal(await obs.locator('.active-turn,.introduction,.night-feed').count(), 0)
+      await obs.locator('.deal-reveal').waitFor()
+      assert.equal(await obs.locator('.deal-reveal article').count(), 4)
+      const atlas = await obs
+        .locator('.deal-reveal .art')
+        .first()
+        .evaluate(async (el) => {
+          const img = new Image()
+          img.src = getComputedStyle(el).backgroundImage.split('"')[1]
+          await img.decode()
+          return img.src
+        })
+      assert.match(atlas, /lebiga\/roles.png/)
+      await shot(obs, 'obs-dealt')
+      await obs.locator('.deal-reveal').waitFor({ state: 'hidden' })
+    } else if (phase.startsWith('Знайомство')) {
       if (phase.endsWith('Доном')) {
-        await obs.locator('.deal-reveal').waitFor()
-        assert.equal(await obs.locator('.deal-reveal article').count(), 4)
-        const atlas = await obs
-          .locator('.deal-reveal .art')
-          .first()
-          .evaluate(async (el) => {
-            const img = new Image()
-            img.src = getComputedStyle(el).backgroundImage.split('"')[1]
-            await img.decode()
-            return img.src
-          })
-        assert.match(atlas, /lebiga\/roles.png/)
-        await shot(obs, 'obs-dealt')
-        await obs.locator('.deal-reveal').waitFor({ state: 'hidden' })
+        await obs.waitForTimeout(920)
         await shot(obs, 'obs-meeting')
       }
       assert.equal(await obs.locator('.tile.identity').count(), 1)
@@ -255,7 +259,7 @@ try {
   await obs.locator('.deal-reveal [data-role="don"]').waitFor()
   assert.equal(await obs.locator('.deal-reveal article').count(), 1)
   command('dealRest')
-  for (let i = 0; i < 4; i++) command('next')
+  for (let i = 0; i < 5; i++) command('next')
   await obs.locator('.air-header strong').filter({ hasText: 'Обговорення' }).waitFor()
   assert.equal(await obs.locator('.deal-reveal').count(), 0)
   for (const [i, guest] of table.entries())
@@ -279,6 +283,13 @@ try {
   await shot(obs, 'obs-15-results')
   command('theme', { value: 'lebiga' })
   command('winner', { value: 'Перемога міста' })
+  await obs.locator('.victor').waitFor()
+  await obs.waitForTimeout(900)
+  assert.equal(await obs.locator('.victor .final-roster > div').count(), 15)
+  assert.ok(await obs.locator('.victor').evaluate((e) => e.scrollHeight <= e.clientHeight + 1))
+  await shot(obs, 'obs-winner')
+  command('discussion')
+  await obs.locator('.victor').waitFor({ state: 'hidden' })
   await obs.locator('.final-seat').first().waitFor()
   assert.equal(await obs.locator('.final-status').count(), 15)
   assert.equal(await obs.locator('.final-seat .caption em[data-role]').count(), 15)

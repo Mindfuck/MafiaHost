@@ -36,8 +36,10 @@ export const phases = {
   DUEL: 'Перестрілка',
   MAFIA: 'Хід мафії',
   DON: 'Перевірка Дона',
-  SHERIFF: 'Перевірка Шерифа',
-  DOCTOR: 'Хід лікаря',
+  NIGHT_START: 'Місто засинає',
+  SHERIFF: 'Перевірка шерифа',
+  DOCTOR: 'Лікування',
+  DOCTOR_CHECK: 'Пошук маніяка',
   MANIAC: 'Хід маніяка',
   ESCORT: 'Хід спокусниці',
   CHECK: 'Результат перевірки',
@@ -48,8 +50,16 @@ export const phases = {
 }
 export type Phase = keyof typeof phases
 // Resolve a possible block before revealing a private inspection.
-export const nightTurns: Phase[] = ['ESCORT', 'MAFIA', 'DON', 'SHERIFF', 'DOCTOR', 'MANIAC']
-export const nights: Phase[] = [...nightTurns, 'CHECK']
+export const nightTurns: Phase[] = [
+  'ESCORT',
+  'MAFIA',
+  'DON',
+  'SHERIFF',
+  'DOCTOR',
+  'DOCTOR_CHECK',
+  'MANIAC',
+]
+export const nights: Phase[] = ['NIGHT_START', ...nightTurns, 'CHECK']
 export const introductions: Partial<Record<Phase, string>> = {
   ESCORT: 'Знайомство зі спокусницею',
   MAFIA: 'Знайомство з мафією',
@@ -140,7 +150,7 @@ export function canReact(phase: Phase, player?: Player) {
   return (
     !!player?.seat &&
     alive(player) &&
-    (reactionPhase(phase) || (nights.includes(phase) && isMob(player.role)))
+    (reactionPhase(phase) || (phase !== 'NIGHT_START' && nights.includes(phase) && isMob(player.role)))
   )
 }
 export const opinions = {
@@ -264,6 +274,8 @@ export interface NightStep {
 }
 export interface Game {
   obsStats?: boolean
+  obsFinale?: boolean
+  buzzAt?: number
   resultsHidden?: boolean
   turnDone?: boolean
   notice?: { actor: number; target: number; at: number }
@@ -445,7 +457,7 @@ export function talking(g: Game, seat: number, broadcast = false) {
   const p = g.players.find((x) => x.seat === seat)
   if (!p) return false
   if (broadcast && seat === g.streamer) return true
-  if (p.muted && (!broadcast || !alive(p))) return false
+  if (p.muted) return false
   if (g.phase === 'GAME_OVER') return true
   if (!alive(p) || nights.includes(g.phase) || g.phase === 'DEAL') return false
   if (floorControl(g.phase)) return !!g.openFloor || g.interjection === seat || hasFloor(g, seat)

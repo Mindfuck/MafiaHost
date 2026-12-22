@@ -91,6 +91,9 @@ try {
   assert.equal(await clients[1].locator('.role-badge').count(), 0)
   assert.equal(await broadcast.locator('.bar,.ticker,.lower').count(), 0)
   await panel.getByText('Перша ніч').click()
+  await panel.locator('.phase').getByText('Місто засинає').waitFor()
+  assert.equal(await panel.locator('.active-turn,.options').count(), 0)
+  await panel.getByText('Почати знайомство', { exact: true }).click()
   await Promise.all(
     clients.map((c, i) =>
       c.waitForFunction(

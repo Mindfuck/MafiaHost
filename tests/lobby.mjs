@@ -98,6 +98,7 @@ try {
   host.emit('act', { type: 'lock', value: false })
   assert.ok(await refused)
   await reaction(back.socket, /живі гравці вдень/)
+  await act({ type: 'next' }, (v) => v.phase === 'NIGHT_START' && !v.meeting)
   await act({ type: 'next' }, (v) => v.phase === 'DON')
   await reaction(back.socket, /живі гравці вдень/)
   await act({ type: 'next' }, (v) => v.phase === 'MAFIA' && v.meeting)
