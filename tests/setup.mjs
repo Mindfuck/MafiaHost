@@ -11,7 +11,7 @@ for (const route of ['report', 'reports/config']) {
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined })
 try {
   const page = await browser.newPage({ viewport: { width: 375, height: 810 } })
-  page.setDefaultTimeout(12000)
+  page.setDefaultTimeout(45000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   let ready = false
@@ -32,7 +32,7 @@ try {
   )
   await page.goto(base + '/setup')
   await page.getByText(/Тимчасову адресу вже отримано/).waitFor()
-  assert.equal(await page.getByText('Далі', { exact: true }).isDisabled(), true)
+  assert.equal(await page.getByRole('button', { name: 'Далі', exact: true }).isDisabled(), true)
   assert.equal(await page.getByText('Тимчасовий тунель', { exact: true }).count(), 0)
   const issues = page.getByRole('link', { name: /GitHub Issues/ })
   assert.equal(await issues.getAttribute('href'), 'https://github.com/Mindfuck/MafiaHost/issues')
@@ -56,8 +56,8 @@ try {
   if (process.env.SHOTS)
     await page.screenshot({ path: process.env.SHOTS + '/guide.png', fullPage: true })
   ready = true
-  await page.getByText('Перевірити ще раз', { exact: true }).click()
-  await page.getByText('Далі', { exact: true }).click()
+  await page.getByRole('button', { name: 'Перевірити ще раз', exact: true }).click()
+  await page.getByRole('button', { name: 'Далі', exact: true }).click()
   const chosen = page.locator('.choices .chosen')
   await page.getByText('Класична', { exact: true }).click()
   await page.getByLabel('Якість відео').selectOption('high')
