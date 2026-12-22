@@ -53,7 +53,7 @@ import {
   introductions,
   phaseLabel,
   reactionDuration,
-  reactionPhase,
+  canSetImmunity,
   sunriseMs,
   floorControl,
   nights,
@@ -143,9 +143,12 @@ function NightFeed({ v }: { v: View }) {
         ))}
       </section>
     )
-  if (!nights.includes(v.phase) || !v.actors.length) return null
+  if (!nights.includes(v.phase) || (!v.actors.length && !v.blockedActors.length)) return null
   return (
     <section className="night-feed" data-private>
+      {v.blockedActors.map((n) => (
+        <span key={n}>№{n} · Дію заблоковано</span>
+      ))}
       {v.actors.map((n) => {
         const role = v.players.find((p) => p.seat === n)?.role
         const pending = v.pending[n]
@@ -313,7 +316,11 @@ function Choice({
 }
 
 function needsConfirmation(v: View) {
-  return !v.turnDone && !v.meeting && (v.phase === 'SPEECH' || nightTurns.includes(v.phase))
+  return (
+    !v.turnDone &&
+    !v.meeting &&
+    (v.phase === 'SPEECH' || (nightTurns.includes(v.phase) && v.actors.length > 0))
+  )
 }
 const nightNames: Partial<Record<View['phase'], string>> = {
   ESCORT: 'спокусниці',
@@ -347,9 +354,15 @@ function nextLabel(v: View) {
   if (v.phase === 'RESULTS' && v.outcome?.decide)
     return tieChoices(v).length
       ? v.outcome.selected
-        ? 'Виключити №' + v.outcome.selected
+        ? 'Підтвердити вибір №' + v.outcome.selected
         : 'Оберіть гравця'
       : 'Ніхто не вибуває'
+  const queued = v.queue?.filter((n) => v.players.some((p) => p.seat === n && alive(p))) ?? []
+  if (v.phase === 'RESULTS' && queued.length) return 'Прощальна промова №' + queued[0]
+  if (v.phase === 'FAREWELL') {
+    const next = queued.find((n) => n !== v.speaker)
+    return 'Виключити №' + v.speaker + (next ? ' · Прощальна промова №' + next : '')
+  }
   if (v.phase === 'RESULTS')
     return v.winning
       ? 'Завершити гру'
@@ -367,9 +380,9 @@ function nextLabel(v: View) {
     if (!n) return 'Почати ніч'
     return v.players.find((p) => p.seat === n)?.immune
       ? 'Зберегти №' + n + ' · Імунітет'
-      : 'Виключити №' + n
+      : 'Підтвердити рішення щодо №' + n
   }
-  const another = v.queue?.slice(1).find((n) => v.players.some((p) => p.seat === n && alive(p)))
+  const another = queued.find((n) => n !== v.speaker)
   if (v.phase === 'SPEECH' || v.phase === 'DEFENSE') {
     if (another)
       return (v.phase === 'DEFENSE' ? 'Самозахист гравця №' : 'Надати слово гравцю №') + another
@@ -556,7 +569,7 @@ function Edit({
         />
         Стрімер · залишити в OBS після вибуття
       </label>
-      {(reactionPhase(v.phase) || v.phase === 'EXCLUSION') && alive(p) && (
+      {canSetImmunity(v) && alive(p) && (
         <label className="row">
           <input
             type="checkbox"
@@ -1443,13 +1456,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
           №{sole.seat} ·{' '}
           {sole.immune
             ? 'Імунітет. Гравець залишається за столом.'
-            : 'Єдиний підозрюваний. Ведучий підтверджує виключення без голосування.'}
+            : 'Єдиний підозрюваний. Після рішення ведучого гравець отримає прощальну промову.'}
         </div>
       )}
       {obs && <NightFeed v={v} />}
       {(host || obs) && <NightTrace v={v} />}
       <LiveVotes
-        key={String(v.outcome?.ballot) + '/' + v.outcome?.message}
+        key={[v.phase, v.speaker, v.outcome?.ballot, v.outcome?.message].join('/')}
         v={v}
         seconds={seconds}
         act={act}
@@ -1596,9 +1609,15 @@ export default function Table({ id, user }: { id: string; user: User }) {
               скористайтеся своїми кнопками.
             </small>
           )}
+          {host && v.blockedActors.length > 0 && (
+            <small className="warn" data-private>
+              Спокусниця заблокувала дію №{v.blockedActors.join(', №')}.
+              {!v.actors.length && ' Можна перейти далі.'}
+            </small>
+          )}
           {v.blocked && (
             <small className="warn" data-private>
-              Спокусниця заблокувала ваш хід цієї ночі.
+              Спокусниця заблокувала вашу дію цієї ночі.
             </small>
           )}
           {v.phase === 'BEFORE_DEFENSE' && (
@@ -1956,14 +1975,17 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     виставити знову. Натисніть «Завершити промови», перевірте порядок підозрюваних і
                     надайте слово першому. Після самозахисту дайте час на рішення і запустіть
                     голосування. Після завершення таймера сервер зарахує пропущені голоси останньому
-                    виставленому. «Повернутись до столу» закриває результати на пульті й в OBS. Після
-                    початку дня можна запустити хвилину балагану. Ви самі починаєте промови, коли готові.
+                    виставленому. «Повернутись до столу» закриває результати на пульті й в OBS. Надайте
+                    заголосованому гравцю 30 секунд на прощальну промову, а потім натисніть «Виключити
+                    №…». Після початку дня можна запустити хвилину балагану. Ви самі починаєте промови,
+                    коли готові.
                   </p>
                   <p>
                     Відкрийте меню картки, щоб змінити фоли, статус або надати імунітет до ночі. Уночі
                     натисніть картку, щоб запропонувати ціль. Меню гравця відкривається правою кнопкою
-                    або довгим дотиком. Підтвердьте нічний вибір, потім почніть наступний хід. Усі дії є
-                    в журналі між стрілками. Завершіть ніч, звірте підсумки й натисніть «Розбудити
+                    або довгим дотиком. Підтвердьте нічний вибір, потім почніть наступний хід. Якщо
+                    спокусниця заблокувала єдиного учасника ходу, переходьте далі без підтвердження. Усі
+                    дії є в журналі між стрілками. Завершіть ніч, звірте підсумки й натисніть «Розбудити
                     місто», щоб перейти до дня.
                   </p>
                   <p>

@@ -13,7 +13,7 @@ import {
   stepId,
   onAirRoles,
   phaseLabel,
-  reactionPhase,
+  canSetImmunity,
   floorControl,
   hasFloor,
   cameraAllowed,
@@ -78,6 +78,9 @@ function audit(g: Game, text: string) {
     hostOnly: true,
   })
 }
+function speechDuration(phase: Phase, s: Settings) {
+  return phase === 'DEFENSE' || phase === 'FAREWELL' ? 30 : s.speech
+}
 function setSpeaker(g: Game, s: Settings, seat: number) {
   delete g.interjection
   delete g.nominated
@@ -92,7 +95,7 @@ function setSpeaker(g: Game, s: Settings, seat: number) {
   player(g, seat).muted = false
   g.speaker = seat
   audit(g, phaseLabel(g))
-  const seconds = g.phase === 'DEFENSE' ? 30 : s.speech
+  const seconds = speechDuration(g.phase, s)
   g.timer = { seconds, end: Date.now() + seconds * 1000 }
 }
 function enter(g: Game, s: Settings, phase: Phase) {
@@ -107,10 +110,16 @@ function enter(g: Game, s: Settings, phase: Phase) {
   delete g.confirmed
   delete g.nightSteps
   delete g.turnDone
-  delete g.resultsHidden
+  // A farewell is part of the same ballot. Keep its details available, but
+  // collapse the sheet so it never covers the speaker or the exit animation.
+  if (phase === 'FAREWELL' || (phase === 'RESULTS' && g.phase === 'FAREWELL')) {
+    g.resultsHidden = true
+  } else {
+    delete g.resultsHidden
+    delete g.outcome
+  }
   if (!['SPEECH', 'BEFORE_DEFENSE', 'DEFENSE'].includes(phase)) delete g.notice
   if (!['BUZZ', 'SPEECH'].includes(phase)) delete g.dayPicks
-  delete g.outcome
   delete g.voteQueue
   if (phase === 'GAME_OVER' || phase === 'BUZZ') {
     for (const p of g.players) {
@@ -122,7 +131,7 @@ function enter(g: Game, s: Settings, phase: Phase) {
   g.phase = phase
   g.pending = {}
   g.speaker = 0
-  g.queue = []
+  g.queue = phase === 'FAREWELL' ? (g.queue ?? []) : []
   g.timer = {
     seconds:
       nights.includes(phase) ||
@@ -131,12 +140,11 @@ function enter(g: Game, s: Settings, phase: Phase) {
         : s.speech,
     end: 0,
   }
-  if (phase === 'SPEECH' || phase === 'DEFENSE') {
-    const live = g.players.filter(alive).map((p) => p.seat)
+  if (phase === 'SPEECH' || phase === 'DEFENSE' || phase === 'FAREWELL') {
     if (phase === 'SPEECH') {
       g.queue = speakingOrder(g)
       g.first = g.queue[0]
-    } else g.queue = g.nominees.filter((n) => live.includes(n))
+    } else if (phase === 'DEFENSE') g.queue = g.nominees.filter((n) => alive(player(g, n)))
     check(g.queue.length)
     setSpeaker(g, s, g.queue[0])
   }
@@ -217,17 +225,20 @@ function blocked(g: Game, seat: number, phase: Phase) {
     Object.values(g.night.ESCORT ?? {}).includes(seat)
   )
 }
-export function actors(g: Game, phase = g.phase) {
+// The escort removes the right to act, never the role's place in the night.
+function phaseSeats(g: Game, phase = g.phase) {
   return g.players
     .filter(
       (p) =>
         alive(p) &&
-        !blocked(g, p.seat, phase) &&
         (phase === 'VOTE' ||
           (phase === 'MAFIA' && isMob(p.role)) ||
           (nights.includes(phase) && p.role?.toUpperCase() === phase)),
     )
     .map((p) => p.seat)
+}
+export function actors(g: Game, phase = g.phase) {
+  return phaseSeats(g, phase).filter((seat) => !blocked(g, seat, phase))
 }
 function targets(g: Game, s: Settings, seat: number) {
   const healedSelf =
@@ -324,10 +335,10 @@ export function exclude(g: Game, s: Settings, seat: number, left = false) {
   }
   if (alive(p)) {
     eliminate(g, seat, status)
-    if (finish(g, s)) return
+    if (!(g.phase === 'FAREWELL' || (g.phase === 'RESULTS' && g.queue?.length)) && finish(g, s)) return
   }
   if (p.status !== status) eliminate(g, seat, status)
-  if (['SPEECH', 'DEFENSE'].includes(g.phase) && g.speaker === seat) next(g, s)
+  if (['SPEECH', 'DEFENSE', 'FAREWELL'].includes(g.phase) && g.speaker === seat) next(g, s)
 }
 function inspect(g: Game, phase: Phase, actor: number, target: number) {
   const role = player(g, target).role
@@ -408,7 +419,7 @@ function startNight(g: Game, s: Settings) {
 // Introductions are independent of the action order. The Don also joins the group.
 const meetingOrder: Phase[] = ['ESCORT', 'DON', 'MAFIA', 'SHERIFF', 'DOCTOR', 'MANIAC']
 function firstTurn(g: Game) {
-  return (g.meeting ? meetingOrder : nightTurns).find((phase) => actors(g, phase).length) ?? 'WAKE'
+  return (g.meeting ? meetingOrder : nightTurns).find((phase) => phaseSeats(g, phase).length) ?? 'WAKE'
 }
 function meeting(g: Game, s: Settings) {
   // A saved peaceful first night from before introductions is at the mafia meeting.
@@ -425,7 +436,7 @@ function following(g: Game) {
   const order = g.meeting ? meetingOrder : nightTurns
   return order
     .slice(order.indexOf(phase) + 1)
-    .find((p) => actors(g, p).length && !(phase === 'ESCORT' && p === 'MAFIA' && g.night.MAFIA))
+    .find((p) => phaseSeats(g, p).length && !(phase === 'ESCORT' && p === 'MAFIA' && g.night.MAFIA))
 }
 function nextIssue(g: Game, s: Settings) {
   const eligible = tieChoices(g)
@@ -450,30 +461,30 @@ function toBallot(g: Game, s: Settings) {
 }
 function verdict(g: Game, s: Settings, seat?: number, ballot?: number) {
   let message = 'За повторної рівності голосів ніхто не вибуває'
-  if (seat && player(g, seat).immune) message = '№' + seat + ' залишається у грі завдяки імунітету'
-  else if (seat) {
-    message = 'Вибуває №' + seat + ' · ' + player(g, seat).name
-    eliminate(g, seat, 'ELIMINATED_VOTE')
-  } else if (ballot === undefined) message = 'Підозрюваних не залишилося'
-  if (!seat || player(g, seat).immune) record(g, message, { kind: 'verdict' })
+  const suspect = seat ? player(g, seat) : undefined
+  if (suspect?.immune) message = '№' + seat + ' залишається у грі завдяки імунітету'
+  else if (suspect) message = 'Вибуває №' + seat + ' · ' + suspect.name
+  else if (ballot === undefined) message = 'Підозрюваних не залишилося'
+  if (!suspect || suspect.immune) record(g, message, { kind: 'verdict' })
   enter(g, s, 'RESULTS')
   g.outcome = { message, ballot }
+  if (suspect && !suspect.immune) g.queue = [suspect.seat]
 }
 function repeatedTie(g: Game, s: Settings, best: number[], ballot: number) {
   const eligible = best.filter((n) => !player(g, n).immune)
   if (s.tiePolicy === 'none') return verdict(g, s, undefined, ballot)
-  if (s.tiePolicy === 'one' && eligible.length === 1) return verdict(g, s, eligible[0], ballot)
+  if (eligible.length === 1) return verdict(g, s, eligible[0], ballot)
   if (s.tiePolicy === 'one' && eligible.length > 1) {
     enter(g, s, 'RESULTS')
     g.outcome = { ballot, decide: best, message: 'Повторна нічия · Ведучий обирає одного гравця' }
     return
   }
-  for (const n of eligible) eliminate(g, n, 'ELIMINATED_VOTE')
   const message = eligible.length
     ? 'За повторної нічиєї вибувають ' + eligible.map((n) => '№' + n).join(', ')
     : 'Усі лідери мають імунітет. Ніхто не вибуває'
   enter(g, s, 'RESULTS')
   g.outcome = { ballot, message }
+  g.queue = eligible
   if (!eligible.length) record(g, message, { kind: 'verdict' })
 }
 // Advance only the elapsed windows. The absolute schedule survives a restart.
@@ -547,6 +558,7 @@ function confirmTurn(g: Game, s: Settings, a: Action) {
   const issue = nextIssue(g, s)
   check(!issue, issue)
   const participants = actors(g)
+  check(phase === 'SPEECH' || participants.length, 'Немає доступної дії. Перейдіть далі.')
   const target = phase === 'SPEECH' ? g.nominated : g.night[phase]?.[participants[0]]
   check(
     (a.target === undefined || a.target === (target ?? 0)) &&
@@ -649,9 +661,22 @@ function next(g: Game, s: Settings) {
       return enter(g, s, 'VOTE')
     case 'VOTE':
       throw Error('Голосування завершується автоматично')
+    case 'FAREWELL': {
+      if (alive(player(g, g.speaker))) eliminate(g, g.speaker, 'ELIMINATED_VOTE')
+      g.queue = g.queue?.slice(1).filter((n) => alive(player(g, n))) ?? []
+      if (g.queue.length) {
+        g.resultsHidden = true
+        return setSpeaker(g, s, g.queue[0])
+      }
+      return enter(g, s, 'RESULTS')
+    }
     case 'RESULTS':
       if (g.outcome?.decide)
         return verdict(g, s, tieChoices(g).length ? g.outcome.selected : undefined, g.outcome.ballot)
+      if (g.queue?.length) {
+        g.queue = g.queue.filter((n) => alive(player(g, n)))
+        if (g.queue.length) return enter(g, s, 'FAREWELL')
+      }
       if (finish(g, s)) return
       if (g.outcome?.tie && g.duel.length > 1) return enter(g, s, 'DUEL')
       return startNight(g, s)
@@ -672,7 +697,7 @@ function next(g: Game, s: Settings) {
         g.intro = false
         return enter(g, s, 'DAY')
       }
-      check(g.turnDone, 'Спершу підтвердьте вибір і завершіть хід')
+      check(g.turnDone || !actors(g).length, 'Спершу підтвердьте вибір і завершіть хід')
       return enter(g, s, following(g) || 'WAKE')
   }
 }
@@ -788,7 +813,7 @@ export function apply(
   if (['pick', 'accept', 'cancel', 'clear'].includes(a.type)) {
     check(!g.turnDone && (g.phase === 'VOTE' || privateTurn(g, s)))
     if (g.phase === 'VOTE') check(Date.now() < g.timer.end, 'Час голосування минув')
-    check(seat && !blocked(g, seat, g.phase), 'Хід заблоковано спокусницею')
+    check(seat && !blocked(g, seat, g.phase), 'Дію заблоковано спокусницею')
     check(actors(g).includes(seat))
     const mode = g.phase === 'VOTE' ? s.dayMode : s.nightMode
     const votes = g.phase === 'VOTE' ? g.votes : (g.night[g.phase] ??= {})
@@ -847,7 +872,7 @@ export function apply(
     case 'confirmTurn':
       return confirmTurn(g, s, a)
     case 'resultsVisible':
-      check(g.phase === 'RESULTS' && typeof val === 'boolean')
+      check((g.phase === 'RESULTS' || g.phase === 'FAREWELL') && typeof val === 'boolean')
       g.resultsHidden = !val
       return
     case 'withdrawNomination':
@@ -871,12 +896,7 @@ export function apply(
       g.reminder = true
       return
     case 'immune':
-      check(
-        (reactionPhase(g.phase) || g.phase === 'EXCLUSION') &&
-          seat &&
-          typeof val === 'boolean' &&
-          alive(player(g, seat)),
-      )
+      check(canSetImmunity(g) && seat && typeof val === 'boolean' && alive(player(g, seat)))
       audit(g, '№' + seat + (val ? ' · Надано імунітет' : ' · Імунітет знято'))
       player(g, seat).immune = val
       return
@@ -1075,7 +1095,7 @@ export function apply(
         !nights.includes(g.phase) &&
           !['VOTE', 'BEFORE_DEFENSE', 'DECIDE', 'RESULTS', 'WAKE', 'EXCLUSION'].includes(g.phase),
       )
-      const duration = g.phase === 'DEFENSE' ? 30 : g.phase === 'BUZZ' ? 60 : s.speech
+      const duration = g.phase === 'BUZZ' ? 60 : speechDuration(g.phase, s)
       const t = g.timer
       audit(
         g,
@@ -1201,6 +1221,9 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
   const vote = g.phase === 'VOTE',
     turn = vote || privateTurn(g, s)
   const active = turn || meeting(g, s) ? actors(g) : []
+  const blockedActors = turn
+    ? phaseSeats(g).filter((n) => (host || air || n === me) && blocked(g, n, g.phase))
+    : []
   const actions = vote ? g.votes : g.night[g.phase] || {}
   const team = g.phase === 'MAFIA' && active.includes(me) && mob
   const own = (map: Record<number, number>) => (map[me] !== undefined ? { [me]: map[me] } : {})
@@ -1210,7 +1233,7 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
     sunrise: g.sunrise,
     notice: g.notice,
     turnDone: host || air || g.phase === 'SPEECH' || active.includes(me) ? g.turnDone : undefined,
-    resultsHidden: user !== 'play' ? g.resultsHidden : undefined,
+    resultsHidden: g.resultsHidden,
     obsStats: finished && user !== 'play' ? g.obsStats : undefined,
     // Only finalized cards, and only on a broadcast authorized for night reveals.
     dealCards:
@@ -1236,7 +1259,10 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
     voteQueue: g.voteQueue,
     outcome:
       host || !g.outcome?.decide ? g.outcome : { message: g.outcome.message, ballot: g.outcome.ballot },
-    winning: host && g.phase === 'RESULTS' && !g.outcome?.decide ? !!winnerOf(g) : undefined,
+    winning:
+      host && g.phase === 'RESULTS' && !g.outcome?.decide && !g.queue?.some((n) => alive(player(g, n)))
+        ? !!winnerOf(g)
+        : undefined,
     nightSteps: host || air ? g.nightSteps : undefined,
     confirmed: g.confirmed && (host || air || g.confirmed.actors.includes(me)) ? g.confirmed : undefined,
     draft: host ? g.draft : undefined,
@@ -1276,6 +1302,7 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
     passed: host || me === g.speaker ? g.passed : undefined,
     reminder: host || me === g.speaker ? g.reminder : undefined,
     nightNumber: g.nightNumber,
+    blockedActors,
     blocked:
       (user === 'play' &&
         (g.phase !== 'ESCORT' || g.turnDone) &&

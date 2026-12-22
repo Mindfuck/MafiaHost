@@ -99,7 +99,7 @@ export function LiveVotes({ v, seconds, act }: { v: View; seconds: number; act: 
         )}
       </section>
     )
-  if (v.phase === 'RESULTS') {
+  if (v.phase === 'RESULTS' || v.phase === 'FAREWELL') {
     return <Results v={v} act={act} />
   }
   if (v.phase !== 'VOTE') return null
@@ -149,7 +149,7 @@ export function BallotHistory({ v }: { v: View }) {
 }
 
 function Results({ v, act }: { v: View; act: Act }) {
-  const [localOpen, setLocalOpen] = useState(true)
+  const [localOpen, setLocalOpen] = useState(!v.resultsHidden)
   const open = v.user === 'play' ? localOpen : !v.resultsHidden
   function setOpen(value: boolean) {
     if (v.user === 'host') act('resultsVisible', { value })

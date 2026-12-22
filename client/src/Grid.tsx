@@ -109,6 +109,58 @@ const nightIcons = {
   MANIAC: [Swords, 'Напад'],
 } as const
 
+// Measure the labels in the actual tile. OBS scales its whole scene, so use
+// layout widths (not transformed screen coordinates) and re-fit after font loads.
+function useTileLabels() {
+  const head = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const header = head.current!
+    const tile = header.parentElement!
+    const caption = tile.querySelector<HTMLElement>('.caption')!
+    function fit() {
+      const row = header.querySelector<HTMLElement>('.tile-flags')
+      if (row) {
+        const labels = [...row.querySelectorAll<HTMLElement>('i, .visits b')]
+        row.removeAttribute('data-icons')
+        for (const label of labels) label.hidden = false
+        // Prefer recent checks over older entries. Keep as many complete labels as fit.
+        for (const label of labels.reverse()) {
+          if (row.scrollWidth <= row.clientWidth) break
+          label.hidden = true
+        }
+        if (row.scrollWidth > row.clientWidth) row.setAttribute('data-icons', '')
+      }
+      const name = caption.querySelector('b')
+      const role = caption.querySelector<HTMLElement>('em[data-role] i, .my-mark span')
+      if (name && role) {
+        role.hidden = false
+        role.hidden =
+          name.scrollWidth > name.clientWidth ||
+          caption.scrollWidth > caption.clientWidth ||
+          role.parentElement!.scrollWidth > role.parentElement!.clientWidth
+      }
+      const status = caption.querySelector<HTMLElement>('.final-status i')
+      if (status) {
+        status.hidden = false
+        status.hidden = status.scrollWidth > status.clientWidth
+      }
+    }
+    const resize = new ResizeObserver(fit)
+    resize.observe(tile)
+    const changes = new MutationObserver(fit)
+    for (const element of [header, caption])
+      changes.observe(element, { childList: true, characterData: true, subtree: true })
+    document.fonts.addEventListener('loadingdone', fit)
+    fit()
+    return () => {
+      resize.disconnect()
+      changes.disconnect()
+      document.fonts.removeEventListener('loadingdone', fit)
+    }
+  }, [])
+  return head
+}
+
 function Visits({ marks }: { marks: NightMark[] }) {
   if (!marks.length) return null
   const items = marks.map(({ night, phase, actors, result, state }) => {
@@ -131,9 +183,9 @@ function Visits({ marks }: { marks: NightMark[] }) {
   return (
     <div data-private className="visits" title={items.map((x) => x.title).join('\n')}>
       {items.map(({ Icon, title, night, phase, label, state }) => (
-        <span key={title} data-action={phase} data-state={state} aria-label={title}>
+        <span key={title} data-action={phase} data-state={state} title={title} aria-label={title}>
           <Icon aria-hidden />
-          {state === 'proposal' ? '?' : state === 'choice' ? '…' : night}
+          <small>{state === 'proposal' ? '?' : state === 'choice' ? '…' : night}</small>
           <b>{label}</b>
         </span>
       ))}
@@ -222,6 +274,7 @@ function Tile({
   drag: string
   edit: () => void
 }) {
+  const head = useTileLabels()
   const peer = participant(room, p.mediaSeat ?? p.seat)
   const cause =
     p.status === 'LEFT'
@@ -258,7 +311,7 @@ function Tile({
   const active =
     (director || (obs && night && v.settings.obsNight)) &&
     !host &&
-    ((night && v.actors.includes(p.seat)) ||
+    ((night && (v.actors.includes(p.seat) || v.blockedActors.includes(p.seat))) ||
       v.speaker === p.seat ||
       (v.phase === 'DUEL' && v.duel.includes(p.seat)))
   const options = director ? v.targetsByActor?.[who] : v.targets
@@ -397,7 +450,7 @@ function Tile({
         </strong>
       )}
       <>
-        <div className="tile-head">
+        <div className="tile-head" ref={head}>
           <div className="topline">
             <span className="seat-name">
               {p.seat ? (
@@ -485,49 +538,49 @@ function Tile({
                   <Vote />
                 </span>
               )}
-            </div>
-          )}
-          {!final && (
-            <div className="turn-info">
-              {ballotNow && !pending && !selected && (
-                <span className="turn-tag" title="Голосування">
-                  <Vote />
-                  <i>Голосування</i>
-                </span>
-              )}
-              {(pending || selected || active) && (
-                <span
-                  data-private
-                  className="turn-tag"
-                  title={pending ? 'Пропозиція' : selected ? 'Обрано' : 'Хід'}
-                >
-                  {' '}
-                  {pending ? <CircleHelp /> : selected ? <Check /> : <ScanEye />}
-                  <i>
-                    {pending
-                      ? obs
-                        ? 'Пропозиція'
-                        : 'Підтвердити?'
-                      : selected
-                        ? 'Обрано'
-                        : v.meeting
-                          ? 'Знайомство'
-                          : 'Хід'}
-                  </i>
-                </span>
-              )}
-              {!known && negative && (
-                <span
-                  className="negative-clue"
-                  data-private
-                  data-role={negative.phase === 'DON' ? 'sheriff' : 'mafia'}
-                  title={'Ніч ' + negative.night + ' · ' + negative.result}
-                  aria-label={negative.result}
-                >
-                  <SymbolForRole role={negative.phase === 'DON' ? 'sheriff' : 'mafia'} />
-                </span>
-              )}
-              <Visits marks={v.nightMarks.filter((x) => x.target === p.seat)} />
+              <div className="turn-info">
+                {ballotNow && !pending && !selected && (
+                  <span className="turn-tag" title="Голосування">
+                    <Vote />
+                    <i>Голосування</i>
+                  </span>
+                )}
+                {(pending || selected || active) && (
+                  <span
+                    data-private
+                    className="turn-tag"
+                    title={
+                      pending ? 'Пропозиція' : selected ? 'Обрано' : v.meeting ? 'Знайомство' : 'Хід'
+                    }
+                  >
+                    {' '}
+                    {pending ? <CircleHelp /> : selected ? <Check /> : <ScanEye />}
+                    <i>
+                      {pending
+                        ? obs
+                          ? 'Пропозиція'
+                          : 'Підтвердити?'
+                        : selected
+                          ? 'Обрано'
+                          : v.meeting
+                            ? 'Знайомство'
+                            : 'Хід'}
+                    </i>
+                  </span>
+                )}
+                {!known && negative && (
+                  <span
+                    className="negative-clue"
+                    data-private
+                    data-role={negative.phase === 'DON' ? 'sheriff' : 'mafia'}
+                    title={'Ніч ' + negative.night + ' · ' + negative.result}
+                    aria-label={negative.result}
+                  >
+                    <SymbolForRole role={negative.phase === 'DON' ? 'sheriff' : 'mafia'} />
+                  </span>
+                )}
+                <Visits marks={v.nightMarks.filter((x) => x.target === p.seat)} />
+              </div>
             </div>
           )}
         </div>
@@ -538,7 +591,7 @@ function Tile({
             </b>
           )}
           {final && !host && (
-            <span className="final-status" data-status={p.status} title={status}>
+            <span className="final-status" data-status={p.status} title={status} aria-label={status}>
               <Icon />
               <i>{status}</i>
             </span>
@@ -691,7 +744,7 @@ export function Grid({
     })(),
   )
   const focus =
-    v.phase === 'DEFENSE' || v.phase === 'SPEECH'
+    v.phase === 'DEFENSE' || v.phase === 'SPEECH' || v.phase === 'FAREWELL'
       ? [v.speaker]
       : v.phase === 'DUEL'
         ? v.duel.slice(0, 3)

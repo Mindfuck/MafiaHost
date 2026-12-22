@@ -297,7 +297,10 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
   const night = nights.includes(v.phase)
   const dark = night || v.phase === 'WAKE'
   const active =
-    v.user === 'host' || v.actors.includes(v.me) || (v.user === 'broadcast' && v.settings.obsNight)
+    v.user === 'host' ||
+    v.actors.includes(v.me) ||
+    v.blockedActors.includes(v.me) ||
+    (v.user === 'broadcast' && v.settings.obsNight)
   // Retain the transition for its whole animation, including clock ticks.
   const key = [v.phase, v.speaker, v.meeting, v.nightNumber, v.day].join('-')
   // A nomination interrupts the banner, but the speaker's turn has not changed.

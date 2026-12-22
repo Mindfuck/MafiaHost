@@ -17,6 +17,7 @@ test('only living players can react in daytime phases', () => {
         'SPEECH',
         'BEFORE_DEFENSE',
         'DEFENSE',
+        'FAREWELL',
         'BUZZ',
         'DECIDE',
         'VOTE',

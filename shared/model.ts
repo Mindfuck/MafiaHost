@@ -28,6 +28,7 @@ export const phases = {
   SPEECH: 'Промови',
   BEFORE_DEFENSE: 'Промови завершено',
   DEFENSE: 'Самозахист',
+  FAREWELL: 'Прощальна промова',
   DECIDE: 'Час на рішення',
   VOTE: 'Голосування',
   RESULTS: 'Результати голосування',
@@ -61,6 +62,7 @@ export function phaseLabel(v: Pick<Game, 'phase' | 'speaker' | 'meeting' | 'outc
   if (v.phase === 'RESULTS' && v.outcome?.ballot === undefined) return 'Рішення ведучого'
   if (v.phase === 'VOTE' && v.duel.length) return 'Переголосування'
   if (v.meeting) return introductions[v.phase] ?? phases[v.phase]
+  if (v.phase === 'FAREWELL') return phases.FAREWELL + ' №' + v.speaker
   if (v.speaker && (v.phase === 'SPEECH' || v.phase === 'DEFENSE'))
     return (v.phase === 'SPEECH' ? 'Промова' : 'Самозахист') + ' гравця №' + v.speaker
   return phases[v.phase]
@@ -123,11 +125,16 @@ export function reactionPhase(phase: Phase) {
     'SPEECH',
     'BEFORE_DEFENSE',
     'DEFENSE',
+    'FAREWELL',
     'DECIDE',
     'VOTE',
     'RESULTS',
     'DUEL',
   ].includes(phase)
+}
+export function canSetImmunity(g: Pick<Game, 'phase' | 'outcome'>) {
+  if (g.phase === 'RESULTS') return !!(g.outcome?.tie || g.outcome?.decide)
+  return g.phase === 'EXCLUSION' || (g.phase !== 'FAREWELL' && reactionPhase(g.phase))
 }
 export function canReact(phase: Phase, player?: Player) {
   return (
@@ -329,6 +336,7 @@ export interface View extends Omit<
   intel: string[]
   history: Visit[]
   blocked?: boolean
+  blockedActors: number[]
   nightMarks: NightMark[]
   targetsByActor?: Record<number, number[]>
   dealOptions?: Role[]
@@ -396,16 +404,31 @@ export function speakingOrder(g: Pick<Game, 'players' | 'first'>) {
 }
 // Relate a button press to the step the host actually saw, including a changed night target.
 export function stepId(
-  g: Pick<Game, 'phase' | 'speaker' | 'meeting' | 'turnDone' | 'day' | 'nightNumber'>,
+  g: Pick<
+    Game,
+    'phase' | 'speaker' | 'meeting' | 'turnDone' | 'day' | 'nightNumber' | 'queue' | 'outcome'
+  >,
 ) {
-  return [g.day, g.nightNumber ?? 0, g.phase, g.speaker, +!!g.meeting, +!!g.turnDone].join('/')
+  const step = [g.day, g.nightNumber ?? 0, g.phase, g.speaker, +!!g.meeting, +!!g.turnDone]
+  // Distinguish the tie-break, the pending speeches and the completed result.
+  if (g.phase === 'RESULTS') step.push(g.outcome?.selected ?? 0, ...(g.queue ?? []))
+  return step.join('/')
 }
 export function onAirRoles(phase: Phase, s: Settings) {
   if (phase === 'GAME_OVER') return true
   return nights.includes(phase) || phase === 'WAKE' ? s.obsNight : s.spoilers
 }
 export function floorControl(phase: Phase) {
-  return ['SPEECH', 'BEFORE_DEFENSE', 'DEFENSE', 'DUEL', 'DECIDE', 'VOTE', 'RESULTS'].includes(phase)
+  return [
+    'SPEECH',
+    'BEFORE_DEFENSE',
+    'DEFENSE',
+    'FAREWELL',
+    'DUEL',
+    'DECIDE',
+    'VOTE',
+    'RESULTS',
+  ].includes(phase)
 }
 export function hasFloor(g: Pick<Game, 'phase' | 'speaker' | 'duel'>, seat: number) {
   return g.phase === 'DUEL' ? g.duel.includes(seat) : g.speaker === seat

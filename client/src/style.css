@@ -755,19 +755,37 @@ time {
 .tile-head :is(button, .quick-media, .visits, .badge) {
   pointer-events: auto;
 }
-.tile-head .tile-flags,
-.tile-head .turn-info {
+.tile-head .tile-flags {
   grid-column: 1/-1;
   display: flex;
   min-width: 0;
   align-items: center;
   gap: 3px;
 }
-.tile-head :is(.tile-flags, .turn-info):empty {
+.tile-head .turn-info {
+  display: contents;
+}
+.tile-head .tile-flags:has(> .turn-info:only-child:empty) {
   display: none;
 }
-.tile-head .tile-flags {
-  flex-wrap: wrap;
+.tile-flags .badge,
+.visits span {
+  flex: none;
+}
+.tile-flags .turn-tag {
+  pointer-events: auto;
+}
+.tile-flags[data-icons] .visits span {
+  padding: 2px;
+}
+.tile-flags[data-icons] .visits small {
+  display: none;
+}
+.visits small {
+  font-size: inherit;
+}
+.tile .caption [hidden] {
+  display: none !important;
 }
 .tile .badge,
 .turn-tag,
@@ -1650,8 +1668,7 @@ time {
   display: flex;
   align-items: center;
   gap: 3px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex: none;
   white-space: nowrap;
   font-size: clamp(11px, 5cqmin, 16px);
   pointer-events: auto;
@@ -1693,22 +1710,15 @@ time {
 .visits [data-state='choice'] {
   border-style: dotted;
 }
-.visits:has(> :nth-child(3)) b {
-  display: none;
-}
-@container (max-width: 350px) {
-  .visits:has(> :nth-child(2)) b,
-  .turn-info:has(.turn-tag) .visits b {
-    display: none;
-  }
+.tile-flags[data-icons] .visits {
+  flex: 0 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 @container (max-width: 180px) or (max-height: 110px) {
   .visits span {
     padding: 2px 3px;
     gap: 2px;
-  }
-  .visits b {
-    display: none;
   }
 }
 @container (max-height:140px) {
@@ -2689,6 +2699,7 @@ button.off:hover:enabled {
   text-shadow: none;
 }
 .table .caption .my-mark {
+  white-space: nowrap;
   background: #101015df;
   margin-left: auto;
   min-width: 0;
@@ -3032,9 +3043,6 @@ button.off:hover:enabled {
   }
 }
 @container (max-width:270px) or (max-height:145px) {
-  .my-mark span {
-    display: none;
-  }
   .table .tile .caption {
     flex-wrap: nowrap;
   }
@@ -3977,11 +3985,6 @@ button.off:hover:enabled {
 }
 
 @container (max-width:290px) or (max-height:150px) {
-  .tile .tile-flags .badge i,
-  .tile .turn-tag i,
-  .tile .caption .known-role i {
-    display: none;
-  }
   .tile-head .topline span {
     padding: 2px 4px;
   }
@@ -4018,20 +4021,9 @@ button.off:hover:enabled {
   }
 }
 @container (max-width:205px) or (max-height:110px) {
-  .tile .caption em[data-role] i {
-    display: none;
-  }
   .tile .topline .fouls,
   .tile-head .topline > svg {
     display: none;
-  }
-  .tile .tile-head .turn-info:has(.turn-tag:only-child) {
-    position: absolute;
-    top: 0;
-    right: 0;
-  }
-  .tile-head:has(.quick-media) .turn-info:has(.turn-tag:only-child) {
-    position: static;
   }
   .tile-head .tile-flags {
     gap: 2px;
@@ -4337,9 +4329,6 @@ button.off:hover:enabled {
   color: #92e4c4;
 }
 @container (max-width: 195px) {
-  .tile.final-seat .caption .final-status svg {
-    display: none;
-  }
   .tile.final-seat .caption em[data-role] {
     padding: 2px 4px;
   }

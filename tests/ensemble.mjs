@@ -168,8 +168,39 @@ try {
   )
   act('obsNight')
   await page.locator('.inspection').waitFor()
+  act('next')
+  await page.locator('.air-header strong').filter({ hasText: 'Перевірка Шерифа' }).waitFor()
+  await feed.getByText('№3 · Дію заблоковано').waitFor()
+  await page.locator('[data-seat="3"].active-turn').waitFor()
+  // The same two night actions and the turn indicator must adapt in both directions.
+  const labels = await page.locator('[data-seat="3"].active-turn').evaluate(async (tile) => {
+    await document.fonts.ready
+    const row = tile.querySelector('.tile-flags')
+    const counts = []
+    for (const width of [680, 120, 85, 680]) {
+      tile.style.width = width + 'px'
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const marks = [...row.querySelectorAll('.turn-tag,.visits span')]
+      const boxes = marks.map((el) => el.getBoundingClientRect())
+      const fits = boxes.every(
+        (box, i) =>
+          box.right <= row.getBoundingClientRect().right + 1 &&
+          (!i ||
+            (box.left >= boxes[i - 1].right &&
+              Math.abs(box.y + box.height / 2 - boxes[0].y - boxes[0].height / 2) < 1)),
+      )
+      counts.push([marks.length, row.querySelectorAll('b:not([hidden])').length, fits])
+    }
+    tile.style.removeProperty('width')
+    return counts
+  })
+  assert.deepEqual(labels, [
+    [3, 2, true],
+    [3, 0, true],
+    [3, 0, true],
+    [3, 2, true],
+  ])
   for (const [actor, target] of [
-    // The escort blocked the sheriff.
     [6, 5],
     [5, 6],
   ]) {
