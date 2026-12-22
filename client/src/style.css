@@ -1377,7 +1377,7 @@ time {
   --mark: #e8bb76;
 }
 .tile.visited {
-  --mark: #8faae9;
+  --mark: var(--ink);
 }
 .tile.streamer {
   --mark: #d7b17a;
@@ -1513,22 +1513,6 @@ time {
   width: 1.18em;
   height: 1.18em;
   stroke-width: 2.3;
-}
-.visits [data-action='DOCTOR_CHECK'],
-.visits [data-action='DOCTOR'] {
-  --ink: #71ebbd;
-}
-.visits [data-action='ESCORT'] {
-  --ink: #efacf5;
-}
-.visits [data-action='MAFIA'] {
-  --ink: #ff8f90;
-}
-.visits [data-action='SHERIFF'] {
-  --ink: #8fcbff;
-}
-.visits [data-action='MANIAC'] {
-  --ink: #ffac70;
 }
 .visits [data-state='proposal'] {
   border-style: dashed;
@@ -2503,6 +2487,7 @@ button.off:hover:enabled {
   height: 19px;
 }
 .role-icon.mafia,
+[data-action='MAFIA'],
 [data-role='mafia'] {
   --ink: #ff888c;
   --shade: #571925;
@@ -2513,26 +2498,32 @@ button.off:hover:enabled {
   --shade: #103e32;
 }
 .role-icon.don,
+[data-action='DON'],
 [data-role='don'] {
   --ink: #ffd689;
   --shade: #51360f;
 }
 .role-icon.sheriff,
+[data-action='SHERIFF'],
 [data-role='sheriff'] {
   --ink: #8ccaff;
   --shade: #12355e;
 }
 .role-icon.doctor,
+[data-action='DOCTOR'],
+[data-action='DOCTOR_CHECK'],
 [data-role='doctor'] {
   --ink: #69f6ef;
   --shade: #07454b;
 }
 .role-icon.maniac,
+[data-action='MANIAC'],
 [data-role='maniac'] {
   --ink: #d4adff;
   --shade: #45245a;
 }
 .role-icon.escort,
+[data-action='ESCORT'],
 [data-role='escort'] {
   --ink: #ffa5d9;
   --shade: #5e244e;
@@ -2709,6 +2700,7 @@ button.off:hover:enabled {
   pointer-events: auto;
 }
 .negative-clue svg {
+  color: inherit;
   width: 75%;
   height: 75%;
 }
@@ -3941,7 +3933,7 @@ button.off:hover:enabled {
   gap: 16px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .introduction.animate :is(.role-portrait, .tile:first-child) {
+  .introduction.animate > :is(.role-portrait, .tile, .matrix):not(.presenter) {
     animation: introduce 0.8s ease-out both;
   }
 }
@@ -3955,16 +3947,16 @@ button.off:hover:enabled {
     translate: 0 0;
   }
 }
-.introduction .tile:first-child {
+.introduction > :first-child {
   grid-row: 1/-1;
 }
-.introduction .tile:first-child :is(.turn-info, .caption em) {
+.introduction .tile:not(.presenter) :is(.turn-info, .caption em) {
   display: none;
 }
-.introduction .tile:first-child .caption b {
+.introduction > .tile:first-child .caption b {
   font: 500 39px Oswald;
 }
-.introduction .tile:first-child .topline {
+.introduction > .tile:first-child .topline {
   font-size: 32px;
 }
 .role-portrait {

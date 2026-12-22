@@ -2,7 +2,7 @@ import { TunnelGuide } from './TunnelGuide'
 import { IssuesLink } from './IssuesLink'
 import { rules } from './rules'
 import { Select } from './Select'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   Download,
@@ -298,6 +298,11 @@ export default function Setup() {
     [now, tick] = useState(Date.now()),
     [expanded, expand] = useState(false)
   const [restore, setRestore] = useState(false)
+  const custom = useRef<Settings | undefined>(undefined)
+  function selectFormat(index: number) {
+    if (s.preset === customFormat) custom.current = s
+    set(chooseFormat(s, index, custom.current))
+  }
   const busy = running || installing
   const update = (v: Partial<Settings>) => set(matchFormat({ ...s, ...v }))
   async function run(fn: () => Promise<void>) {
@@ -694,7 +699,7 @@ export default function Setup() {
                   key={i}
                   className={s.preset === i ? 'chosen' : ''}
                   aria-pressed={s.preset === i}
-                  onClick={() => set(chooseFormat(s, i))}
+                  onClick={() => selectFormat(i)}
                 >
                   <strong>{p.title}</strong>
                   <small>
@@ -705,7 +710,7 @@ export default function Setup() {
               <button
                 className={s.preset === customFormat ? 'chosen' : ''}
                 aria-pressed={s.preset === customFormat}
-                onClick={() => set(chooseFormat(s, customFormat))}
+                onClick={() => selectFormat(customFormat)}
               >
                 <strong>Кастомний</strong>
                 <small>Власні правила й склад</small>

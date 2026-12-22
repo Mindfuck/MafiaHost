@@ -222,6 +222,21 @@ try {
   await page.locator('.air-header strong').filter({ hasText: 'Підсумки ночі' }).waitFor()
   assert.equal(await page.locator('[data-seat="5"] .visits [data-action]').count(), 3)
   await checkGrid()
+  for (const [phase, role] of Object.entries({
+    DON: 'don',
+    MAFIA: 'mafia',
+    ESCORT: 'escort',
+    DOCTOR: 'doctor',
+    DOCTOR_CHECK: 'doctor',
+    MANIAC: 'maniac',
+  })) {
+    const color = await page
+      .locator('.tile[data-role=' + role + '] .caption em')
+      .first()
+      .evaluate((el) => getComputedStyle(el).color)
+    const mark = page.locator('.visits [data-action=' + phase + ']')
+    assert.equal(await mark.evaluate((el) => getComputedStyle(el).color), color, phase)
+  }
   await shot(page, 'wake-actions')
   await page.evaluate(() => {
     window.exits = []

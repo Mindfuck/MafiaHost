@@ -237,9 +237,8 @@ const gameFields = [
   'selfHealLimit',
   'selfHeal',
 ] as const satisfies readonly (keyof Settings)[]
-export function chooseFormat(s: Settings, i: number): Settings {
-  if (i === customFormat) return { ...s, preset: i }
-  const base = preset(i)
+export function chooseFormat(s: Settings, i: number, custom?: Settings): Settings {
+  const base = i === customFormat ? (custom ?? s) : preset(i)
   return {
     ...s,
     preset: i,

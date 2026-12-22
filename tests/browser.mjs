@@ -122,6 +122,12 @@ try {
   assert.equal(await clients[0].getByTitle('Заявити').count(), 1)
   assert.equal(await clients[1].getByTitle('Заявити').count(), 0)
   await panel.getByText(/Далі → Знайомство з мафією/).click()
+  await broadcast.locator('.introduction .role-portrait[data-role="mafia"]').waitFor()
+  await broadcast.waitForFunction(() => {
+    const feeds = document.querySelectorAll('.introduction video')
+    return feeds.length === 2 && [...feeds].every((v) => v.videoWidth > 0 && !v.hidden)
+  })
+  assert.equal(await broadcast.locator('.matrix .tile[data-role="mafia"][data-seat="1"]').count(), 1)
   await panel.getByText(/Далі → Знайомство з шерифом/).click()
   await panel.getByText('Почати день').click()
   await clients[0].getByTitle('Заявити').click()

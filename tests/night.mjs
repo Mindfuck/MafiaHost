@@ -153,6 +153,19 @@ try {
   await guest.locator('.phase').getByText('Перевірка шерифа').waitFor()
   await guest.locator('[data-seat="2"] .visits').getByText(/Шериф/).waitFor()
   assert.equal(await guest.locator('.inspection').count(), 0)
+  const roleColor = (role) =>
+    host
+      .locator('.tile[data-role=' + role + '] .caption em[data-role]')
+      .evaluate((el) => getComputedStyle(el).color)
+  const donColor = await roleColor('don')
+  for (const p of [guest, host]) {
+    const mark = p.locator('[data-seat="2"] .visits [data-action=DON]')
+    assert.equal(await mark.evaluate((el) => getComputedStyle(el).color), donColor)
+  }
+  await tile(1).click()
+  await tile(1).locator('.turn-tag[title="Пропозиція"]').waitFor()
+  const sheriff = tile(1).locator('.visits [data-action=SHERIFF]')
+  assert.equal(await sheriff.evaluate((el) => getComputedStyle(el).color), await roleColor('sheriff'))
   assert.deepEqual(errors, [])
   console.log(
     'Night proposal, touch selection, private check, result on card and host-controlled transition OK',

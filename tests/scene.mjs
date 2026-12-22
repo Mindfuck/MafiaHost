@@ -160,7 +160,7 @@ try {
     { obsOnly1080: 0 },
   ])
     assert.equal((await create({ ...room, ...invalid })).status, 400)
-  const links = await (await create(room)).json()
+  const links = await (await create({ ...room, seats: 8, roles: { ...room.roles, mafia: 2 } })).json()
   async function join(name, user = 'play', target = links) {
     const s = io(base, { transports: ['websocket'], forceNew: true })
     sockets.push(s)
@@ -175,7 +175,7 @@ try {
   }
   const panel = await join('', 'host')
   const act = (type, value) => panel.emit('act', { type, value })
-  for (const name of ['Віра', 'Максим', 'Іван', 'Остап']) await join(name)
+  for (const name of ['Віра', 'Максим', 'Іван', 'Остап', 'Анна', 'Софія', 'Тарас']) await join(name)
   const obs = await open(links.broadcast, 1920, 1080)
   await obs.locator('.obs .tile.vacant').first().waitFor()
   const sizes = []
@@ -208,6 +208,7 @@ try {
   act('theme', 'lebiga')
   await obs.locator('[data-theme=lebiga] .brand img').evaluate(async (img) => img.decode())
   assert.match(await obs.locator('.brand img').getAttribute('src'), /lebiga/)
+  let donSeat
   for (const phase of [
     'Роздача ролей',
     'Місто засинає',
@@ -222,7 +223,7 @@ try {
     if (phase === 'Місто засинає') {
       assert.equal(await obs.locator('.active-turn,.introduction,.night-feed').count(), 0)
       await obs.locator('.deal-reveal').waitFor()
-      assert.equal(await obs.locator('.deal-reveal article').count(), 4)
+      assert.equal(await obs.locator('.deal-reveal article').count(), 7)
       const atlas = await obs
         .locator('.deal-reveal .art')
         .first()
@@ -237,11 +238,40 @@ try {
       await obs.locator('.deal-reveal').waitFor({ state: 'hidden' })
     } else if (phase.startsWith('Знайомство')) {
       if (phase.endsWith('Доном')) {
-        await obs.waitForTimeout(920)
+        donSeat = await obs.locator('.introduction .tile[data-role=don]').getAttribute('data-seat')
         await shot(obs, 'obs-meeting')
       }
-      assert.equal(await obs.locator('.tile.identity').count(), 1)
-      assert.equal(await obs.locator('.introduction .tile').count(), 2)
+      const mafia = phase.endsWith('мафією')
+      if (mafia) {
+        const team = obs.locator('.introduction .matrix')
+        const seats = await team
+          .locator('.active-turn[data-role=mafia]')
+          .evaluateAll((els) => els.map((el) => el.dataset.seat))
+        assert.equal(new Set(seats).size, 3)
+        assert.ok(seats.includes(donSeat))
+        const art = obs.locator('.introduction .role-portrait[data-role=mafia]')
+        assert.equal(await art.locator('strong').innerText(), 'МАФІЯ')
+        for (const [w, h] of [
+          [1280, 720],
+          [3840, 2160],
+          [1920, 1080],
+        ]) {
+          await geometry(obs, w, h, 'small')
+          const group = await team.boundingBox()
+          const portrait = await art.boundingBox()
+          const host = await obs.locator('.introduction .presenter').boundingBox()
+          assert.ok(group.x + group.width < Math.min(portrait.x, host.x))
+          assert.ok(portrait.y + portrait.height < host.y)
+        }
+        await shot(obs, 'obs-mafia')
+        act('obsNight')
+        await obs.locator('.introduction').waitFor({ state: 'hidden' })
+        assert.equal(await obs.locator('.identity,.active-turn,.role-portrait').count(), 0)
+        act('obsNight')
+        await art.waitFor()
+      }
+      assert.equal(await obs.locator('.tile.identity').count(), mafia ? 3 : 1)
+      assert.equal(await obs.locator('.introduction .tile').count(), mafia ? 4 : 2)
       assert.equal(await obs.locator('.introduction .presenter').count(), 1)
       assert.equal(await obs.locator('.introduction .role-portrait').count(), 1)
       assert.ok(await obs.locator('.active-turn').count())

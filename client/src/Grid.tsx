@@ -392,6 +392,7 @@ function Tile({
       data-seat={p.seat}
       data-fade={animate || undefined}
       data-role={frameRole}
+      data-action={!frameRole && !final ? visits[0]?.phase : undefined}
       className={[
         'tile',
         final ? 'final-seat' : '',
@@ -584,7 +585,7 @@ function Tile({
                   <span
                     className="negative-clue"
                     data-private
-                    data-role={negativeRole}
+                    data-action={negative.phase}
                     title={'Ніч ' + negative.night + ' · ' + negative.result}
                     aria-label={negative.result}
                   >
@@ -895,16 +896,18 @@ export function Grid({
     </>
   )
 }
-function Portrait({ v, seat, role }: { v: View; seat: number; role: Role }) {
+function Portrait({ v, seat, role }: { v: View; seat?: number; role: Role }) {
   return (
     <article className="role-portrait" data-role={role} data-private>
-      <Art v={v} seat={seat} role={role} />
+      <Art v={v} seat={seat ?? 0} role={role} />
       <strong>
         <SymbolForRole role={role} />
         {roles[role]}
       </strong>
       <span>
-        №{seat} · {v.players.find((p) => p.seat === seat)?.name}
+        {seat === undefined
+          ? '№' + v.actors.join(' · №')
+          : '№' + seat + ' · ' + v.players.find((p) => p.seat === seat)?.name}
       </span>
     </article>
   )
@@ -930,20 +933,23 @@ export function DealReveal({ v, now }: { v: View; now: number }) {
 }
 
 function Introduction({ v, tile }: { v: View; tile: (person: Slot, span: number) => ReactNode }) {
-  const [index, change] = useState(0)
-  const count = v.actors.length
-  // The team has a shared turn. Rotate the spotlight without advancing the host's phase.
-  useEffect(() => {
-    if (count < 2) return
-    const id = setInterval(() => change((n) => (n + 1) % count), 4500)
-    return () => clearInterval(id)
-  }, [count])
-  const player = v.players.find((p) => p.seat === v.actors[index % count])!
+  const team = v.phase === 'MAFIA'
+  const players = v.players.filter((p) => v.actors.includes(p.seat))
+  const player = players[0]
   const host = v.players.find((p) => !p.seat)!
   return (
     <div className={'stage introduction' + (v.settings.effects ? ' animate' : '')}>
-      {tile(player, 1)}
-      {player.role && <Portrait key={player.seat} v={v} seat={player.seat} role={player.role} />}
+      {team ? (
+        <>
+          <Matrix people={players.map((p) => ({ ...p, role: 'mafia' as const }))} render={tile} />
+          <Portrait v={v} role="mafia" />
+        </>
+      ) : (
+        <>
+          {tile(player, 1)}
+          {player.role && <Portrait v={v} seat={player.seat} role={player.role} />}
+        </>
+      )}
       {tile(host, 1)}
     </div>
   )
