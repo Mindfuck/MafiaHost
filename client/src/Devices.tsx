@@ -16,7 +16,6 @@ import { useDeepVoice } from './voice'
 import { Brand } from './main'
 import { testSpeakers } from './sound'
 import { canSelectOutput, outputPicker, useSink } from './output'
-import { note } from './diagnostics'
 
 export const baseFrame: CameraStyle = { mirror: false, fill: false, zoom: 100, x: 50, y: 50 }
 export function frameStyle(f = baseFrame) {
@@ -65,7 +64,6 @@ function describe(error: unknown) {
 
 // Each request owns one input. Never restart the working input to retry the other one.
 function useInput(kind: Kind, enabled: boolean, id: string, clean = true) {
-  const device = kind === 'video' ? 'camera' : 'mic'
   const [attempt, setAttempt] = useState(0)
   const [result, set] = useState<{ id?: string; track?: MediaStreamTrack; error?: string }>({})
   useEffect(() => {
@@ -89,15 +87,12 @@ function useInput(kind: Kind, enabled: boolean, id: string, clean = true) {
         const [track] = stream.getTracks()
         track.onended = () => {
           if (!closed) {
-            note(`${device}.error`)
             set({ error: 'Пристрій відключено або доступ відкликано' })
           }
         }
-        note(`${device}.ready`)
         set({ track, id })
       } catch (error) {
         if (!closed) {
-          note(`${device}.${(error as DOMException)?.name === 'NotAllowedError' ? 'denied' : 'error'}`)
           set({ error: describe(error) })
         }
       }
@@ -121,7 +116,6 @@ function useInput(kind: Kind, enabled: boolean, id: string, clean = true) {
       document.removeEventListener('visibilitychange', recover)
       window.removeEventListener('pageshow', recover)
       closed = true
-      if (stream) note(`${device}.off`)
       stream?.getTracks().forEach((t) => t.stop())
     }
   }, [kind, enabled, id, attempt, clean])
@@ -389,10 +383,12 @@ export function DeviceCheck({
         <label className="row">
           <input
             type="checkbox"
-            checked={frame.fill}
-            onChange={(e) => frameEdit({ fill: e.target.checked })}
+            checked={!frame.fill}
+            onChange={(e) =>
+              frameEdit({ fill: !e.target.checked, ...(e.target.checked ? { zoom: 100 } : {}) })
+            }
           />
-          Заповнити картку
+          Адаптувати зображення під розмір картки
         </label>
         {(['zoom', 'x', 'y'] as const).map((k, i) => (
           <label key={k} className="row">

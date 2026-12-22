@@ -320,7 +320,7 @@ try {
   })
   assert.equal(new Set(scenes).size, 5)
   const ended = await panel.locator('.victor').count()
-  if (ended) await guest.getByText('До обговорення').click()
+  if (ended) await guest.locator('.victor').getByText('Показати стіл').click()
   await guest.getByTitle('Хто за кого голосував').click()
   await guest.locator('.ballot-history').getByText('авто', { exact: true }).waitFor()
   const row = guest.locator('.ballot-history .ballot-pair').first()
@@ -328,7 +328,7 @@ try {
   await fits(guest)
   await shot(guest, 'history')
   await close(guest)
-  if (!(await panel.getByText('Нова гра', { exact: true }).count())) {
+  if (!ended) {
     await panel.getByTitle('Налаштування', { exact: true }).click()
     await panel.getByLabel('Визначити переможця').selectOption('Нічия')
   }
@@ -339,9 +339,15 @@ try {
     await obs.locator('.victor h1').textContent(),
     await panel.locator('.victor h1').textContent(),
   )
+  await panel.keyboard.press('Escape')
+  await panel.locator('.victor').waitFor()
+  for (const view of [panel, guest, obs]) {
+    await view.locator('[data-seat="3"] .farewell').waitFor()
+    assert.equal(await view.locator('.final-seat').count(), 0)
+  }
   await panel.getByText('До обговорення').click()
   await obs.locator('.victor').waitFor({ state: 'hidden' })
-  if (!ended) await guest.getByText('До обговорення').click()
+  await guest.locator('.victor').waitFor({ state: 'hidden' })
   await panel.getByText('Нова гра', { exact: true }).waitFor()
   await shot(panel, 'host-finale')
   await guest.getByTitle('Камера', { exact: true }).click()

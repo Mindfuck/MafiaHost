@@ -32,7 +32,9 @@ async function shot(p, name) {
 async function geometry(p, w, h, bar) {
   await p.setViewportSize({ width: w, height: h })
   await p.locator('.obs[data-bar="' + bar + '"]').waitFor()
-  await p.waitForFunction(() => document.querySelector('.obs')?.clientWidth === 1920)
+  await p.waitForFunction(
+    () => Math.abs(document.querySelector('.obs')?.clientWidth - (innerWidth * 1080) / innerHeight) < 2,
+  )
   const result = await p.evaluate(async () => {
     await document.fonts.ready
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -153,7 +155,7 @@ try {
     { candidateSeconds: 6 },
     { tiePolicy: 'random' },
     { obsBar: 'huge' },
-    { obsHeight: 720 },
+    { obsHeight: 721 },
     { quality: '4k' },
     { obsOnly1080: 0 },
   ])
@@ -186,6 +188,9 @@ try {
   act('theme', 'halloween')
   await obs.locator('[data-theme=halloween]').waitFor()
   for (const [w, h] of [
+    [1280, 720],
+    [1366, 768],
+    [1600, 900],
     [2560, 1440],
     [3840, 2160],
   ]) {
@@ -288,6 +293,7 @@ try {
   assert.equal(await obs.locator('.victor .final-roster > div').count(), 15)
   assert.ok(await obs.locator('.victor').evaluate((e) => e.scrollHeight <= e.clientHeight + 1))
   await shot(obs, 'obs-winner')
+  assert.equal(await obs.locator('.final-seat').count(), 0)
   command('discussion')
   await obs.locator('.victor').waitFor({ state: 'hidden' })
   await obs.locator('.final-seat').first().waitFor()

@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import {
   Check,
-  Bug,
   Drama,
   Vote,
   MessagesSquare,
@@ -46,6 +45,8 @@ import {
   tieChoices,
   voteDuration,
   canBuzz,
+  inDiscussion,
+  passLabel,
   speakingOrder,
   stepId,
   nightTurns,
@@ -76,9 +77,7 @@ import { Composition, SwapRoles, Announcement, Finale } from './GameUI'
 import { useOutputDevice } from './output'
 import { useKeepAwake } from './connection'
 import { Brand, Modal } from './main'
-import { ReportDialog } from './Report'
-import { captureTable } from './reportImage'
-import { note, clearDiagnostics } from './diagnostics'
+import { IssuesLink } from './IssuesLink'
 import { Claims, Notebook, Restore } from './Extras'
 import { Handbook, descriptions } from './Insignia'
 import { Art, Grid, DealReveal } from './Grid'
@@ -94,7 +93,8 @@ const names = {
   DAWN: 'Почати день',
   GAME_OVER: 'Фінал',
 }
-const label = (n: number | undefined) => (n === 0 ? 'Без пострілу' : n ? '№' + n : '…')
+const targetLabel = (v: View, n: number | undefined) =>
+  n === 0 ? passLabel(v.phase) : n ? '№' + n : '…'
 const stepNames = {
   propose: 'Пропозиція',
   accept: 'Підтверджено',
@@ -113,7 +113,7 @@ function NightTrace({ v }: { v: View }) {
         .map((step, i) => (
           <span key={i}>
             {stepNames[step.kind]} · №{step.actor}
-            {step.target !== undefined && ' → ' + label(step.target)}
+            {step.target !== undefined && ' → ' + targetLabel(v, step.target)}
           </span>
         ))}
     </div>
@@ -133,43 +133,6 @@ function volumeTrack(value: number, max = 100) {
   }
 }
 
-function NightFeed({ v }: { v: View }) {
-  if (!v.settings.obsNight || v.inspection || v.meeting) return null
-  if (v.nightSummary?.length)
-    return (
-      <section className="night-feed" data-private>
-        {v.nightSummary.map((x) => (
-          <span key={x}>{x}</span>
-        ))}
-      </section>
-    )
-  if (!nights.includes(v.phase) || (!v.actors.length && !v.blockedActors.length)) return null
-  return (
-    <section className="night-feed" data-private>
-      {v.blockedActors.map((n) => (
-        <span key={n}>№{n} · Дію заблоковано</span>
-      ))}
-      {v.actors.map((n) => {
-        const role = v.players.find((p) => p.seat === n)?.role
-        const pending = v.pending[n]
-        return (
-          <span key={n}>
-            {role && roles[role]} №{n}
-            {!v.meeting && (
-              <b>
-                {pending !== undefined
-                  ? 'Пропозиція → ' + label(pending)
-                  : v.actions[n] === undefined
-                    ? 'Обирає'
-                    : '→ ' + label(v.actions[n])}
-              </b>
-            )}
-          </span>
-        )
-      })}
-    </section>
-  )
-}
 function Choice({
   v,
   act,
@@ -210,6 +173,7 @@ function Choice({
     (!!me && alive(me) && !host && (v.phase === 'DAY' || (v.phase === 'SPEECH' && v.speaker === v.me)))
   if (!nomination && (!v.actors.length || (!host && !v.actors.includes(v.me)))) return null
   if (host && !nomination && !day && !v.targetsByActor) return null
+  const label = (n: number | undefined) => targetLabel(v, n)
   const proposed = v.pending[v.me]
   const pending = nomination ? undefined : v.pending[actor]
   const selection = nomination ? v.nominated : (pending ?? v.actions[actor])
@@ -289,7 +253,7 @@ function Choice({
               nomination ? act('nominate', { target: n }) : act('pick', { seat: actor, target: n })
             }
           >
-            {n || 'Без пострілу'}
+            {n || passLabel(v.phase)}
           </button>
         ))}
         {nomination && !!v.nominated && !nominationRequired(v, v.settings) && (
@@ -696,11 +660,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
     logo = useRef('')
   const deviceKey = 'devices-' + user + '-' + id
   const [mix, mixer] = useState(false)
-  const [capture, setCapture] = useState<Promise<string | null>>()
   const [departure, departed] = useState<'left' | 'kicked'>()
   const [v, set] = useState<View>(),
     [ticket, grant] = useState(''),
-    [reportKey, setReportKey] = useState(''),
     [ice, turn] = useState<RTCIceServer>(),
     [error, warn] = useState(''),
     [lost, status] = useState(false)
@@ -786,13 +748,6 @@ export default function Table({ id, user }: { id: string; user: User }) {
     volumes[me?.mediaSeat ?? me?.seat ?? 0] ?? 100,
   )
   const blocked = room?.canPlaybackAudio === false || room?.canPlaybackVideo === false
-  useEffect(() => {
-    if (blocked) note('playback.blocked')
-  }, [blocked])
-  useEffect(() => {
-    if (receipt === 'Пульт отримує відео') note('video.received')
-    if (receipt === 'Немає підтвердження від пульта') note('video.unconfirmed')
-  }, [receipt])
   function checkDevices() {
     previousDevices.current = devices
     show('devices')
@@ -865,11 +820,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
     } else warn('Немає зв’язку. Після відновлення повторіть дію.')
   }
   function clearGame(resetAt?: number) {
-    clearDiagnostics()
     show('')
     showSummary(false)
     mixer(false)
-    setCapture(undefined)
     copied('')
     select(0)
     choose(0)
@@ -902,7 +855,6 @@ export default function Table({ id, user }: { id: string; user: User }) {
     socket.current = sock
     sock.removeAllListeners()
     const start = async () => {
-      note('socket.connected')
       const token = user === 'play' ? localStorage.getItem(key) || '' : location.hash.slice(1)
       const connection = sock.id
       const codecs = await Promise.race([
@@ -926,7 +878,6 @@ export default function Table({ id, user }: { id: string; user: User }) {
           res: {
             error?: string
             ticket: string
-            reportKey?: string
             resetAt?: number
             token: string
             ice?: RTCIceServer
@@ -970,8 +921,6 @@ export default function Table({ id, user }: { id: string; user: User }) {
           logo.current = res.logo || ''
           guest.current = new URL(res.guestUrl, location.href).href
           turn(res.ice)
-          note('seat.joined')
-          setReportKey(res.reportKey || '')
           grant(res.ticket)
           warn('')
           status(false)
@@ -991,7 +940,6 @@ export default function Table({ id, user }: { id: string; user: User }) {
     sock
       .on('connect', start)
       .on('connect_error', () => {
-        note('socket.error')
         status(true)
       })
       .on('freshLobby', (resetAt: number) => {
@@ -1000,8 +948,6 @@ export default function Table({ id, user }: { id: string; user: User }) {
       .on('kicked', () => endSeat('kicked'))
       .on('left', () => endSeat('left'))
       .on('disconnect', (reason) => {
-        setReportKey('')
-        note('socket.disconnected')
         status(true)
         grant('')
         if (reason === 'io server disconnect') {
@@ -1015,7 +961,6 @@ export default function Table({ id, user }: { id: string; user: User }) {
         set(state)
         if (user === 'play') setReturning(true)
       })
-      .on('reportAccess', setReportKey)
       .on('warning', warn)
       .on('reaction', ({ seat, value, targets, privateTeam }) => {
         const reaction = { value, targets, privateTeam }
@@ -1213,7 +1158,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
     )
   const settings = v.settings,
     night = nights.includes(v.phase) || v.phase === 'WAKE',
-    final = v.phase === 'GAME_OVER'
+    final = v.phase === 'GAME_OVER',
+    discussion = inDiscussion(v)
   const morning = !!v.sunrise && Math.max(now, v.serverTime) < v.sunrise.at + sunriseMs
   const links = [
     ['Гості', guest.current],
@@ -1254,7 +1200,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     : v.phase === 'DUEL'
       ? 'Лише дуелянти'
       : 'Лише промовець'
-  const activePlayers = v.players.filter((p) => p.seat && (final || alive(p)))
+  const activePlayers = v.players.filter((p) => p.seat && (discussion || alive(p)))
   const myMic = !!inputs.audio.track && !!v.publishing?.mic && devices.mic
   const myCam = !!inputs.video.track
   const sound = (
@@ -1337,7 +1283,9 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 ? v.winner
                 : night && !onAirRoles(v.phase, settings)
                   ? 'Місто спить'
-                  : phaseLabel(v)}
+                  : v.phase === 'VOTE' && v.voteQueue?.length
+                    ? 'Голосуємо за №' + v.voteQueue[0]
+                    : phaseLabel(v)}
             </strong>
             {floorControl(v.phase) && floorLabel && <small>{floorLabel}</small>}
           </div>
@@ -1404,17 +1352,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                 {roles[me.role]}
               </button>
             )}
-            <button
-              title="Повідомити про проблему"
-              aria-label="Повідомити про проблему"
-              onClick={(event) => {
-                const table = event.currentTarget.closest<HTMLElement>('.table')
-                if (table) setCapture(captureTable(table))
-                show('report')
-              }}
-            >
-              <Bug />
-            </button>
+            <IssuesLink compact />
             <button title="Довідник ролей" onClick={() => show('guide')}>
               <Info />
             </button>
@@ -1458,7 +1396,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       {!(obs && v.meeting && v.settings.obsNight) && (
         <Announcement v={v} morning={morning} now={Math.max(now, v.serverTime)} />
       )}
-      {sole && (
+      {sole && !obs && (
         <div className="verdict" role="status">
           №{sole.seat} ·{' '}
           {sole.immune
@@ -1466,8 +1404,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
             : 'Єдиний підозрюваний. Після рішення ведучого гравець отримає прощальну промову.'}
         </div>
       )}
-      {obs && <NightFeed v={v} />}
-      {(host || obs) && <NightTrace v={v} />}
+      {host && <NightTrace v={v} />}
       <LiveVotes
         key={[v.phase, v.speaker, v.outcome?.ballot, v.outcome?.message].join('/')}
         v={v}
@@ -1475,7 +1412,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
         act={act}
       />
       {obs && final && v.obsStats && !morning && <BroadcastStats v={v} />}
-      {final && !obs && summary ? (
+      {discussion && !obs && summary ? (
         <Summary v={v} />
       ) : (
         <Grid
@@ -1490,7 +1427,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
       )}
       {!obs && (
         <>
-          {final && (
+          {final && !discussion && !host && <small>Гру завершено. Ведучий відкриє обговорення.</small>}
+          {discussion && (
             <div className="row between final-line">
               <strong>{v.winner}</strong>
               {v.mvp ? (
@@ -1856,17 +1794,6 @@ export default function Table({ id, user }: { id: string; user: User }) {
         <Modal title="Голосування за MVP" close={() => show('')}>
           <MvpBallot key={v.mvpBallot.round} v={v} act={act} />
         </Modal>
-      ) : dialog === 'report' && !obs && v.reports ? (
-        <ReportDialog
-          target={v.reports}
-          role={host ? 'host' : 'play'}
-          access={reportKey}
-          capture={capture}
-          close={() => {
-            setCapture(undefined)
-            show('')
-          }}
-        />
       ) : checking ? (
         <Modal title="Перевірка пристроїв" close={() => closeCheck(false)}>
           <DeviceCheck

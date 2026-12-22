@@ -65,7 +65,7 @@ jobs:
           node tests/night.mjs
           node tests/scene.mjs
           node tests/ensemble.mjs
-          node tests/annotations.mjs
+          node tests/setup.mjs
           node tests/sequential.mjs
           curl -fsS -H "x-mafia: setup" -H "Content-Type: application/json" -d '{}' "$BASE_URL/api/stop"
           wait "$pid"

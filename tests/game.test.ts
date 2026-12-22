@@ -186,6 +186,7 @@ test('speech, fouls, disconnect, resurrection and game over', () => {
   assert.ok(project(g, s, 'host', 0, []).winning)
   act('next')
   assert.equal(g.winner, 'Перемога міста')
+  act('discussion')
   for (let n = 0; n <= 8; n++) act('mvp', { target: n === 3 ? 2 : 3, value: 1 }, n)
   assert.equal(g.mvp, 3)
   assert.equal(project(g, s, 'play', 6, []).players.filter((p) => p.role).length, 8)
@@ -1236,11 +1237,15 @@ test('OBS is informative by default, reveals all roles at game over and keeps st
   assert.throws(() => act('obsStats', { value: true }))
   act('status', { seat: 8, value: 'ELIMINATED_VOTE' })
   act('winner', { value: 'Перемога міста' })
-  assert.equal(obs().players[7].role, 'civil')
-  assert.equal(obs().players.filter((p) => p.role).length, 8)
+  assert.equal(obs().finaleRoles?.[8], 'civil')
+  assert.equal(Object.keys(obs().finaleRoles ?? {}).length, 8)
+  assert.equal(obs().players.filter((p) => p.role).length, 0)
   assert.ok(!obs().obsStats)
   assert.throws(() => act('obsStats', { value: true }, 2))
   assert.throws(() => act('obsStats', { value: 'true' }))
+  assert.throws(() => act('obsStats', { value: true }))
+  act('discussion')
+  assert.equal(obs().players.filter((p) => p.role).length, 8)
   act('obsStats', { value: true })
   assert.ok(obs().obsStats)
   assert.equal(project(g, s, 'play', 1, []).obsStats, undefined)
@@ -1434,6 +1439,8 @@ test('MVP is private, includes eliminated voters, and resolves a tied vote only 
   const vote = (me: number, target: number, value = 1) => act('mvp', { target, value }, me)
   assert.throws(() => vote(1, 2))
   act('winner', { value: 'Нічия' })
+  assert.throws(() => vote(2, 1))
+  act('discussion')
   assert.throws(() => act('mvp', { seat: 2 }))
   assert.throws(() => vote(1, 1))
   assert.throws(() => vote(-1, 1))
@@ -1465,6 +1472,7 @@ test('MVP is private, includes eliminated voters, and resolves a tied vote only 
 test('a host can finish MVP with a disconnected seat only once everyone present has voted', () => {
   const { g, s, act } = table()
   act('winner', { value: 'Нічия' })
+  act('discussion')
   act('mvp', { target: 2, value: 1 }, 1)
   act('mvp', { target: 2, value: 1 })
   const close = { type: 'closeMvp', value: 1 }
@@ -1515,4 +1523,78 @@ test('doctor checks independently of healing, including eliminated seats, with p
     assert.equal(doctor().players[5].role, found ? 'maniac' : undefined)
     assert.deepEqual(project(g, s, 'play', 3, []).nightMarks, [])
   }
+})
+
+test('maniac may spare everyone independently of the mafia, including with host assistance', () => {
+  const { g, s, act } = table()
+  g.players[5].role = 'maniac'
+  g.phase = 'MANIAC'
+  s.allowPass = false
+  const see = (n = 6) => project(g, s, n ? 'play' : 'host', n, [])
+  assert.ok(see().targets.includes(0))
+  assert.ok(see(0).targetsByActor?.[6].includes(0))
+  assert.throws(() => act('next'))
+  act('pick', { target: 3 }, 6)
+  act('pick', { target: 0 }, 6)
+  assert.equal(see().actions[6], 0)
+  act('pick', { seat: 6, target: 0 })
+  assert.ok(see(0).nextIssue)
+  act('accept', { target: 0 }, 6)
+  act('confirmTurn', { target: 0 })
+  assert.equal(see().confirmed?.target, 0)
+  assert.equal(see(1).confirmed, undefined)
+  assert.equal(project(g, s, 'broadcast', -1, []).confirmed?.target, 0)
+  act('next')
+  assert.equal(g.phase, 'WAKE')
+  assert.ok(see(0).nightSummary?.some((t) => t.includes('не вбивати')))
+  act('next')
+  assert.deepEqual(g.sunrise?.victims, [])
+  assert.equal(g.phase, 'DAWN')
+  assert.equal(g.history?.[6], undefined)
+})
+
+test('a surviving maniac wins the final pair even with a Don or mafia, only after all attacks and saves', () => {
+  for (const role of ['mafia', 'don', 'civil'] as const) {
+    const { g, s, act } = table()
+    g.players = g.players.slice(0, 3)
+    g.players[0].role = role
+    g.players[1].role = 'maniac'
+    g.phase = 'WAKE'
+    g.night = { MANIAC: { 2: 3 } }
+    act('next')
+    assert.equal(g.winner, 'Перемога маніяка')
+    assert.deepEqual(g.sunrise?.victims, [3])
+    for (const [user, me] of [
+      ['play', 3],
+      ['host', 0],
+      ['broadcast', -1],
+    ] as const) {
+      const v = project(g, s, user, me, [-1, 0, 1, 2, 3])
+      assert.equal(v.obsFinale, true)
+      assert.ok(v.players[0].camera && v.players[1].mic)
+      assert.ok(!v.players[2].visible && !v.players[2].mic && !v.players[2].camera)
+      assert.equal(v.mvpBallot, undefined)
+    }
+    assert.ok(!project(g, s, 'play', 3, [-1]).publishing?.camera)
+    assert.throws(() => act('discussion', {}, 2))
+    act('discussion')
+    assert.ok(cameraAllowed(g, 3) && talking(g, 3) && canSee(g, 1, 3))
+    assert.ok(project(g, s, 'play', 3, [-1]).publishing?.mic)
+    act('hidden', { seat: 3, value: true })
+    assert.throws(() => act('discussion'))
+    assert.ok(!cameraAllowed(g, 3))
+  }
+  const { g, act } = table()
+  g.players = g.players.slice(0, 4)
+  g.players[1].role = 'maniac'
+  g.phase = 'WAKE'
+  g.night = { MANIAC: { 2: 3 }, MAFIA: { 1: 4 }, DOCTOR: { 4: 3 } }
+  act('next')
+  assert.equal(g.phase, 'DAWN')
+  assert.equal(g.winner, undefined)
+  assert.deepEqual(g.sunrise?.victims, [4])
+  g.phase = 'WAKE'
+  g.night = { MANIAC: { 2: 3 }, MAFIA: { 1: 2 } }
+  act('next')
+  assert.equal(g.winner, 'Перемога мафії')
 })

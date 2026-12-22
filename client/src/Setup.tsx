@@ -1,9 +1,10 @@
+import { TunnelGuide } from './TunnelGuide'
+import { IssuesLink } from './IssuesLink'
 import { rules } from './rules'
 import { Select } from './Select'
 import { useEffect, useState } from 'react'
 import {
   ArrowRight,
-  Bug,
   Download,
   ArrowLeft,
   Check,
@@ -33,6 +34,9 @@ import {
   tiePolicies,
   phases,
   presets,
+  customFormat,
+  chooseFormat,
+  matchFormat,
   preset,
   qualities,
   fullHD,
@@ -189,147 +193,6 @@ function Updates({ lock }: { lock: (v: boolean) => void }) {
   )
 }
 
-function ReportSettings({
-  config,
-  refresh,
-}: {
-  config: Health['reports']
-  refresh: () => Promise<void>
-}) {
-  const [repo, setRepo] = useState(config.repo)
-  const [token, setToken] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, warn] = useState('')
-  const [saved, setSaved] = useState('')
-  async function update(disable = false) {
-    setBusy(true)
-    warn('')
-    setSaved('')
-    try {
-      const result = await api(
-        'reports/config',
-        disable ? 'disable' : { repo: repo.trim(), token: token.trim() },
-      )
-      setToken('')
-      setRepo(result.repo)
-      await refresh()
-      setSaved(
-        disable
-          ? 'Ключ видалено. Доступні чернетки GitHub.'
-          : 'Репозиторій доступний. Ключ збережено на сервері.',
-      )
-    } catch (e) {
-      warn((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  const tokenUrl =
-    'https://github.com/settings/personal-access-tokens/new?name=MafiaHost+Reports&issues=write&expires_in=30&target_name=' +
-    encodeURIComponent(repo.split('/')[0])
-  return (
-    <details
-      className="box net"
-      onToggle={(e) => {
-        if (!e.currentTarget.open) setToken('')
-      }}
-    >
-      <summary>
-        <Bug />
-        Репорти у GitHub
-        <span className={config.enabled ? 'optional good' : 'optional'}>
-          {config.enabled ? 'Увімкнено' : 'Чернетки'}
-        </span>
-        <ChevronDown className="end" />
-      </summary>
-      <div className="pad">
-        <p>
-          Ведучий і гравці можуть повідомляти про проблеми зі столу. Без ключа GitHub відкриється
-          чернетка. З ключем кожен учасник зможе створювати Issues від імені власника ключа.
-        </p>
-        {config.managed ? (
-          <strong>Ключ задано в середовищі сервера · {config.repo}</strong>
-        ) : (
-          <>
-            <div className="report-form">
-              <label>
-                Власник/репозиторій
-                <input
-                  autoComplete="off"
-                  disabled={busy}
-                  maxLength={140}
-                  value={repo}
-                  onChange={(e) => {
-                    setRepo(e.target.value)
-                    setToken('')
-                    setSaved('')
-                  }}
-                />
-              </label>
-              <small>
-                <a href={tokenUrl} target="_blank" rel="noreferrer">
-                  Створити окремий ключ GitHub
-                </a>
-                . Виберіть один репозиторій і дозвіл Issues → Read and write. Не давайте доступу до коду.
-                Для приватних звітів виберіть приватний репозиторій.
-              </small>
-              <label>
-                Ключ GitHub
-                <input
-                  type="password"
-                  disabled={busy}
-                  autoComplete="new-password"
-                  value={token}
-                  placeholder={config.enabled ? 'Збережено · введіть новий для заміни' : 'github_pat_…'}
-                  maxLength={512}
-                  onChange={(e) => {
-                    setToken(e.target.value.trim())
-                    setSaved('')
-                  }}
-                />
-              </label>
-              <small>
-                Ключ зберігається у файлі data/reports.json на комп’ютері ведучого. Не пересилайте цей
-                файл.
-              </small>
-              <div className="row wrapline">
-                <button disabled={busy || !token || !repo} onClick={() => void update()}>
-                  {busy ? 'Зачекайте…' : 'Зберегти ключ'}
-                </button>
-                {config.enabled && (
-                  <button
-                    className="danger"
-                    disabled={busy}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          'Видалити локальний ключ GitHub і вимкнути автоматичне створення Issues?',
-                        )
-                      )
-                        void update(true)
-                    }}
-                  >
-                    Видалити ключ
-                  </button>
-                )}
-              </div>
-              {error && (
-                <small className="alert" role="alert">
-                  {error}
-                </small>
-              )}
-              {saved && (
-                <small className="good" role="status">
-                  {saved}
-                </small>
-              )}
-            </div>
-          </>
-        )}
-      </div>
-    </details>
-  )
-}
 const steps = ['Система', 'Налаштування гри', 'Посилання', 'Перед ефіром']
 const checklist = [
   'Гості бачать і чують ведучого',
@@ -337,47 +200,6 @@ const checklist = [
   'OBS показує сцену без пульта',
   'Музика тихіша за голоси',
 ]
-function TunnelGuide({ port = 3000 }: { port?: number }) {
-  return (
-    <div className="tunnel-guide">
-      <ol>
-        <li>Додайте власний домен у Cloudflare й дочекайтеся активації DNS.</li>
-        <li>
-          У{' '}
-          <a href="https://dash.cloudflare.com/" target="_blank" rel="noreferrer">
-            панелі Cloudflare
-          </a>{' '}
-          перейдіть у Networking → Tunnels. Натисніть Create a tunnel, дайте тунелю назву й виберіть
-          систему.
-        </li>
-        <li>
-          Із команди встановлення скопіюйте лише токен після <code>--token</code> або{' '}
-          <code>service install</code>. Програма вже містить cloudflared. Збережіть токен у таємниці.
-        </li>
-        <li>
-          У майстрі вкажіть майбутнє ім’я сайту, наприклад <code>game.example.org</code>, і токен.
-          Натисніть «Зберегти та перевірити». Зачекайте підключення у Cloudflare.
-        </li>
-        <li>
-          Виберіть тунель, далі Routes → Add route → Published application. Укажіть піддомен{' '}
-          <code>game</code>, свій домен і сервіс HTTP з адресою <code>127.0.0.1:{port}</code>. Збережіть
-          маршрут.
-        </li>
-        <li>
-          Дочекайтеся зеленого статусу HTTPS. Якщо порт майстра змінився, виправте його в маршруті. Для
-          медіа окремо потрібен доступ до LiveKit або TURN.
-        </li>
-      </ol>
-      <a
-        href="https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/"
-        target="_blank"
-        rel="noreferrer"
-      >
-        Інструкція Cloudflare
-      </a>
-    </div>
-  )
-}
 function Help({
   port,
   height,
@@ -477,7 +299,7 @@ export default function Setup() {
     [expanded, expand] = useState(false)
   const [restore, setRestore] = useState(false)
   const busy = running || installing
-  const update = (v: Partial<Settings>) => set({ ...s, ...v })
+  const update = (v: Partial<Settings>) => set(matchFormat({ ...s, ...v }))
   async function run(fn: () => Promise<void>) {
     loading(true)
     error('')
@@ -514,6 +336,7 @@ export default function Setup() {
   const local = h?.tunnelState === 'local'
   const ready = !!h?.live && (local || h.public) && turnOK && !err
   const elapsed = Math.max(0, Math.floor((now - started) / 1000))
+  const waitingDNS = !h?.public && h?.tunnelState !== 'stopped' && h?.url?.endsWith('.trycloudflare.com')
   const delayed = h?.tunnelState === 'late' || h?.tunnelState === 'stopped'
   useEffect(() => {
     void run(() => refresh(true))
@@ -604,11 +427,13 @@ export default function Setup() {
       bad:
         h?.tunnelState === 'stopped'
           ? 'Зупинено'
-          : delayed
-            ? 'Триває довше'
-            : h?.url
-              ? 'Перевіряємо HTTPS…'
-              : 'Створюємо тунель…',
+          : waitingDNS
+            ? 'Перевіряємо DNS і HTTPS…'
+            : delayed
+              ? 'Триває довше'
+              : h?.url
+                ? 'Перевіряємо HTTPS…'
+                : 'Створюємо тунель…',
     },
   ]
   if (dialog === 'stopped')
@@ -683,7 +508,7 @@ export default function Setup() {
                     <small>{sub}</small>
                   </div>
                   <span className={'status ' + (ok ? 'good' : 'warn')}>
-                    {!ok && !delayed && !err ? <RefreshCw className="spin" /> : <i />}
+                    {!ok && (!delayed || waitingDNS) && !err ? <RefreshCw className="spin" /> : <i />}
                     {ok ? status : bad}
                   </span>
                 </div>
@@ -691,9 +516,11 @@ export default function Setup() {
               {!ready && (
                 <p className="check-wait" role="status">
                   {elapsed} с ·{' '}
-                  {h && !local && !h.public
-                    ? 'Створення тунелю та перевірка HTTPS можуть зайняти кілька хвилин. Зачекайте, перевірка повторюється автоматично.'
-                    : 'Перевіряємо служби. Перехід відкриється, коли вони будуть готові.'}
+                  {waitingDNS
+                    ? 'Тимчасову адресу вже отримано. Оновлення DNS і запуск HTTPS можуть тривати кілька хвилин. Перевіряємо автоматично. Не створюйте тунель повторно, бо для нової адреси доведеться чекати знову.'
+                    : h && !local && !h.public
+                      ? 'Створення тунелю та перевірка HTTPS можуть зайняти кілька хвилин. Зачекайте, перевірка повторюється автоматично.'
+                      : 'Перевіряємо служби. Перехід відкриється, коли вони будуть готові.'}
                 </p>
               )}
             </section>
@@ -729,7 +556,7 @@ export default function Setup() {
                         <input
                           disabled={i < 2 && !h?.tunnel}
                           placeholder={
-                            ['mafia.example.com', '••••••••', 'turn:relay.example.com:3478'][i]
+                            ['game.example.org', '••••••••', 'turn:relay.example.com:3478'][i]
                           }
                           type={i === 1 || i === 4 ? 'password' : 'text'}
                           autoComplete="off"
@@ -782,8 +609,8 @@ export default function Setup() {
                 </div>
               )}
             </details>
-            {h?.reports && <ReportSettings config={h.reports} refresh={() => refresh()} />}
-            {delayed && !h?.public && (
+            <IssuesLink />
+            {delayed && !h?.public && !waitingDNS && (
               <p className="alert">
                 Тунель ще не готовий. Перевірте мережу, токен і маршрут або запустіть тимчасовий тунель.{' '}
                 <button className="small" onClick={() => expand(true)}>
@@ -866,7 +693,8 @@ export default function Setup() {
                 <button
                   key={i}
                   className={s.preset === i ? 'chosen' : ''}
-                  onClick={() => update({ ...p, preset: i })}
+                  aria-pressed={s.preset === i}
+                  onClick={() => set(chooseFormat(s, i))}
                 >
                   <strong>{p.title}</strong>
                   <small>
@@ -874,6 +702,14 @@ export default function Setup() {
                   </small>
                 </button>
               ))}
+              <button
+                className={s.preset === customFormat ? 'chosen' : ''}
+                aria-pressed={s.preset === customFormat}
+                onClick={() => set(chooseFormat(s, customFormat))}
+              >
+                <strong>Кастомний</strong>
+                <small>Власні правила й склад</small>
+              </button>
             </div>
             <div className="fields">
               {numberInput('seats', 'Кількість місць', 4, 15)}

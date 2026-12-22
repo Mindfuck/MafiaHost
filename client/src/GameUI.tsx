@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointer } from '
 import { Check, Plus, ScanEye, Sunrise, Trophy, X } from 'lucide-react'
 import {
   marks,
+  passLabel,
   statuses,
   alive,
   roles,
@@ -268,7 +269,7 @@ function Confirmed({ v }: { v: View }) {
       <span>Ведучий підтвердив · {phases[choice.phase]}</span>
       <strong>
         {choice.actors.map((n) => '№' + n).join(', ')} →{' '}
-        {choice.target ? '№' + choice.target : 'Без пострілу'}
+        {choice.target ? '№' + choice.target : passLabel(choice.phase)}
       </strong>
     </div>
   )
@@ -333,6 +334,7 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
   if (v.sunrise && ['DAWN', 'DAY'].includes(v.phase)) return null
   if (v.phase === 'CHECK' && v.inspection) {
     const x = v.inspection
+    if (v.user === 'broadcast' && v.confirmed && now >= v.confirmed.at + 3600) return null
     return (
       <section
         className={'inspection ' + (v.settings.effects ? 'animate' : '')}
@@ -366,7 +368,13 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
       ? 'Настає ніч ' + (v.nightNumber || v.day)
       : 'Настає день ' + v.day
     : ''
-  const title = night && !active ? '' : phaseLabel(v)
+  const sole =
+    v.user === 'broadcast' && v.phase === 'EXCLUSION' && v.players.find((p) => p.seat === v.nominees[0])
+  const title = sole
+    ? '№' + sole.seat + (sole.immune ? ' · Імунітет' : ' · Єдиний підозрюваний')
+    : night && !active
+      ? ''
+      : phaseLabel(v)
   return (
     <div
       key={key}
@@ -390,22 +398,19 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
 export function Finale({ v, act }: { v: View; act: Act }) {
   const [localOpen, set] = useState(true)
   const obs = v.user === 'broadcast'
-  const open = v.user === 'play' ? localOpen : v.obsFinale !== false && !v.obsStats
+  const host = v.user === 'host'
   const dismiss = () => {
-    if (v.user === 'host') act('discussion')
-    else if (!obs) set(false)
+    if (!host && !obs) set(false)
   }
   useEffect(() => {
-    if (!open || obs) return
+    if (v.user !== 'play' || !localOpen || !v.obsFinale) return
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') dismiss()
+      if (e.key === 'Escape') set(false)
     }
     window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('keydown', key)
-    }
-  }, [open, obs, act])
-  if (!open) return null
+    return () => window.removeEventListener('keydown', key)
+  }, [v.user, localOpen, v.obsFinale])
+  if (!v.obsFinale || !localOpen) return null
   return (
     <div className="cover finale" onClick={dismiss}>
       <section
@@ -417,25 +422,27 @@ export function Finale({ v, act }: { v: View; act: Act }) {
         <Trophy />
         <h1>{v.winner}</h1>
         <div className="final-roster" data-private>
-          {v.players
-            .filter((p) => p.seat && p.role)
-            .map((p) => (
-              <div key={p.seat} data-role={p.role}>
+          {v.players.map((p) => {
+            const role = v.finaleRoles?.[p.seat]
+            if (!role) return null
+            return (
+              <div key={p.seat} data-role={role}>
                 <span>
                   №{p.seat} · {p.name}
                   {!alive(p) && <small>{statuses[p.status]}</small>}
                 </span>
                 <b>
-                  <SymbolForRole role={p.role!} />
-                  {roles[p.role!]}
+                  <SymbolForRole role={role} />
+                  {roles[role]}
                 </b>
               </div>
-            ))}
+            )
+          })}
         </div>
         {!obs && (
-          <button autoFocus onClick={dismiss}>
+          <button autoFocus onClick={host ? () => act('discussion') : dismiss}>
             <X />
-            До обговорення
+            {host ? 'До обговорення' : 'Показати стіл'}
           </button>
         )}
       </section>

@@ -6,7 +6,6 @@ import { existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { apply, check, closeVote, exclude, lobby, project } from './game'
 import { media } from './media'
-import { registerReports } from './reportRoutes'
 import { registerUpdates } from './updates'
 import {
   blank,
@@ -32,6 +31,7 @@ import {
   canWithdraw,
   mediaSeat,
   preset,
+  matchFormat,
   voteDuration,
   reactions,
   canReact,
@@ -49,7 +49,10 @@ import {
 
 type Snapshot = {
   game: Game
-  flags: Pick<Settings, 'compat' | 'effects' | 'obsNight' | 'spoilers' | 'nightMode' | 'music'>
+  flags: Pick<
+    Settings,
+    'compat' | 'effects' | 'obsNight' | 'spoilers' | 'nightMode' | 'music' | 'preset'
+  >
 }
 function removedByStep(g: Game, state?: Snapshot) {
   if (!state || g.day !== state.game.day) return []
@@ -73,7 +76,7 @@ type RecordData = {
   savedAt?: number
   resetAt?: number
 }
-type Connection = { reportKey?: string; seat: number; user: User; codecs: Codec[]; ticket: string }
+type Connection = { seat: number; user: User; codecs: Codec[]; ticket: string }
 type Room = RecordData & {
   saveError?: boolean
   broadcasting: () => boolean
@@ -221,6 +224,7 @@ function room(id: string, init?: RecordData) {
     obsNight: stored.settings.obsNight ?? stored.settings.spoilers ?? false,
   }
   if (stored.settings.nightMode === 'HOST_MANUAL') stored.settings.nightMode = 'HOST_ASSISTED'
+  stored.settings = matchFormat(stored.settings)
   let persistLegacyVote = false
   if (!init && stored.game.phase === 'VOTE') {
     if (!stored.game.timer.end || stored.game.timer.seconds !== voteDuration(stored.settings)) {
@@ -274,7 +278,6 @@ function room(id: string, init?: RecordData) {
           mediaError: r.error,
           frames: r.frames,
           saveError: seat === 0 && r.saveError,
-          reports: seat >= 0 ? reports.config() : undefined,
           locked: r.locked,
           kicked: seat === 0 ? revokedSeats(r) : undefined,
         })
@@ -294,6 +297,7 @@ function revokedSeats(r: Room) {
 const snapshot = (r: Room): Snapshot => ({
   game: r.game,
   flags: {
+    preset: r.settings.preset,
     music: r.settings.music,
     nightMode: r.settings.nightMode,
     spoilers: r.settings.spoilers,
@@ -340,7 +344,6 @@ function newGame(r: Room) {
   void lk.sync(r, true)
 }
 function release(member: Connection) {
-  reports.revoke(member.reportKey)
   const ticket = lk.tickets.get(member.ticket)
   lk.tickets.delete(member.ticket)
   ticket?.close?.()
@@ -425,12 +428,10 @@ io.on('connection', (sock) => {
       for (const [old, m] of r.clients) if (m.seat === seat) old.disconnect(true)
       const ticket = secret()
       current = r
-      const reportKey = reports.grant(id, seat)
-      r.clients.set(sock, { seat, user, codecs, ticket, reportKey })
+      r.clients.set(sock, { seat, user, codecs, ticket })
       lk.tickets.set(ticket, { room: r, seat: mediaSeat(r.game, seat) })
       const { turn, username, password } = config.network
       ack({
-        reportKey,
         resetAt: r.resetAt,
         token: reconnect,
         ticket,
@@ -593,7 +594,7 @@ io.on('connection', (sock) => {
         const patch = a.type === 'composition' ? { roles: a.roles } : { seats: r.settings.seats + 1 }
         const result = settingsSchema.safeParse({ ...r.settings, ...patch })
         check(result.success, 'Перевірте кількість ролей, місць і склад мафії')
-        r.settings = result.data
+        r.settings = matchFormat(result.data)
         r.past = []
         r.future = []
       } else if (a.type === 'swap' || a.type === 'removeSeat') {
@@ -606,7 +607,7 @@ io.on('connection', (sock) => {
           check(r.settings.seats > 4, 'Мінімум 4 місця')
           const result = settingsSchema.safeParse({ ...r.settings, seats: r.settings.seats - 1 })
           check(result.success, 'Спершу зменште кількість спецролей або мафії в меню «Склад»')
-          r.settings = result.data
+          r.settings = matchFormat(result.data)
         } else check(taken && target && target !== seat && target <= r.settings.seats)
         const flip = (n: number) =>
           remove ? (n > seat ? n - 1 : n) : n === seat ? target! : n === target ? seat : n
@@ -616,12 +617,8 @@ io.on('connection', (sock) => {
         }
         r.game.players.sort((a, b) => a.seat - b.seat)
         for (const [key, n] of Object.entries(r.tokens)) r.tokens[key] = flip(n)
-        for (const [client, member] of r.clients) {
-          if (member.seat === flip(member.seat)) continue
+        for (const member of r.clients.values()) {
           member.seat = flip(member.seat)
-          reports.revoke(member.reportKey)
-          member.reportKey = reports.grant(r.id, member.seat)
-          client.emit('reportAccess', member.reportKey)
         }
         if (r.game.streamer) r.game.streamer = flip(r.game.streamer)
         if (r.game.restore?.first) r.game.restore.first = flip(r.game.restore.first)
@@ -679,6 +676,8 @@ io.on('connection', (sock) => {
         const left = new Set(r.game.players.filter((p) => p.status === 'LEFT').map((p) => p.seat))
         // Undoing a display or media setting cannot retract another person's secret vote.
         if (state.game.phase === 'GAME_OVER' && r.game.phase === 'GAME_OVER') {
+          state.game.obsFinale = r.game.obsFinale
+          state.game.obsStats = r.game.obsStats
           state.game.mvpPoll = r.game.mvpPoll
           state.game.mvp = r.game.mvp
           state.game.mvpResult = r.game.mvpResult
@@ -708,7 +707,7 @@ io.on('connection', (sock) => {
         if (r.past.length > 100) r.past.shift()
         if (!displayOnly) r.future = []
         r.game = g
-        r.settings = settings
+        r.settings = matchFormat(settings)
         if (g.phase !== 'LOBBY') r.locked = true
       }
       if (watchVote(r)) return
@@ -745,7 +744,6 @@ app.addHook('onRequest', async (req, reply) => {
     .header('X-Frame-Options', 'DENY')
   if (req.url.startsWith('/api/')) {
     reply.header('Cache-Control', 'no-store')
-    if (req.method === 'POST' && req.routeOptions.url === '/api/report') return
     if (req.url !== '/api/health' && (!local(req) || req.headers['x-mafia'] !== 'setup'))
       return reply.code(403).send({ error: 'Відкрийте майстер на комп’ютері ведучого через localhost.' })
   }
@@ -755,9 +753,6 @@ registerUpdates(
   () => shutdown(42),
   () => io.sockets.sockets.size,
 )
-const reports = registerReports(app, () => {
-  for (const r of rooms.values()) r.notify()
-})
 app.get('/sounds.json', async () =>
   ['sfx', 'music'].flatMap((folder) => {
     const dir = resolve(www, 'assets', folder)
@@ -819,7 +814,6 @@ app.get('/api/setup', async (req) => {
     mediaPorts,
     settings,
     network: config.network,
-    reports: reports.config(),
     issues,
     port,
     themes,
@@ -849,7 +843,7 @@ app.post('/api/create', async (req, reply) => {
     return reply.code(409).send({ error: 'Дочекайтеся запуску LiveKit у розділі «Система».' })
   if (tunnelStatus() !== 'local' && !(await external()))
     return reply.code(409).send({ error: 'HTTPS ще не готовий. Поверніться до перевірки тунелю.' })
-  const settings = parsed.data
+  const settings = matchFormat(parsed.data)
   const restore = z.object({ restore: z.literal(true) }).safeParse(req.body).success
   const id = Buffer.from(secret(), 'base64url').subarray(0, 6).toString('hex')
   const r = room(id, {

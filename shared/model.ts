@@ -104,7 +104,7 @@ export const qualities = {
 export type Quality = keyof typeof qualities
 export const fullHD = (quality?: Quality) => quality === 'stream' || quality === 'ultra'
 export const barSizes = { small: 'Малий', medium: 'Середній', large: 'Великий' }
-export const scenes = { 1080: 1920, 1440: 2560, 2160: 3840 }
+export const scenes = { 720: 1280, 768: 1366, 900: 1600, 1080: 1920, 1440: 2560, 2160: 3840 }
 export const themes: Record<string, string> = {
   noir: 'Нуар · Портрети',
   lebiga: 'Лебіга · Студійний нуар',
@@ -218,6 +218,43 @@ export function preset(i = 0) {
   }
 }
 export type Settings = ReturnType<typeof preset>
+export const customFormat = presets.length
+// Formats describe the rules at the table. Keep the user's camera, OBS and sound preferences.
+const gameFields = [
+  'seats',
+  'speech',
+  'fouls',
+  'peaceful',
+  'reveal',
+  'voteSeconds',
+  'sequential',
+  'candidateSeconds',
+  'tiePolicy',
+  'dayMode',
+  'nightMode',
+  'mustNominate',
+  'allowPass',
+  'selfHealLimit',
+  'selfHeal',
+] as const satisfies readonly (keyof Settings)[]
+export function chooseFormat(s: Settings, i: number): Settings {
+  if (i === customFormat) return { ...s, preset: i }
+  const base = preset(i)
+  return {
+    ...s,
+    preset: i,
+    roles: { ...base.roles },
+    ...Object.fromEntries(gameFields.map((k) => [k, base[k]])),
+  }
+}
+export function matchFormat(s: Settings): Settings {
+  if (!presets[s.preset]) return { ...s, preset: customFormat }
+  const base = preset(s.preset)
+  const changed =
+    gameFields.some((k) => s[k] !== base[k]) ||
+    (Object.keys(base.roles) as (keyof Settings['roles'])[]).some((k) => s.roles[k] !== base.roles[k])
+  return changed ? { ...s, preset: customFormat } : s
+}
 export interface Player {
   seat: number
   name: string
@@ -327,6 +364,7 @@ export interface View extends Omit<
   Game,
   'mvpPoll' | 'players' | 'night' | 'intel' | 'votes' | 'history' | 'lastHeal' | 'dayPicks' | 'dealt'
 > {
+  finaleRoles?: Record<number, Role>
   mvpBallot?: {
     round: number
     candidates: number[]
@@ -363,7 +401,6 @@ export interface View extends Omit<
   historyWithdrawals?: { undo: number[]; redo: number[] }
   undo: boolean
   redo: boolean
-  reports?: import('./reports').ReportTarget
   mediaError?: boolean
   publishing?: { mic: boolean; camera: boolean }
   broadcasting?: boolean
@@ -452,13 +489,19 @@ export function canAnnotate(v: View) {
     v.players.some((p) => p.seat === v.me && alive(p))
   )
 }
+export function inDiscussion(g: Pick<Game, 'phase' | 'obsFinale'>) {
+  return g.phase === 'GAME_OVER' && g.obsFinale !== true
+}
+export function passLabel(phase: Phase) {
+  return phase === 'MANIAC' ? 'Не вбивати' : 'Без пострілу'
+}
 export function talking(g: Game, seat: number, broadcast = false) {
   if (seat === 0) return true
   const p = g.players.find((x) => x.seat === seat)
   if (!p) return false
   if (broadcast && seat === g.streamer) return true
   if (p.muted) return false
-  if (g.phase === 'GAME_OVER') return true
+  if (g.phase === 'GAME_OVER') return inDiscussion(g) || alive(p)
   if (!alive(p) || nights.includes(g.phase) || g.phase === 'DEAL') return false
   if (floorControl(g.phase)) return !!g.openFloor || g.interjection === seat || hasFloor(g, seat)
   switch (g.phase) {
@@ -482,13 +525,13 @@ export function cameraAllowed(g: Game, seat: number, broadcast = false) {
   const p = g.players.find((x) => x.seat === seat)
   if (!p) return false
   if (broadcast && seat === g.streamer) return true
-  return (!p.hidden || (broadcast && alive(p))) && (alive(p) || g.phase === 'GAME_OVER')
+  return (!p.hidden || (broadcast && alive(p))) && (alive(p) || inDiscussion(g))
 }
 export function canSee(g: Game, viewer: number, seat: number) {
   if (seat === 0) return true
   const p = g.players.find((x) => x.seat === seat)
   if (!p) return false
-  if (g.phase === 'GAME_OVER' || (viewer === -1 && g.streamer === seat)) return true
+  if (inDiscussion(g) || (viewer === -1 && g.streamer === seat)) return true
   if (!alive(p)) return g.streamer === seat && viewer === seat
   if (g.phase === 'DEAL') return viewer === 0
   if (g.phase === 'WAKE') return viewer <= 0 || viewer === seat
@@ -517,7 +560,6 @@ export type Links = {
 }
 export type Network = { domain: string; token: string; turn: string; username: string; password: string }
 export type Health = {
-  reports: import('./reports').ReportConfig
   live: boolean
   url: string
   public: boolean

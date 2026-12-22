@@ -77,6 +77,20 @@ try {
   await player.getByText('Мікрофон · Немає дозволу').waitFor()
   await player.waitForFunction(() => document.querySelector('.mirror video')?.videoWidth > 0)
   await shot(player, 'denied')
+  await player.locator('.frame-settings summary').click()
+  const adapt = player.getByLabel('Адаптувати зображення під розмір картки')
+  assert.ok(await adapt.isChecked())
+  await adapt.uncheck()
+  assert.equal(
+    await player.locator('.mirror video').evaluate((el) => getComputedStyle(el).objectFit),
+    'cover',
+  )
+  await adapt.check()
+  assert.equal(
+    await player.locator('.mirror video').evaluate((el) => getComputedStyle(el).objectFit),
+    'contain',
+  )
+  await player.locator('.frame-settings summary').click()
   await player.getByText('Повторити запит').click()
   await player.getByLabel('Динаміки').selectOption('headphones')
   await player.getByText('Тест динаміків').click()

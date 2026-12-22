@@ -6,7 +6,15 @@ import { createServer } from 'node:net'
 import { createSocket } from 'node:dgram'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { z } from 'zod'
-import { modes, preset, type Settings, type Network } from '../shared/model'
+import {
+  modes,
+  preset,
+  scenes,
+  customFormat,
+  matchFormat,
+  type Settings,
+  type Network,
+} from '../shared/model'
 
 export const secret = () => randomBytes(24).toString('base64url')
 export const data = resolve(process.env.DATA_DIR || 'data')
@@ -37,7 +45,7 @@ const count = z.int().min(0).max(14),
   flag = z.boolean()
 export const settingsSchema = z
   .object({
-    preset: z.int().min(0).max(2),
+    preset: z.int().min(0).max(customFormat),
     voteSeconds: z.int().min(1).max(120).default(5),
     sequential: flag.default(false),
     candidateSeconds: z.int().min(3).max(5).default(5),
@@ -56,7 +64,7 @@ export const settingsSchema = z
     quality: z.enum(['low', 'balance', 'high', 'stream', 'ultra']),
     obsOnly1080: flag.default(true),
     obsBar: z.enum(['small', 'medium', 'large']).default('large'),
-    obsHeight: z.literal([1080, 1440, 2160]).default(1080),
+    obsHeight: z.literal(Object.keys(scenes).map(Number) as (keyof typeof scenes)[]).default(1080),
     dayMode: z.enum(Object.keys(modes) as [keyof typeof modes]),
     nightMode: z
       .enum(Object.keys(modes) as [keyof typeof modes])
@@ -91,7 +99,7 @@ export const networkSchema = z.object({
     .string()
     .max(250)
     .regex(/^([a-z0-9.-]+\.[a-z]{2,})?$/i),
-  token: z.string().max(4096),
+  token: z.string().trim().max(4096).regex(/^\S*$/),
   turn: z
     .string()
     .max(512)
@@ -113,6 +121,7 @@ config.settings = {
   music: config.settings.voteSeconds !== undefined && !!config.settings.music,
 }
 if (config.settings.nightMode === 'HOST_MANUAL') config.settings.nightMode = 'HOST_ASSISTED'
+config.settings = matchFormat(config.settings)
 save('host-config', config)
 export const portable = process.env.MAFIA_PORTABLE === '1'
 const bin = (name: string) =>
@@ -164,7 +173,7 @@ export function openTunnel(port: number, quick = false, attempt = 0) {
   })
   tunnel = proc
   const parse = (buf: Buffer) => {
-    const result = buf.toString().match(/https:\/\/[\w-]+\.trycloudflare\.com/)
+    const result = buf.toString().match(/https:\/\/(?!api\.)[\w-]+\.trycloudflare\.com\b/i)
     if (proc === tunnel && !named && result) publicUrl = result[0]
   }
   proc.stderr.on('data', parse)

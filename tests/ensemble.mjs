@@ -111,8 +111,14 @@ try {
     }
   })
   await page.goto(links.broadcast)
-  const feed = page.locator('.night-feed')
-  await feed.getByText(/Спокусниця №4/).waitFor()
+  await page.locator('[data-seat="4"].active-turn').waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  const stageBox = async () => page.locator('.stage').boundingBox()
+  const stable = await stageBox()
+  async function checkGrid() {
+    assert.equal(await page.locator('.night-feed,.night-trace').count(), 0)
+    assert.deepEqual(await stageBox(), stable)
+  }
   assert.deepEqual(received.sort(), [1, 2])
   assert.equal(await page.locator('.tile.identity').count(), 11)
   assert.equal(await page.locator('.departed').count(), 4)
@@ -122,7 +128,7 @@ try {
     () => window.score?.currentTime > 0 && window.score.src.endsWith('/jazzy-detective.mp3'),
   )
   act('pick', 4, undefined, 3)
-  await feed.getByText('Пропозиція → №3').waitFor()
+  await page.locator('[data-seat="3"].proposed').waitFor()
   await page.locator('[data-seat="3"] .visits [data-action="ESCORT"][data-state="proposal"]').waitFor()
   act('accept', 4, undefined, 3)
   await page.locator('[data-seat="3"].targeted').waitFor()
@@ -133,18 +139,14 @@ try {
   // issue the 15-seat setup and every night action in one rate-limit window.
   await page.locator('.decision-flash').waitFor({ state: 'hidden' })
   act('next')
-  await feed.getByText(/Мафія №2/).waitFor()
+  await page.locator('[data-seat="2"].active-turn').waitFor()
   sockets[1].emit('act', { type: 'pick', target: 2 })
-  await feed.getByText('→ №2', { exact: true }).waitFor()
+  await page.locator('[data-seat="2"].targeted').waitFor()
   sockets[1].emit('act', { type: 'pick', target: 5 })
   sockets[2].emit('act', { type: 'pick', target: 5 })
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.night-feed b').length === 2 &&
-      [...document.querySelectorAll('.night-feed b')].every((x) => x.innerText.includes('№5')),
-  )
-  await page.locator('.night-trace').getByText('Вибір · №1 → №2').waitFor()
-  await page.locator('.night-trace').getByText('Вибір · №1 → №5').waitFor()
+  await page.locator('[data-seat="5"].targeted [data-action="MAFIA"]').waitFor()
+  await page.locator('[data-seat="2"].targeted').waitFor({ state: 'hidden' })
+  await checkGrid()
   await page.locator('[data-seat="3"] .visits [data-action="ESCORT"][data-state="confirmed"]').waitFor()
   assert.equal(await page.locator('[data-seat="2"] .visits').count(), 0)
   assert.equal(await page.locator('[data-seat="5"] .visits [data-action="MAFIA"]').count(), 1)
@@ -154,11 +156,12 @@ try {
   await shot(page, 'confirmed')
   await page.locator('.decision-flash').waitFor({ state: 'hidden' })
   act('next')
-  await feed.getByText(/Дон №1/).waitFor()
+  await page.locator('.air-header strong').filter({ hasText: 'Перевірка Дона' }).waitFor()
   act('pick', 1, undefined, 3)
   act('accept', 1, undefined, 3)
   act('confirmTurn')
   await page.locator('.inspection strong').filter({ hasText: 'Шериф' }).waitFor()
+  await checkGrid()
   act('obsNight')
   await page.locator('.inspection').waitFor({ state: 'hidden' })
   assert.equal(
@@ -167,11 +170,12 @@ try {
       .count(),
     0,
   )
+  await checkGrid()
   act('obsNight')
   await page.locator('.inspection').waitFor()
   act('next')
   await page.locator('.air-header strong').filter({ hasText: 'Перевірка шерифа' }).waitFor()
-  await feed.getByText('№3 · Дію заблоковано').waitFor()
+  await page.locator('[data-seat="3"] .turn-tag[title="Дію заблоковано"]').waitFor()
   await page.locator('[data-seat="3"].active-turn').waitFor()
   // The same two night actions and the turn indicator must adapt in both directions.
   const labels = await page.locator('[data-seat="3"].active-turn').evaluate(async (tile) => {
@@ -213,11 +217,11 @@ try {
     if (actor === 6) await page.locator('[data-seat="5"] [data-action="DOCTOR"]').waitFor()
   }
   act('next')
-  await feed.getByText(/Лікування/).waitFor()
-  await feed.getByText(/Пошук маніяка/).waitFor()
+  await page.locator('[data-seat="5"] [data-action="DOCTOR"][data-state=confirmed]').waitFor()
   await page.locator('[data-seat="5"] [data-action="DOCTOR_CHECK"][data-state=confirmed]').waitFor()
   await page.locator('.air-header strong').filter({ hasText: 'Підсумки ночі' }).waitFor()
   assert.equal(await page.locator('[data-seat="5"] .visits [data-action]').count(), 3)
+  await checkGrid()
   await shot(page, 'wake-actions')
   await page.evaluate(() => {
     window.exits = []

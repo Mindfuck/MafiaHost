@@ -470,6 +470,38 @@ footer {
 .fields > * {
   min-width: 0;
 }
+@media (min-width: 901px) {
+  .choices {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 561px) and (max-width: 900px) {
+  .choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.button.issues-link {
+  white-space: normal;
+  text-align: center;
+  min-width: 0;
+}
+.issues-link:has(span) {
+  height: auto;
+  min-height: 42px;
+  padding-block: 10px;
+}
+@media (max-width: 480px) {
+  .table .bar .issues-link {
+    width: 32px;
+    height: 32px;
+  }
+}
+.bar .issues-link {
+  padding: 0;
+  width: 2.55em;
+  height: 2.55em;
+  flex: none;
+}
 .choices button {
   flex-direction: column;
   align-items: flex-start;
@@ -714,6 +746,24 @@ time {
 }
 .mark3 {
   --mark: #ffcc3e;
+}
+/* Only animate content, never the tile frame, controls or a still-attaching stream. */
+@keyframes seat-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.tile[data-fade]
+  > :is(
+    video[data-playing]:not([hidden]),
+    .placeholder,
+    .farewell:not([data-departing]),
+    .final-portrait:not(:has(+ video[data-playing]:not([hidden])))
+  ) {
+  animation: seat-fade 0.38s ease-out;
 }
 .tile .placeholder {
   position: absolute;
@@ -1236,231 +1286,6 @@ time {
   }
 }
 
-.report-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  overflow-wrap: anywhere;
-}
-.report-form textarea {
-  border: 1px solid #404047;
-  font: inherit;
-  color: inherit;
-  background: #101013;
-  border-radius: 8px;
-  width: 100%;
-  padding: 10px 11px;
-  resize: vertical;
-  min-height: 94px;
-}
-.report-form summary {
-  font-size: 0.875rem;
-  padding: 4px 0;
-  color: #c2c2d0;
-}
-.report-form pre {
-  white-space: pre-wrap;
-  font-size: 0.825rem;
-  background: var(--bg);
-  padding: 12px;
-  max-height: 160px;
-  overflow: auto;
-}
-.report-form button,
-.report-form .button {
-  white-space: normal;
-  min-height: 40px;
-  height: auto;
-  text-align: center;
-  padding: 6px 12px;
-}
-.report-images {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-.report-images > div {
-  position: relative;
-  background: #0c0c0f;
-  border-radius: 8px;
-}
-.report-images img {
-  display: block;
-  width: 100%;
-  height: 86px;
-  object-fit: contain;
-}
-.report-images button[aria-label]:has(> svg) {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 29px;
-  min-height: 29px;
-  height: 29px;
-  padding: 0;
-}
-
-.report-images button.edit-upload[aria-label] {
-  left: 2px;
-  right: auto;
-}
-.screen-card {
-  border: 1px solid var(--line);
-  background: #111114;
-  border-radius: 12px;
-  padding: 10px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.screen-card > div {
-  flex: 1;
-  min-width: 0;
-}
-.screen-card small {
-  margin: 2px 0 8px;
-}
-.screen-card .row {
-  gap: 7px;
-  flex-wrap: wrap;
-}
-.screen-card button {
-  gap: 6px;
-  font-size: 0.9rem;
-}
-.screen-card .included {
-  background: #193832;
-  border-color: #3f8477;
-  color: #78e2c7;
-}
-.report-form button.screen-preview {
-  padding: 0;
-  width: 36%;
-  height: 96px;
-  overflow: hidden;
-  background: #0b0b0e;
-  cursor: zoom-in;
-}
-.screen-preview img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.modal:has(.annotation) {
-  width: min(1060px, 100%);
-  max-height: 96dvh;
-}
-.annotation {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-}
-.annotation .tools {
-  flex-wrap: wrap;
-}
-.annotation .history {
-  margin-left: auto;
-}
-.annotation .brush {
-  gap: 20px;
-}
-.annotation .brush input {
-  height: 24px;
-  width: clamp(100px, 20vw, 190px);
-  padding: 0;
-}
-.annotation .palette {
-  gap: 9px;
-}
-.annotation .palette button[title] {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 50%;
-  border-color: #ffffff4a;
-}
-.annotation .palette button[aria-pressed='true'] {
-  outline: 2px solid #eee;
-  outline-offset: 2px;
-}
-.annotation .palette svg {
-  width: 17px;
-  height: 17px;
-  color: black;
-  filter: drop-shadow(0 0 1px #fff);
-}
-.annotation .palette button:last-child svg {
-  color: white;
-}
-.canvas-frame {
-  display: flex;
-  justify-content: center;
-  min-height: 36px;
-  background: #080809;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  overflow: hidden;
-}
-.canvas-frame canvas {
-  display: block;
-  max-width: 100%;
-  max-height: 51dvh;
-  width: auto;
-  height: auto;
-  align-self: center;
-  cursor: crosshair;
-  touch-action: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-}
-.edit-actions {
-  justify-content: flex-end;
-}
-@media (max-width: 560px) {
-  .modal:has(.annotation),
-  .modal:has(.report-form) {
-    padding: 14px;
-    width: 100%;
-  }
-  .annotation .tools,
-  .annotation .brush {
-    gap: 7px;
-  }
-  .annotation .history {
-    margin: 0 0 0 auto;
-  }
-  .annotation .tools button {
-    font-size: 0.86rem;
-    gap: 4px;
-  }
-  .annotation .tools button span {
-    display: inline;
-  }
-  .annotation .tools button > svg:has(+ span) {
-    display: none;
-  }
-  .annotation .edit-actions button {
-    font-size: 0.88rem;
-    padding: 0 9px;
-  }
-  .screen-card {
-    gap: 9px;
-    padding: 8px;
-  }
-  .screen-card button {
-    font-size: 0.84rem;
-    padding: 0 6px;
-  }
-  .report-form button.screen-preview {
-    width: 29%;
-    height: 102px;
-  }
-  .report-form .screen-card button[aria-label] {
-    width: 34px;
-  }
-}
-
 .updates {
   margin: 0 0 15px;
   padding: 16px 24px;
@@ -1872,11 +1697,25 @@ input.volume-track::-moz-range-thumb {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+.tunnel-guide h4 {
+  margin: 1.15rem 0 0.6rem;
+  font-size: 1.08em;
+  color: var(--text, #fff);
+}
+.tunnel-guide p {
+  margin: 0.7em 0;
+  line-height: inherit;
+}
+.tunnel-guide a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.tunnel-guide ul,
+.tunnel-guide ol {
+  padding-left: 1.6em;
+}
 .tunnel-guide li {
   margin-bottom: 8px;
-}
-.tunnel-guide ol {
-  padding-left: 1.4rem;
 }
 .tunnel-guide code {
   color: #ffc58c;
@@ -2351,7 +2190,7 @@ button.off:hover:enabled {
 }
 .scene-content,
 .scene-content .table.obs {
-  width: 1920px;
+  width: 100%;
   height: 1080px;
   margin: 0;
 }
@@ -2391,6 +2230,7 @@ button.off:hover:enabled {
   gap: 9px;
 }
 .air-header {
+  height: calc(1.8em + var(--header-gap));
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   flex: none;
@@ -2914,6 +2754,21 @@ button.off:hover:enabled {
   color: #f1cf9c;
   border-radius: 10px;
   background: #2a201d;
+}
+.obs .inspection,
+.obs .decision-flash {
+  position: absolute;
+  z-index: 7;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+  width: max-content;
+  max-width: 90%;
+  font-size: 32px;
+}
+.obs .inspection.animate {
+  animation: phase-in 3.6s both;
 }
 .inspection strong {
   font: 600 clamp(19px, 3.5vw, 34px) Oswald;
@@ -3514,7 +3369,6 @@ button.off:hover:enabled {
     bottom: 6%;
   }
 }
-.night-feed,
 .verdict,
 .nomination-reminder {
   flex: none;
@@ -3552,9 +3406,6 @@ button.off:hover:enabled {
   font-size: 0.92rem;
   color: #c3bccf;
 }
-.obs .night-trace {
-  font-size: 18px;
-}
 .night-trace span:first-child {
   color: #9afad7;
   font-weight: 700;
@@ -3582,18 +3433,6 @@ button.off:hover:enabled {
   display: block;
   color: #a6f7db;
   font-size: 1.35em;
-}
-.night-feed {
-  font-weight: 700;
-  font-size: 21px;
-}
-.night-feed b {
-  color: #99ecd7;
-  margin-left: 12px;
-}
-.night-feed span + span {
-  padding-left: 18px;
-  border-left: 1px solid #ffffff44;
 }
 .table .nomination-guide,
 .meeting-guide {

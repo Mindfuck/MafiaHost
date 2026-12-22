@@ -18,6 +18,8 @@ import {
   hasFloor,
   cameraAllowed,
   isMob,
+  inDiscussion,
+  passLabel,
   nights,
   nightTurns,
   modes,
@@ -125,8 +127,6 @@ function enter(g: Game, s: Settings, phase: Phase) {
   if (!['SPEECH', 'BEFORE_DEFENSE', 'DEFENSE'].includes(phase)) delete g.notice
   if (!['BUZZ', 'SPEECH'].includes(phase)) delete g.dayPicks
   delete g.voteQueue
-  // A change of speaker or phase may lift the game's silence, never the host's mute.
-  if (phase === 'GAME_OVER') for (const p of g.players) p.hidden = false
   if (!g.meeting && phase !== 'DEAL' && phase !== 'NIGHT_START') delete g.dealt
   g.phase = phase
   g.pending = {}
@@ -155,7 +155,10 @@ function enter(g: Game, s: Settings, phase: Phase) {
     g.timer = { seconds, end: Date.now() + seconds * 1000 }
   }
   if (phase === 'BUZZ') g.timer = { seconds: 60, end: Date.now() + 60000 }
-  if (phase === 'DAY' || phase === 'BUZZ') {
+  if (phase === 'DAY' || phase === 'BUZZ' || phase === 'GAME_OVER') {
+    delete g.nominated
+    delete g.reminder
+    delete g.passed
     g.duel = []
     g.votes = {}
     g.nominees = []
@@ -268,7 +271,7 @@ function targets(g: Game, s: Settings, seat: number) {
       return p.seat !== seat
     })
     .map((p) => p.seat)
-  if (g.phase === 'MAFIA' && s.allowPass) choices.push(0)
+  if (g.phase === 'MANIAC' || (g.phase === 'MAFIA' && s.allowPass)) choices.push(0)
   return choices
 }
 export function winners(votes: Record<number, number>) {
@@ -279,18 +282,22 @@ export function winners(votes: Record<number, number>) {
     .filter(([, n]) => n === max)
     .map(([v]) => v)
 }
+function maniacWins(live: Player[]) {
+  return live.length <= 2 && live.some((p) => p.role === 'maniac')
+}
 function winnerOf(g: Game) {
   const live = g.players.filter(alive),
     mob = live.filter((p) => isMob(p.role)).length,
     maniac = live.some((p) => p.role === 'maniac')
   if (!live.length) return 'Нічия'
-  if (maniac && live.length <= 2 && mob === 0) return 'Перемога маніяка'
+  if (maniacWins(live)) return 'Перемога маніяка'
   if (!maniac && mob === 0) return 'Перемога міста'
   if (!maniac && mob * 2 >= live.length) return 'Перемога мафії'
 }
 function finish(g: Game, s: Settings, winner = winnerOf(g)) {
   if (!winner) return false
   g.winner = winner
+  delete g.obsStats
   g.obsFinale = true
   enter(g, s, 'GAME_OVER')
   record(g, winner)
@@ -592,7 +599,7 @@ function confirmTurn(g: Game, s: Settings, a: Action) {
         ' · Затверджено ' +
         participants.map((n) => '№' + n).join(', ') +
         ' → ' +
-        (target ? '№' + target : target === 0 ? 'без пострілу' : 'немає цілі'),
+        (target ? '№' + target : target === 0 ? passLabel(phase).toLowerCase() : 'немає цілі'),
     )
     if (target && isInspection(phase)) {
       g.inspection = inspect(g, phase, participants[0], target)
@@ -745,7 +752,7 @@ function mvpBallot(g: Game, me: number, online: number[]) {
   }
 }
 function voteMvp(g: Game, me: number, a: Action, online: number[]) {
-  check(g.phase === 'GAME_OVER' && !g.mvp, 'Голосування за MVP недоступне')
+  check(inDiscussion(g) && !g.mvp, 'Голосування за MVP недоступне')
   const ballot = mvpBallot(g, me, online)
   check(a.value === ballot.round, 'Тур голосування вже змінився')
   const poll = (g.mvpPoll ??= { round: ballot.round, candidates: ballot.candidates, votes: {} })
@@ -851,7 +858,7 @@ export function apply(
           seat +
           ' · ' +
           label[kind] +
-          (target === undefined ? '' : target ? ' → №' + target : ' · Без пострілу'),
+          (target === undefined ? '' : target ? ' → №' + target : ' · ' + passLabel(g.phase)),
       )
       if (g.phase === 'VOTE') return
       const steps = (g.nightSteps ??= [])
@@ -954,6 +961,7 @@ export function apply(
         g.restored = true
         delete g.restore
         record(g, 'Партію відновлено ведучим', { kind: 'restore' })
+        if (maniacWins(g.players.filter(alive))) return finish(g, s)
         if (val === 'DAY') enter(g, s, 'DAY')
         else startNight(g, s)
       } else {
@@ -1048,7 +1056,7 @@ export function apply(
           ' для всіх',
       )
       for (const p of g.players)
-        if (alive(p) || g.phase === 'GAME_OVER') p[a.type === 'muteAll' ? 'muted' : 'hidden'] = val
+        if (alive(p) || inDiscussion(g)) p[a.type === 'muteAll' ? 'muted' : 'hidden'] = val
       return
     case 'muted':
     case 'hidden':
@@ -1078,12 +1086,13 @@ export function apply(
       finish(g, s, val)
       break
     case 'discussion':
-      check(g.phase === 'GAME_OVER')
+      check(g.phase === 'GAME_OVER' && g.obsFinale === true)
       g.obsFinale = false
+      // Discussion unlocks cameras. A host's explicit mic blocks still apply.
+      for (const p of g.players) p.hidden = false
       return
     case 'obsStats':
-      check(g.phase === 'GAME_OVER' && typeof val === 'boolean')
-      if (val) g.obsFinale = false
+      check(inDiscussion(g) && typeof val === 'boolean')
       g.obsStats = val
       audit(g, val ? 'Статистику виведено в OBS' : 'Статистику в OBS приховано')
       return
@@ -1104,6 +1113,7 @@ export function apply(
       check(seat && typeof val === 'string' && val !== 'LEFT' && Object.hasOwn(statuses, val))
       eliminate(g, seat, val as Status)
       if (val === 'ALIVE' && player(g, seat).fouls === s.fouls) player(g, seat).fouls = s.fouls - 1
+      if (g.phase !== 'GAME_OVER' && maniacWins(g.players.filter(alive))) finish(g, s)
       break
     case 'role':
       check(
@@ -1225,12 +1235,12 @@ function nightMarks(g: Game, s: Settings, user: User, me: number) {
 export function project(g: Game, s: Settings, user: User, me: number, online: number[]) {
   const host = user === 'host',
     finished = g.phase === 'GAME_OVER',
-    air = user === 'broadcast' && onAirRoles(g.phase, s),
+    air = user === 'broadcast' && onAirRoles(finished && g.obsFinale ? 'DAY' : g.phase, s),
     all = host || (user === 'broadcast' ? air : finished)
   const viewer = g.players.find((p) => p.seat === me)
   const mob = g.phase !== 'DEAL' && isMob(viewer?.role)
   function visibleRole(p: Player) {
-    if (host || finished) return p.role
+    if (host || inDiscussion(g)) return p.role
     if (g.phase === 'DEAL' && (g.draft?.includes(p.seat) || user === 'broadcast')) return
     // OBS may show an eliminated seat only with permission to reveal daytime roles.
     if (user === 'broadcast') return air && (alive(p) || s.spoilers) ? p.role : undefined
@@ -1262,7 +1272,12 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
     turnDone: host || air || g.phase === 'SPEECH' || active.includes(me) ? g.turnDone : undefined,
     resultsHidden: g.resultsHidden,
     buzzAt: g.buzzAt,
-    obsFinale: finished && user !== 'play' ? g.obsFinale : undefined,
+    obsFinale: finished ? g.obsFinale : undefined,
+    // The public winner banner has its own roster. Keep the underlying seats in daytime mode.
+    finaleRoles:
+      finished && g.obsFinale
+        ? Object.fromEntries(g.players.flatMap((p) => (p.role ? [[p.seat, p.role]] : [])))
+        : undefined,
     obsStats: finished && user !== 'play' ? g.obsStats : undefined,
     // Only finalized cards, and only on a broadcast authorized for night reveals.
     dealCards:
@@ -1354,7 +1369,8 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
       (host || air) && g.phase === 'WAKE'
         ? nightTurns.flatMap((phase) =>
             Object.entries(g.night[phase] || {}).map(
-              ([actor, t]) => phases[phase] + ' · №' + actor + ' → ' + (t ? '№' + t : 'без пострілу'),
+              ([actor, t]) =>
+                phases[phase] + ' · №' + actor + ' → ' + (t ? '№' + t : passLabel(phase).toLowerCase()),
             ),
           )
         : undefined,
@@ -1368,7 +1384,7 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
     log: host ? g.log : g.log.filter((x) => !x.hostOnly),
     mvp: g.mvp,
     mvpResult: finished ? g.mvpResult : undefined,
-    mvpBallot: finished && !g.mvp && user !== 'broadcast' ? mvpBallot(g, me, online) : undefined,
+    mvpBallot: inDiscussion(g) && !g.mvp && user !== 'broadcast' ? mvpBallot(g, me, online) : undefined,
     winner: g.winner,
     me,
     user,

@@ -74,6 +74,12 @@ try {
   const broadcast = await page(obs, 'obs')
   await broadcast.locator('.tile').first().waitFor()
   assert.match(await broadcast.title(), /ОБС стрім/)
+  for (const view of [panel, clients[0]]) {
+    const link = view.getByRole('link', { name: /GitHub Issues/ })
+    assert.equal(await link.getAttribute('href'), 'https://github.com/Mindfuck/MafiaHost/issues')
+    assert.equal(await link.getAttribute('target'), '_blank')
+  }
+  assert.equal(await broadcast.getByRole('link', { name: /GitHub Issues/ }).count(), 0)
   await panel.waitForTimeout(4000)
   console.log('Cameras in lobby', await Promise.all([panel, ...clients, broadcast].map(count)))
   await dump(panel, 'host')

@@ -77,6 +77,8 @@ function liveRound(v: View): Ballot {
 }
 
 export function LiveVotes({ v, seconds, act }: { v: View; seconds: number; act: Act }) {
+  // The broadcast shows live choices on the tiles and the results in a modal.
+  if (v.user === 'broadcast' && (v.phase === 'DECIDE' || v.phase === 'VOTE')) return null
   if (v.phase === 'DECIDE')
     return (
       <section className="verdict" role="status">

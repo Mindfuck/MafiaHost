@@ -15,7 +15,6 @@ import type { CameraStyle } from '../../shared/model'
 import { LinkBudget } from './connection'
 import { useSink } from './output'
 import { unlock } from './sound'
-import { note } from './diagnostics'
 import { encodings, receiveLayer } from './videoProfile'
 import { fullHD, mediaSeat, type Codec, type View } from '../../shared/model'
 export async function capabilities() {
@@ -70,8 +69,6 @@ function usePublication(
     let cancelled = false
     void publication.catch(() => {
       outgoing.stop()
-      if (!cancelled)
-        note(source === Track.Source.Camera ? 'video.publish.error' : 'audio.publish.error')
       if (!cancelled)
         warn(
           source === Track.Source.Camera
@@ -270,12 +267,9 @@ export function useMedia(
     const relay = !!ice && relayRetry.current
     r.on(RoomEvent.SignalConnected, () => {
       signalled = true
-      note('media.signal')
     })
     const failed = () => {
       if (!dead && !timer) {
-        note('media.disconnected')
-        if (signalled && !connected) note('media.ice.failed')
         relayRetry.current = !!ice && !relay && !connected
         warn(
           signalled && !connected
@@ -380,7 +374,6 @@ export function useMedia(
         stalled = expected && !moving ? stalled + 1 : 0
         if (stalled === 2) resync()
         if (stalled >= 4) {
-          note('media.retry')
           retry((n) => n + 1)
         }
       } finally {
@@ -390,13 +383,11 @@ export function useMedia(
     r.on(RoomEvent.TrackSubscriptionFailed, () => {
       if (dead) return
       socket?.volatile.emit('refreshMedia')
-      note('subscription.error')
       warn('Не вдалося отримати медіа. Перевірте з’єднання.')
     })
     r.on(RoomEvent.TrackSubscribed, () => {
       if (!dead) warn('')
     })
-    note('media.connecting')
     r.connect(location.origin.replace(/^http/, 'ws'), ticket, {
       autoSubscribe: true,
       rtcConfig: ice ? { iceServers: [ice], iceTransportPolicy: relay ? 'relay' : 'all' } : undefined,
@@ -409,7 +400,6 @@ export function useMedia(
         }
         connected = true
         relayRetry.current = false
-        note('media.connected')
         set(r)
         resync()
         warn('')
@@ -496,7 +486,6 @@ export function useMedia(
       void room?.startVideo().catch(() => {})
     },
     retry: () => {
-      note('media.retry')
       warn('')
       socket?.volatile.emit('refreshMedia')
       retry((n) => n + 1)
@@ -522,7 +511,7 @@ export function Camera({ p, frame, final }: { p?: Participant; frame?: CameraSty
   // A publication can stay subscribed after a camera has stopped delivering frames.
   useEffect(() => {
     const el = ref.current
-    if (!el || !final || !track) return
+    if (!el || !track) return
     const source = track.mediaStreamTrack
     let frames = -1
     const refresh = () => {
@@ -533,19 +522,21 @@ export function Camera({ p, frame, final }: { p?: Participant; frame?: CameraSty
         !el.paused &&
         el.readyState >= 2 &&
         el.videoWidth > 0 &&
-        frames !== count
+        (!final || frames !== count)
       frames = count
       el.toggleAttribute('data-playing', live)
     }
     refresh()
-    const timer = window.setInterval(refresh, 3000)
+    const timer = final ? window.setInterval(refresh, 3000) : undefined
     el.addEventListener('playing', refresh)
     source.addEventListener('mute', refresh)
+    source.addEventListener('unmute', refresh)
     source.addEventListener('ended', refresh)
     return () => {
       clearInterval(timer)
       el.removeEventListener('playing', refresh)
       source.removeEventListener('mute', refresh)
+      source.removeEventListener('unmute', refresh)
       source.removeEventListener('ended', refresh)
       el.removeAttribute('data-playing')
     }

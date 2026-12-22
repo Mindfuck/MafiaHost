@@ -78,10 +78,10 @@ export function SceneSettings({
         </label>
       </div>
       <small>
-        У Browser Source задайте {scenes[s.obsHeight]} × {s.obsHeight}. Розмір сцени не змінює якість
-        камер.
+        У Browser Source задайте {scenes[s.obsHeight]} × {s.obsHeight}. Для телевізора виберіть розмір
+        його екрана. Якість камер налаштовується окремо.
       </small>
-      {s.obsHeight !== 1080 && (
+      {s.obsHeight > 1080 && (
         <small className="profile-warning">
           Вищі роздільні здатності покращують чіткість інтерфейсу й перекодування на YouTube, але
           збільшують навантаження на GPU та потребують вищого бітрейту (Upload). Не забудьте змінити
@@ -119,7 +119,7 @@ export function BroadcastViewport({
         style={{ width, height, zoom: fit }}
         data-resolution={width + 'x' + height}
       >
-        <div className="scene-content" style={{ zoom: height / 1080 }}>
+        <div className="scene-content" style={{ zoom: height / 1080, width: (width * 1080) / height }}>
           {children}
         </div>
       </div>

@@ -34,6 +34,8 @@ import {
 import type { Room } from 'livekit-client'
 import {
   alive,
+  inDiscussion,
+  passLabel,
   finalStatuses,
   canWithdraw,
   nominationTaken,
@@ -196,7 +198,7 @@ function Visits({ marks }: { marks: NightMark[] }) {
 
 // The sheriff only learns faction membership. Never infer Don from that result.
 function knownRole(v: View, p: Person) {
-  if (v.user !== 'play' || !p.seat || p.seat === v.me || v.phase === 'GAME_OVER') return
+  if (v.user !== 'play' || !p.seat || p.seat === v.me || inDiscussion(v)) return
   if (p.role) return p.role
   const known = v.history.find(
     (x) => x.target === p.seat && ['Мафія', 'Шериф', 'Маніяк'].includes(x.result),
@@ -298,7 +300,7 @@ function Tile({
   const Icon = alive(p) ? Check : cause
   const extra = v.interjection === p.seat
   const offer = (extra ? 'Забрати слово' : 'Дати слово') + ' · №' + p.seat
-  const final = v.phase === 'GAME_OVER'
+  const final = inDiscussion(v)
   const known = knownRole(v, p)
   const ballot = v.outcome?.ballot
   const choices = ballot === undefined ? v.votes : (v.ballots?.[ballot]?.votes ?? {})
@@ -311,7 +313,7 @@ function Tile({
       out &&
       p.camera &&
       peer?.isCameraEnabled &&
-      (v.phase === 'GAME_OVER' || (v.streamer === p.seat && (obs || v.me === p.seat)))
+      (final || (v.streamer === p.seat && (obs || v.me === p.seat)))
   const notes = !known && canAnnotate(v) && !host && p.seat !== v.me && !out
   const director = v.user === 'host'
   const night = nights.includes(v.phase)
@@ -321,6 +323,13 @@ function Tile({
     ((night && (v.actors.includes(p.seat) || v.blockedActors.includes(p.seat))) ||
       v.speaker === p.seat ||
       (v.phase === 'DUEL' && v.duel.includes(p.seat)))
+  const turnLabel = v.blockedActors.includes(p.seat)
+    ? 'Дію заблоковано'
+    : (v.pending[p.seat] ?? v.actions[p.seat]) === 0
+      ? passLabel(v.phase)
+      : v.meeting
+        ? 'Знайомство'
+        : 'Хід'
   const options = director ? v.targetsByActor?.[who] : v.targets
   const voting = v.phase === 'VOTE'
   const tieBreak = director && tieChoices(v).includes(p.seat)
@@ -381,6 +390,7 @@ function Tile({
       layoutId={animate ? 'seat-' + p.seat : undefined}
       transition={{ layout: { duration: cameraMs / 1000, ease: [0.28, 0.64, 0.24, 1] } }}
       data-seat={p.seat}
+      data-fade={animate || undefined}
       data-role={frameRole}
       className={[
         'tile',
@@ -421,7 +431,7 @@ function Tile({
         />
       )}
       {out && !live && !final ? (
-        <div className="farewell" data-cause={p.status}>
+        <div key={p.status} className="farewell" data-cause={p.status}>
           <div className="seal">
             <Icon />
           </div>
@@ -561,22 +571,12 @@ function Tile({
                   <span
                     data-private
                     className="turn-tag"
-                    title={
-                      pending ? 'Пропозиція' : selected ? 'Обрано' : v.meeting ? 'Знайомство' : 'Хід'
-                    }
+                    title={pending ? 'Пропозиція' : selected ? 'Обрано' : turnLabel}
                   >
                     {' '}
                     {pending ? <CircleHelp /> : selected ? <Check /> : <ScanEye />}
                     <i>
-                      {pending
-                        ? obs
-                          ? 'Пропозиція'
-                          : 'Підтвердити?'
-                        : selected
-                          ? 'Обрано'
-                          : v.meeting
-                            ? 'Знайомство'
-                            : 'Хід'}
+                      {pending ? (obs ? 'Пропозиція' : 'Підтвердити?') : selected ? 'Обрано' : turnLabel}
                     </i>
                   </span>
                 )}
@@ -731,7 +731,7 @@ export function Grid({
   const previous = useRef(v.players)
   const departures = useRef(new Map<number, string>())
   const reduceMotion = useReducedMotion()
-  const effects = v.settings.effects && !reduceMotion && v.phase !== 'GAME_OVER' && v.phase !== 'LOBBY'
+  const effects = v.settings.effects && !reduceMotion && !inDiscussion(v) && v.phase !== 'LOBBY'
   const arrangement = v.players.map((p) => p.seat + (alive(p) ? '+' : '-')).join()
   useLayoutEffect(() => {
     const old = previous.current
