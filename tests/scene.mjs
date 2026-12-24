@@ -294,8 +294,11 @@ try {
   await obs.locator('.deal-reveal [data-role="don"]').waitFor()
   assert.equal(await obs.locator('.deal-reveal article').count(), 1)
   command('dealRest')
-  for (let i = 0; i < 5; i++) command('next')
-  await obs.locator('.air-header strong').filter({ hasText: 'Обговорення' }).waitFor()
+  // This table has a lone Don. Do not advance past the day or expect a second introduction.
+  for (const phase of ['Місто засинає', 'Знайомство з Доном', 'Знайомство з шерифом', 'Обговорення']) {
+    command('next')
+    await obs.locator('.air-header strong').filter({ hasText: phase }).waitFor()
+  }
   assert.equal(await obs.locator('.deal-reveal').count(), 0)
   for (const [i, guest] of table.entries())
     guest.emit('act', { type: 'nominate', target: ((i + 1) % 15) + 1 })
