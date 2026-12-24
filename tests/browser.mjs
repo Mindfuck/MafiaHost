@@ -127,8 +127,7 @@ try {
   await clients[0].locator('.claims').getByText('Дон').click()
   await panel.locator('.bubble').filter({ hasText: 'Дон' }).waitFor()
   await panel.getByText('Надати слово гравцю №1').click()
-  // The day grid can already have two cameras when we click. Wait for the
-  // speaker to move to the focus grid and decode there on every client.
+  // The day grid can already have two cameras. Wait for the speaker state on each client.
   const viewers = [panel, ...clients, broadcast]
   await Promise.all(
     viewers.map((c) =>
@@ -185,6 +184,8 @@ try {
   await panel.getByText('Надати слово гравцю №4').click()
   await panel.getByText('Підтвердити без виставлення').click()
   await panel.getByRole('button', { name: 'Завершити промови' }).click()
+  // A uniform host grid never has .focus, even while a speech is active.
+  await panel.locator('.phase').getByText('Промови завершено').waitFor()
   for (const c of viewers) {
     await c.locator('.stage:not(.focus)').waitFor()
     assert.equal(await c.locator('.tile.speaker').count(), 0)
