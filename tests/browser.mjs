@@ -54,7 +54,7 @@ try {
   await setup.getByLabel('Мафія', { exact: true }).fill('0')
   await dump(setup, 'config')
   await setup.getByText('Створити кімнату').click()
-  await setup.getByText('Для гостей').waitFor()
+  await setup.getByText('Для гостей', { exact: true }).waitFor()
   const [play, host, obs] = await setup.locator('.service a').evaluateAll((el) => el.map((a) => a.href))
   const panel = await page(host, 'host')
   await panel.getByRole('button', { name: 'Застосувати' }).click()
