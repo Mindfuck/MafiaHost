@@ -1,0 +1,73 @@
+name: Refresh macOS ARM64 web interface
+on:
+  workflow_dispatch:
+    inputs:
+      native_run:
+        description: Successful macOS apps run on main with identical native and server sources
+        required: true
+        type: string
+
+# Fallback when no Apple Silicon runner is available. Reuse only a native
+# build that passed tests on ARM64. Never execute that app on the Intel runner.
+permissions:
+  actions: read
+  contents: read
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.native_run }}
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]] || exit 1
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '
+            select(.event=="push" and .head_branch=="main" and .conclusion=="success"
+              and .path==".github/workflows/macos.yml") | .head_sha')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          git merge-base --is-ancestor "$sha" HEAD
+          git diff --exit-code --name-only "$sha" HEAD -- . \
+            ':(exclude)client/**' ':(exclude)tests/*.mjs' ':(exclude).github/workflows/macos-ui.yml'
+          echo "name=MafiaHost-v$(node -p "require('./package.json').version")-macos-arm64" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.source.outputs.name }}
+          path: native
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.native_run }}
+      - run: npm ci && npm run build
+      - name: Verify native app, replace web assets and sign the bundle
+        env:
+          NAME: ${{ steps.source.outputs.name }}
+        run: |
+          ditto -x -k "native/$NAME.zip" .
+          app=MafiaHost.app
+          codesign --verify --deep --strict "$app"
+          for file in "$app/Contents/MacOS/MafiaHost" "$app/Contents/Helpers/"*; do
+            lipo "$file" -verify_arch arm64
+          done
+          web="$app/Contents/Resources/client/dist"
+          mv "$web" "$RUNNER_TEMP/previous-web"
+          ditto client/dist "$web"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          diff -qr client/dist "$web"
+          ditto -c -k --keepParent --norsrc "$app" "$NAME.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.source.outputs.name }}
+          path: ${{ steps.source.outputs.name }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
