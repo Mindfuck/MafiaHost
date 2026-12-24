@@ -194,16 +194,20 @@ try {
             (box.left >= boxes[i - 1].right &&
               Math.abs(box.y + box.height / 2 - boxes[0].y - boxes[0].height / 2) < 1)),
       )
-      counts.push([marks.length, row.querySelectorAll('b:not([hidden])').length, fits])
+      counts.push([
+        marks.length,
+        [...row.querySelectorAll('b')].filter((b) => b.offsetWidth > 0).length,
+        fits,
+      ])
     }
     tile.style.removeProperty('width')
     return counts
   })
   assert.deepEqual(labels, [
-    [3, 2, true],
     [3, 0, true],
     [3, 0, true],
-    [3, 2, true],
+    [3, 0, true],
+    [3, 0, true],
   ])
   for (const [actor, target] of [
     [6, 5],
@@ -259,7 +263,7 @@ try {
   assert.ok(await page.evaluate(() => window.delay >= 750))
   const stamp = page.locator('[data-seat="6"] [data-departing]')
   assert.match(await stamp.getAttribute('data-departing'), /№6 · Вбито вночі/)
-  assert.equal(await stamp.evaluate((el) => getComputedStyle(el, '::after').animationName), 'exit-seal')
+  assert.equal(await stamp.evaluate((el) => getComputedStyle(el).animationName), 'depart')
   assert.equal(await page.locator('.tile.identity,.night-feed,.visits').count(), 0)
   await page.waitForFunction(
     () => window.score?.currentTime > 0 && window.score.src.endsWith('/mellow-cafe-vibe.mp3'),
@@ -288,10 +292,12 @@ try {
         bounds('.topline').bottom <= bounds('.seal').top
       )
     })
-    return { quarter, fits, clear }
+    const ratios = tiles.every((t) => Math.abs(t.width / t.height - 4 / 3) < 0.002)
+    const prominent = Math.abs(tiles[0].width - 2 * tiles[1].width) < 25 && quarter < 0.27
+    return { quarter, fits, clear, ratios, prominent }
   })
   assert.ok(
-    measured.quarter > 0.24 && measured.quarter < 0.26 && measured.fits && measured.clear,
+    measured.ratios && measured.prominent && measured.fits && measured.clear,
     JSON.stringify(measured),
   )
   assert.equal(await page.locator('.tile').count(), 16)
@@ -299,7 +305,7 @@ try {
   assert.deepEqual(warnings, [])
   assert.deepEqual(errors, [])
   console.log(
-    'Living mafia channel, OBS night actions, private checks, single exit and 15-player quarter grid OK',
+    'Living mafia channel, OBS night actions, private checks, single exit and 15-player fixed ratio grid OK',
   )
 } finally {
   for (const s of sockets) s.disconnect()

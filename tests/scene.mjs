@@ -95,9 +95,7 @@ try {
   await only.uncheck()
   await setup.getByText(/180 Мбіт/).waitFor()
   await setup.locator('summary').filter({ hasText: 'Тема та сцена OBS' }).click()
-  await setup.getByLabel('Тема', { exact: true }).selectOption('lebiga')
-  await setup.locator('.studio-preview img').evaluate(async (img) => img.decode())
-  await setup.getByLabel('Тема', { exact: true }).selectOption('newyear')
+  await setup.locator('.scene-settings .noir-sample').waitFor()
   await setup.getByLabel('Роздільна здатність сцени OBS').selectOption('2160')
   await setup.getByLabel('Верхній бар OBS').selectOption('small')
   await setup.getByText(/Вищі роздільні здатності/).waitFor()
@@ -186,7 +184,7 @@ try {
   }
   assert.ok(sizes[0].height < sizes[1].height && sizes[1].height < sizes[2].height)
   act('theme', 'halloween')
-  await obs.locator('[data-theme=halloween]').waitFor()
+  await obs.locator('[data-theme=noir]').waitFor()
   for (const [w, h] of [
     [1280, 720],
     [1366, 768],
@@ -198,16 +196,14 @@ try {
     await obs.locator('[data-resolution="' + w + 'x' + h + '"]').waitFor()
     const r = await geometry(obs, w, h, 'small')
     assert.ok(Math.abs(r.header / h - sizes[2].header / 1080) < 0.003)
-    if (h === 2160) await shot(obs, 'obs-halloween')
+    if (h === 2160) await shot(obs, 'obs-noir')
   }
   await obs.setViewportSize({ width: 1200, height: 900 })
   await obs.waitForFunction(
     () => Math.abs(document.querySelector('.obs').getBoundingClientRect().y - 112.5) < 2,
   )
   await obs.setViewportSize({ width: 1920, height: 1080 })
-  act('theme', 'lebiga')
-  await obs.locator('[data-theme=lebiga] .brand img').evaluate(async (img) => img.decode())
-  assert.match(await obs.locator('.brand img').getAttribute('src'), /lebiga/)
+  await obs.locator('[data-theme=noir] .brand img').evaluate(async (img) => img.decode())
   let donSeat
   for (const phase of [
     'Роздача ролей',
@@ -233,7 +229,7 @@ try {
           await img.decode()
           return img.src
         })
-      assert.match(atlas, /lebiga\/roles.png/)
+      assert.match(atlas, /noir\/roles.png/)
       await shot(obs, 'obs-dealt')
       await obs.locator('.deal-reveal').waitFor({ state: 'hidden' })
     } else if (phase.startsWith('Знайомство')) {
@@ -243,7 +239,7 @@ try {
       }
       const mafia = phase.endsWith('мафією')
       if (mafia) {
-        const team = obs.locator('.introduction .matrix')
+        const team = obs.locator('.introduction .matrix').first()
         const seats = await team
           .locator('.active-turn[data-role=mafia]')
           .evaluateAll((els) => els.map((el) => el.dataset.seat))
@@ -380,7 +376,7 @@ try {
     assert.ok(fits)
     if (h === 1080) await shot(obs, 'obs-15-stats')
   }
-  console.log('Scene sizes, centered OBS grids, holiday themes, header heights and setup warnings OK')
+  console.log('Scene sizes, centered OBS grids, noir art, header heights and setup warnings OK')
   assert.deepEqual(errors, [])
 } finally {
   for (const socket of sockets) socket.disconnect()

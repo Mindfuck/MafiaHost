@@ -1,3 +1,4 @@
+import { Club, useLite } from './Noir'
 import { Select } from './Select'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { io, type Socket } from 'socket.io-client'
@@ -647,6 +648,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const lastName = useRef(''),
     logo = useRef('')
   const deviceKey = 'devices-' + user + '-' + id
+  const graphics = useLite()
   const [mix, mixer] = useState(false)
   const [owner, setOwner] = useState(false)
   const [handoff, setHandoff] = useState<'delegated' | 'revoked'>()
@@ -976,7 +978,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       })
       .on('state', (state: View) => {
         if (logo.current) state.settings.logo = logo.current
-        set(state)
+        set({ ...state, settings: { ...state.settings, theme: 'noir', cardLayout: 'standard' } })
         if (user === 'play') setReturning(true)
       })
       .on('warning', warn)
@@ -1279,15 +1281,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const table = (
     <div
       data-bar={obs ? settings.obsBar : undefined}
-      data-theme={v.settings.theme}
+      data-theme="noir"
+      data-lite={graphics.simplified || !settings.effects || undefined}
+      data-club-night={night || undefined}
       className={'table ' + (obs ? 'obs ' : '') + (night ? 'night' : '')}
       style={{ '--accent': settings.accent } as CSSProperties}
     >
-      {me?.role && (
-        <div className="role-scene">
-          <Art role={me.role} v={v} seat={me.seat} />
-        </div>
-      )}
+      <Club />
       {v.players.map((p) => {
         if (!room || !p.mic || p.seat === v.me) return null
         // Seat numbers can change without a new LiveKit connection.
@@ -1455,6 +1455,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       ) : (
         <Grid
           key={v.resetAt}
+          lite={graphics.simplified}
           {...{ v, room, bubbles, act, who }}
           toggle={(type, seat, value) => act(type, { seat, value })}
           choose={(n) => {
@@ -2041,6 +2042,20 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     Перепідключити медіа
                   </button>
                 </div>
+                <label className="lite-control">
+                  <input
+                    type="checkbox"
+                    checked={graphics.simplified}
+                    disabled={!!graphics.prefers}
+                    onChange={(e) => graphics.change(e.target.checked)}
+                  />
+                  Спрощена графіка
+                </label>
+                <small>
+                  {graphics.prefers
+                    ? 'Зменшення руху увімкнено в системі.'
+                    : 'Лише на цьому пристрої. Вимикає нахил карток, дим та спецефекти.'}
+                </small>
                 <p>Відео · {v.codec.toUpperCase()}</p>
                 {host && (
                   <div className="editor">

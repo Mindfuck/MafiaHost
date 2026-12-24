@@ -233,9 +233,9 @@ function Help({
       </p>
       <h3>6. Власне оформлення</h3>
       <p>
-        Додайте тему з атласом roles.png у client/dist/assets/themes. У грі є денний та нічний джаз Джона
-        Бартманна (CC0). Для власного супроводу розмістіть файли в assets/music та assets/sfx. Докладні
-        назви файлів зазначені в README.
+        Нуарна версія використовує один атлас client/dist/assets/themes/noir/roles.png. У грі є денний та
+        нічний джаз Джона Бартманна (CC0). Для власного супроводу розмістіть файли в assets/music та
+        assets/sfx. Докладні назви файлів зазначені в README.
       </p>
     </article>
   )
@@ -323,7 +323,7 @@ export default function Setup() {
     health(value)
     if (init) {
       net(value.network)
-      set(value.settings)
+      set({ ...value.settings, theme: 'noir', cardLayout: 'standard' })
     }
     if (value.network.turn) {
       setTurnOK(false)
@@ -496,6 +496,10 @@ export default function Setup() {
         </nav>
         {step === 0 && (
           <>
+            <a className="noir-sample" href="/setup?preview=noir" target="_blank" rel="noreferrer">
+              <strong>Нуар · Перегляд ефектів</strong>
+              <small>Спробувати без гравців і камери ↗</small>
+            </a>
             {h && <Updates lock={lock} />}
             <section className="box diagnostic">
               <div className="row between title">

@@ -12,50 +12,13 @@ export function SceneSettings({
   available?: string[]
   change: (key: 'theme' | 'cardLayout' | 'obsHeight' | 'obsBar', value: string | number) => void
 }) {
-  const choices = available ?? [...new Set([...Object.keys(themes), s.theme])]
   return (
     <div className="scene-settings">
-      <label>
-        Тема
-        <Select aria-label="Тема" value={s.theme} onChange={(e) => change('theme', e.target.value)}>
-          {choices.map((t) => (
-            <option key={t} value={t}>
-              {Object.hasOwn(themes, t) ? themes[t] : t}
-            </option>
-          ))}
-        </Select>
-      </label>
-      {s.theme === 'lebiga' && (
-        <div className="studio-preview">
-          <img src="/assets/themes/lebiga/brand.webp" alt="" />
-          <div>
-            <strong>Мафія · Студійний нуар</strong>
-            <small>
-              Неофіційна тема з портретами Лебіги та гостей його ефірів. По два образи для кожної ролі.
-            </small>
-          </div>
-        </div>
-      )}
-      {(s.theme === 'newyear' || s.theme === 'halloween') && (
-        <div className="season-preview" data-theme={s.theme} aria-hidden="true">
-          <Sparkles />
-          {s.theme === 'newyear' ? 'Новий рік' : 'Гелловін'}
-        </div>
-      )}
-      <label>
-        Картки за загальним столом
-        <Select
-          aria-label="Картки за загальним столом"
-          value={s.cardLayout}
-          onChange={(e) => change('cardLayout', e.target.value)}
-        >
-          <option value="auto">Адаптивні · на весь стіл</option>
-          <option value="standard">Стандартні · 4:3</option>
-        </Select>
-        <small>
-          Однаковий розмір для всіх камер, включно з OBS. Під час промов речник залишається збільшеним.
-        </small>
-      </label>
+      <div className="noir-sample">
+        <Sparkles />
+        <strong>Нуар · 2.5D</strong>
+        <small>Картки 4:3 · динамічне світло</small>
+      </div>
       <div className="row">
         <Radio />
         <strong>Сцена OBS</strong>

@@ -115,6 +115,17 @@ try {
   await tile(3).click()
   await guest.locator('[data-seat="3"].proposed').waitFor()
   await guest.locator('[data-seat="3"] .visits [data-action="MAFIA"][data-state="proposal"]').waitFor()
+  await host.evaluate(() => {
+    window.effects = []
+    new MutationObserver((records) =>
+      records.forEach((r) =>
+        r.addedNodes.forEach((el) => {
+          if (el.nodeName === 'CANVAS' && el.dataset.effect)
+            window.effects.push([el.dataset.effect, r.target.dataset.seat])
+        }),
+      ),
+    ).observe(document.querySelector('.stage'), { subtree: true, childList: true })
+  })
   const next = host.getByText(/Підтвердити вибір і завершити хід/)
   assert.ok(await next.isDisabled())
   await guest.locator('[data-seat="3"].proposed.can-pick').tap()
@@ -146,12 +157,16 @@ try {
   await shot(guest, 'inspection-phone')
   await shot(host, 'inspection')
   await host.getByText('Перейти до ходу шерифа').click()
+  assert.deepEqual(await host.evaluate(() => window.effects), [
+    ['shot', '3'],
+    ['don', '2'],
+  ])
   await host.getByTitle('Відкрити лог гри').click()
   await host.locator('.game-log').getByText('Перевірка №1 → №2 · Шериф', { exact: true }).waitFor()
   await shot(host, 'host-log')
   await host.getByRole('button', { name: 'Закрити', exact: true }).click()
   await guest.locator('.phase').getByText('Перевірка шерифа').waitFor()
-  await guest.locator('[data-seat="2"] .visits').getByText(/Шериф/).waitFor()
+  await guest.locator('[data-seat="2"] .visits [title*="Шериф"] .lucide-eye').waitFor()
   assert.equal(await guest.locator('.inspection').count(), 0)
   const roleColor = (role) =>
     host

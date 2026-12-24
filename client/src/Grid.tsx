@@ -1,6 +1,8 @@
+import { Brass, useCardFX } from './Noir'
+import { playEffect } from './effects'
 import { fitCards } from './fitCards'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
+import { motion } from 'framer-motion'
 import {
   BadgeX,
   Eye,
@@ -40,7 +42,6 @@ import {
   finalStatuses,
   canWithdraw,
   nominationTaken,
-  studioPortraits,
   dealDisplayMs,
   canAnnotate,
   canReact,
@@ -67,36 +68,19 @@ import { SymbolForRole, Reaction } from './Insignia'
 type Toggle = (type: 'hidden' | 'muted' | 'interject', seat: number, value: boolean) => void
 
 export function Art({ role, seat, v }: { role?: Role; seat: number; v: View }) {
-  const theme = v.settings.theme
-  if (['deco', 'midnight'].includes(theme))
-    return (
-      <div className={'art crest ' + theme}>
-        <div>{role ? <SymbolForRole role={role} /> : <Crown />}</div>
-      </div>
-    )
-  const holiday = theme === 'newyear' || theme === 'halloween'
-  const cell =
-    theme === 'lebiga' && role
-      ? (v.players.find((p) => p.seat === seat)?.portrait ??
-        v.dealCards?.find((p) => p.seat === seat)?.portrait ??
-        studioPortraits[role][seat % studioPortraits[role].length])
-      : 24
-  const pack = holiday || cell < 0 ? 'noir' : theme
-  const cols = pack === 'lebiga' ? 5 : 4
-  const n = pack === 'lebiga' ? cell : (role ? Object.keys(roles).indexOf(role) : 7) * 2 + (seat % 2)
-  // Frame tall portraits inside their own cell, away from seams and hands.
-  const crop =
-    pack === 'lebiga' ? 0.956 : pack === 'noir' && (role === 'don' || role === 'escort') ? 0.74 : 0.978
+  const cols = 4
+  const n = (role ? Object.keys(roles).indexOf(role) : 7) * 2 + (seat % 2)
+  const crop = role === 'don' || role === 'escort' ? 0.74 : 0.978
   return (
     <div
-      className={'art' + (holiday ? ' portrait ' + theme : '')}
+      className="art"
       style={{
-        backgroundImage: 'url(/assets/themes/' + pack + '/roles.png)',
+        backgroundImage: 'url(/assets/themes/noir/roles.png)',
         backgroundSize: (cols * 100) / crop + '% ' + (cols * 100) / crop + '%',
         backgroundPosition:
           (((n % cols) + (1 - crop) / 2) * 100) / (cols - crop) +
           '% ' +
-          ((Math.floor(n / cols) + (pack === 'lebiga' ? (1 - crop) / 2 : 0.01)) * 100) / (cols - crop) +
+          ((Math.floor(n / cols) + 0.01) * 100) / (cols - crop) +
           '%',
       }}
     />
@@ -168,7 +152,9 @@ function useTileLabels() {
 function Visits({ marks }: { marks: NightMark[] }) {
   if (!marks.length) return null
   const items = marks.map(({ night, phase, actors, result, state }) => {
-    const [Icon, action] = nightIcons[phase as keyof typeof nightIcons]
+    const [symbol, action] = nightIcons[phase as keyof typeof nightIcons]
+    const Icon =
+      state === 'confirmed' && ['DON', 'DOCTOR_CHECK', 'SHERIFF'].includes(phase) ? Eye : symbol
     const label = result && result !== action ? action + ' · ' + result : action
     const status = state === 'proposal' ? 'Пропозиція' : state === 'choice' ? 'Вибір' : 'Затверджено'
     const title =
@@ -258,6 +244,7 @@ function Suspicion({ v, seat, act }: { v: View; seat: number; act: Act }) {
   )
 }
 function Tile({
+  lite,
   v,
   p,
   room,
@@ -276,6 +263,7 @@ function Tile({
   p: Person
   room?: Room
   toggle: Toggle
+  lite: boolean
   bubble?: ReactionData
   mark?: Mark
   markRole: () => void
@@ -368,8 +356,7 @@ function Tile({
   const negative = visits.find((x) => ['Не шериф', 'Не мафія', 'Не маніяк'].includes(x.result))
   const negativeRole =
     negative?.phase === 'DON' ? 'sheriff' : negative?.phase === 'DOCTOR_CHECK' ? 'maniac' : 'mafia'
-  const reduceMotion = useReducedMotion()
-  const animate = v.settings.effects && !reduceMotion
+  const animate = !lite && v.settings.effects
   const reveal = obs && onAirRoles(v.phase, v.settings) && p.role
   const frameRole = known ?? p.role ?? (notes && mark && mark in roles ? (mark as Role) : undefined)
   const selectable = pick || (nominate && !nominationTaken(v, p.seat)) || tieBreak
@@ -426,6 +413,7 @@ function Tile({
         else if (nominate) act('nominate', { target: p.seat })
       }}
     >
+      <Brass />
       {movable && (
         <Grip
           className="handle"
@@ -437,13 +425,17 @@ function Tile({
           <div className="seal">
             <Icon />
           </div>
-          <strong>{statuses[p.status]}</strong>
+          <strong>{p.status === 'ELIMINATED_VOTE' ? 'Заголосовано' : statuses[p.status]}</strong>
         </div>
       ) : !p.visible ? (
         <Moon className="placeholder" />
       ) : (
         <>
-          {final && !host && p.role ? (
+          {(p.role || host) && !final ? (
+            <div className="sitter" data-private>
+              <Art role={p.role} seat={p.seat} v={v} />
+            </div>
+          ) : final && !host && p.role ? (
             <div className="final-portrait" data-private>
               <Art seat={p.seat} role={p.role} v={v} />
             </div>
@@ -457,16 +449,6 @@ function Tile({
           )}
         </>
       )}
-      {!final &&
-        own?.role &&
-        own.seat === p.seat &&
-        !out &&
-        !peer?.isCameraEnabled &&
-        v.phase !== 'DEAL' && (
-          <div className="my-role" data-private>
-            <Art seat={p.seat} role={own.role} v={v} />
-          </div>
-        )}
       {live && !final && (
         <strong className="on-air">
           {statuses[p.status]}
@@ -667,69 +649,43 @@ type Slot = Person | { seat: number; empty: true }
 function Matrix({
   people,
   render,
-  standard,
+  spotlight = false,
 }: {
-  standard?: boolean
   people: Slot[]
   render: (p: Slot, span: number) => ReactNode
+  spotlight?: boolean
 }) {
-  const ref = useRef<HTMLDivElement>(null),
-    [rowCount, setRows] = useState(1),
-    n = people.length
+  const ref = useRef<HTMLDivElement>(null)
+  const n = people.length
   useLayoutEffect(() => {
     if (!n) return
-    const ob = new ResizeObserver(([entry]) => {
+    const el = ref.current!
+    const resize = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
       if (!width || !height) return
-      if (standard) {
-        const el = entry.target as HTMLDivElement
-        const size = fitCards(n, width, height, parseFloat(getComputedStyle(el).columnGap) || 0)
-        el.style.setProperty('--card-w', size.width + 'px')
-        el.style.setProperty('--card-h', size.height + 'px')
-        return
+      const gap = parseFloat(getComputedStyle(el).columnGap) || 0
+      const size = fitCards(n + (spotlight ? 3 : 0), width, height, gap)
+      el.style.setProperty('--card-w', size.width + 'px')
+      el.style.setProperty('--card-h', size.height + 'px')
+      if (spotlight) {
+        const cols = Math.max(2, Math.floor((width + gap) / (size.width + gap)))
+        el.style.setProperty('--cols', String(cols))
+        // The speaker spans 2×2 cells, fitted without stretching the portrait.
+        el.style.setProperty('--hero-h', (size.width * 2 + gap) * 0.75 + 'px')
       }
-      let best = Infinity,
-        choice = 1
-      for (let rows = 1; rows <= n; rows++) {
-        const avg = n / rows
-        const ratio = width / avg / (height / rows)
-        const uneven = Math.log(Math.ceil(avg) / Math.floor(avg))
-        const score = Math.abs(Math.log(ratio / 1.5)) + uneven * 0.65
-        if (score < best) {
-          best = score
-          choice = rows
-        }
-      }
-      setRows(choice)
     })
-    ob.observe(ref.current!)
-    return () => ob.disconnect()
-  }, [n, standard])
-  // Distribute extra seats one per row, so 4 becomes 2+2 and 7 becomes
-  // 4+3 or 3+2+2. Use a common grid to keep stable keys during resize.
-  const rows = Math.max(1, Math.min(rowCount, n))
-  const wide = Math.max(1, Math.ceil(n / rows)),
-    narrow = Math.max(1, Math.floor(n / rows))
-  const full = (n % rows) * wide
+    resize.observe(el)
+    return () => resize.disconnect()
+  }, [n, spotlight])
   return (
-    <div
-      ref={ref}
-      className={standard ? 'matrix uniform' : 'matrix'}
-      style={
-        standard
-          ? undefined
-          : {
-              gridTemplateColumns: 'repeat(' + wide * narrow + ',minmax(0,1fr))',
-              gridTemplateRows: 'repeat(' + rows + ',minmax(0,1fr))',
-            }
-      }
-    >
-      {people.map((p, i) => render(p, i < full ? narrow : wide))}
+    <div ref={ref} className={spotlight ? 'matrix spotlight' : 'matrix uniform'}>
+      {people.map((p) => render(p, 1))}
     </div>
   )
 }
 const cameraMs = 740
 export function Grid({
+  lite = false,
   v,
   room,
   bubbles,
@@ -740,6 +696,7 @@ export function Grid({
 }: {
   v: View
   room?: Room
+  lite?: boolean
   bubbles: Record<number, ReactionData>
   toggle: Toggle
   act: Act
@@ -751,8 +708,8 @@ export function Grid({
   const stage = useRef<HTMLDivElement>(null)
   const previous = useRef(v.players)
   const departures = useRef(new Map<number, string>())
-  const reduceMotion = useReducedMotion()
-  const effects = v.settings.effects && !reduceMotion && !inDiscussion(v) && v.phase !== 'LOBBY'
+  useCardFX(v, stage, !lite && v.settings.effects)
+  const effects = !lite && v.settings.effects && !inDiscussion(v) && v.phase !== 'LOBBY'
   const arrangement = v.players.map((p) => p.seat + (alive(p) ? '+' : '-')).join()
   useLayoutEffect(() => {
     const old = previous.current
@@ -807,6 +764,7 @@ export function Grid({
           className={'tile vacant ' + drag}
           style={{ gridColumn: 'span ' + span }}
         >
+          <Brass />
           <span>№{p.seat}</span>
           <small>Вільне місце</small>
           {v.user === 'host' && v.settings.seats > 4 && (
@@ -825,6 +783,7 @@ export function Grid({
     return (
       <Tile
         key={p.seat}
+        lite={lite}
         {...{ v, p, room, edit, span, toggle, act, who, drag }}
         bubble={bubbles[p.seat]}
         mark={notes[p.mediaSeat ?? p.seat]}
@@ -846,10 +805,6 @@ export function Grid({
   // the other cameras over two half rows and two full rows.
   const large = focus.length === 1 && people.length >= 9
   const others = people.filter((p) => !focus.includes(p.seat))
-  const upper = Math.round(others.length / 3)
-  const lower = others.length - upper
-  const rows = [Math.floor(upper / 2), Math.ceil(upper / 2), Math.floor(lower / 2), Math.ceil(lower / 2)]
-  const spans = rows.flatMap((count, i) => Array(count).fill((i < 2 ? 30 : 60) / count))
   const [wideScreen, resize] = useState(
     () => matchMedia('(min-width: 901px) and (orientation: landscape)').matches,
   )
@@ -867,6 +822,11 @@ export function Grid({
       for (const [seat, label] of departures.current) {
         const exit = stage.current?.querySelector('[data-seat="' + seat + '"] :is(.farewell, .on-air)')
         exit?.setAttribute('data-departing', label)
+        if (exit?.parentElement) {
+          const cause = exit.getAttribute('data-cause')
+          if (cause === 'ELIMINATED_VOTE' || cause === 'ELIMINATED_NIGHT')
+            playEffect(exit.parentElement, cause === 'ELIMINATED_VOTE' ? 'seal' : 'loss')
+        }
       }
       departures.current.clear()
     }
@@ -897,23 +857,17 @@ export function Grid({
         }
       >
         {packed ? (
-          <div className="matrix">
-            {tile(
-              people.find((p) => p.seat === focus[0])!,
-              30,
-            )}
-            {others.map((p, i) => tile(p, spans[i]))}
-          </div>
+          <Matrix
+            spotlight
+            people={[people.find((p) => p.seat === focus[0])!, ...others]}
+            render={tile}
+          />
         ) : (
           <>
             {focus.length > 0 && (
               <Matrix people={v.players.filter((p) => focus.includes(p.seat))} render={tile} />
             )}
-            <Matrix
-              people={others}
-              render={tile}
-              standard={!focus.length && v.settings.cardLayout === 'standard'}
-            />
+            <Matrix people={others} render={tile} />
           </>
         )}
       </div>
@@ -970,11 +924,11 @@ function Introduction({ v, tile }: { v: View; tile: (person: Slot, span: number)
         </>
       ) : (
         <>
-          {tile(player, 1)}
+          <Matrix people={[player]} render={tile} />
           {player.role && <Portrait v={v} seat={player.seat} role={player.role} />}
         </>
       )}
-      {tile(host, 1)}
+      <Matrix people={[host]} render={tile} />
     </div>
   )
 }

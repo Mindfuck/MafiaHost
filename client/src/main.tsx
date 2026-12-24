@@ -4,7 +4,10 @@ import '@fontsource-variable/manrope'
 import '@fontsource/oswald/latin-600.css'
 import '@fontsource/oswald/cyrillic-600.css'
 import './style.css'
+import './noir.css'
 import { X } from 'lucide-react'
+const Preview = lazy(() => import('./Preview'))
+const preview = new URLSearchParams(location.search).get('preview') === 'noir'
 const Setup = lazy(() => import('./Setup'))
 const Table = lazy(() => import('./Table'))
 export function Brand({ theme }: { theme?: string } = {}) {
@@ -58,7 +61,7 @@ export function Modal({
 }
 const [, mode, id] = location.pathname.split('/')
 const titles: Record<string, string> = { play: 'Гравець', host: 'Ведучий', broadcast: 'ОБС стрім' }
-document.title = (titles[mode] || 'Майстер запуску') + ' · Мафія'
+document.title = preview ? 'Нуар · Перегляд ефектів' : (titles[mode] || 'Майстер запуску') + ' · Мафія'
 createRoot(document.getElementById('root')!).render(
   <Suspense
     fallback={
@@ -67,7 +70,9 @@ createRoot(document.getElementById('root')!).render(
       </div>
     }
   >
-    {mode && mode !== 'setup' ? (
+    {preview ? (
+      <Preview />
+    ) : mode && mode !== 'setup' ? (
       <Table id={id} user={mode as 'host' | 'play' | 'broadcast'} />
     ) : (
       <Setup />

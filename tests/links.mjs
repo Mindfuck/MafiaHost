@@ -106,9 +106,10 @@ try {
   await host.getByTitle('Налаштування').click()
   assert.equal(await guest.getAttribute('href'), latest)
   assert.equal(current, host.url())
-  await host.getByLabel('Картки за загальним столом').selectOption('auto')
-  await player.locator('.matrix:not(.uniform)').waitFor()
-  await obs.locator('.matrix:not(.uniform)').waitFor()
+  await host.getByLabel('Спрощена графіка').check()
+  await host.locator('[data-lite]').waitFor()
+  assert.equal(await player.locator('[data-lite]').count(), 0)
+  assert.equal(await obs.locator('[data-lite]').count(), 0)
   console.log(
     'Rotated host and guest URLs, uninterrupted seats, old links denied and equal 4:3 cards across clients OK',
   )
