@@ -31,6 +31,13 @@ jobs:
       - run: npm run build
       - run: python3 infra/package.py ${{ matrix.platform }}
       - run: unzip -tq release/MafiaHost-v${{ steps.version.outputs.number }}-${{ matrix.platform }}.zip
+      - name: Verify the portable update layout
+        run: |
+          archive="release/MafiaHost-v${{ steps.version.outputs.number }}-${{ matrix.platform }}.zip"
+          unzip -Z1 "$archive" | awk -F/ '
+            $1 != "MafiaHost" || $2 !~ /^(MafiaHost(\.exe)?|bin|client|licenses|README\.md|THIRD_PARTY\.md|LICENSE)$/ { exit 1 }'
+          unzip -p "$archive" MafiaHost/README.md | grep -F '(client/README.en.md)' >/dev/null
+          unzip -p "$archive" MafiaHost/client/README.en.md | grep -F '(../README.md)' >/dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: MafiaHost-v${{ steps.version.outputs.number }}-${{ matrix.platform }}

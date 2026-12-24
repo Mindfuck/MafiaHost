@@ -46,6 +46,19 @@ def copy_resources(out):
     for filename in ['launcher/go-LICENSE','infra/Bun-LICENSE.md','infra/Apache-2.0.txt','infra/DeepFilterNet-LICENSE','launcher/systray-LICENSE','launcher/sys-LICENSE']:
         shutil.copy(filename,notices)
 
+def portable_guides(out):
+    # Existing Windows/Linux launchers reject unknown top-level files during
+    # updates. Keep docs out of client/dist, which is served to guests.
+    readme = out / 'README.md'
+    translation = out / 'README.en.md'
+    readme.write_text(readme.read_text().replace('](README.en.md)', '](client/README.en.md)')
+                      .replace('](client/public/', '](client/dist/'))
+    text = translation.read_text().replace('](client/public/', '](dist/')
+    for name in ['README.md', 'THIRD_PARTY.md', 'LICENSE']:
+        text = text.replace(f']({name})', f'](../{name})')
+    (out / 'client' / 'README.en.md').write_text(text)
+    translation.unlink()
+
 def build(platform):
     win = platform == 'win'
     osname = 'windows' if win else 'linux'
@@ -77,6 +90,7 @@ def build(platform):
     subprocess.run(['node_modules/.bin/bun','build','server/index.ts','--compile',
                     '--target=bun-'+osname+'-x64','--outfile',binaries/('mafia-server'+ext)],check=True)
     copy_resources(out)
+    portable_guides(out)
     version = json.loads((ROOT / 'package.json').read_text())['version']
     name = RELEASE / f'MafiaHost-v{version}-{platform}.zip'
     with zipfile.ZipFile(name,'w',zipfile.ZIP_DEFLATED,compresslevel=5) as f:
