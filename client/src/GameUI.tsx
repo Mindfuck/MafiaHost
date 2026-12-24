@@ -286,10 +286,18 @@ function Confirmed({ v }: { v: View }) {
   )
 }
 
-export function MorningReport({ v }: { v: View }) {
+function MorningReport({ v, reported }: { v: View; reported: () => void }) {
   const victims = v.sunrise!.victims
   return (
-    <section ref={settleOverlay} className="morning-report" role="status" aria-live="polite">
+    <section
+      ref={settleOverlay}
+      className="morning-report"
+      role="status"
+      aria-live="polite"
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget && event.animationName === 'wake-notice') reported()
+      }}
+    >
       <div>
         <span>
           <Sunrise />
@@ -322,7 +330,17 @@ export function HostInspection({ v }: { v: View }) {
   )
 }
 
-export function Announcement({ v, morning, now }: { v: View; morning: boolean; now: number }) {
+export function Announcement({
+  v,
+  morning,
+  reported,
+  now,
+}: {
+  v: View
+  morning: boolean
+  reported: () => void
+  now: number
+}) {
   const night = nights.includes(v.phase)
   const dark = night || v.phase === 'WAKE'
   const active =
@@ -367,7 +385,7 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
         </span>
       </section>
     ) : null
-  if (morning && v.phase !== 'SPEECH') return <MorningReport v={v} />
+  if (morning && v.phase !== 'SPEECH') return <MorningReport v={v} reported={reported} />
   // The public result replaces the generic daybreak transition.
   if (v.sunrise && ['DAWN', 'DAY'].includes(v.phase)) return null
   if (v.phase === 'CHECK' && v.inspection) return null

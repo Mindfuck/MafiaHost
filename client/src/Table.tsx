@@ -680,6 +680,21 @@ function Edit({
     </div>
   )
 }
+// Admit only a fresh sunrise. A slow camera layout or a busy GPU must not
+// consume the reading time before the report has even started animating.
+function useMorning(v: View | undefined, now: number) {
+  const at = v?.sunrise?.at
+  const [report, setReport] = useState<{ at?: number; open: boolean }>({ open: false })
+  if (at !== report.at) {
+    setReport({ at, open: !!(v && at && v.serverTime - at < sunriseMs) })
+  }
+  const animated = v?.settings.effects && v.sunrise?.victims.length
+  const age = v && at ? Math.max(now, v.serverTime) - at : Infinity
+  // The longer ceiling is only a fallback for a cancelled CSS animation.
+  const morning = report.open && age < (animated ? 30000 : sunriseMs)
+  return { morning, reported: () => setReport({ at, open: false }) }
+}
+
 function useClock(v?: View) {
   const [time, set] = useState(Date.now()),
     delta = useRef(0)
@@ -826,6 +841,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
   }
   const { seconds, now } = useClock(v),
     { levels, volume } = useSound(v, seconds, !!participant(room, 0)?.isSpeaking)
+  const { morning, reported } = useMorning(v, now)
   const who = host ? (v?.actors.includes(actor) ? actor : v?.actors[0] || 0) : v?.me || 0
   const act: Act = (type, extra) => {
     if (socket.current?.connected && ticket) {
@@ -1296,10 +1312,6 @@ export default function Table({ id, user }: { id: string; user: User }) {
     night = nights.includes(v.phase) || v.phase === 'WAKE',
     final = v.phase === 'GAME_OVER',
     discussion = inDiscussion(v)
-  const morning =
-    !!v.sunrise &&
-    Math.max(now, v.serverTime) <
-      v.sunrise.at + sunriseMs + (animate && v.settings.effects && v.sunrise.victims.length ? 3000 : 0)
   const links = [[tr('Гості'), guest], ...(owner ? [['OBS', sceneLink(obsLink.current)]] : [])]
   const untimed =
     ['EXCLUSION', 'BEFORE_DEFENSE', 'DECIDE', 'RESULTS'].includes(v.phase) ||
@@ -1540,7 +1552,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       {final && <MvpAnnouncement v={v} now={Math.max(now, v.serverTime)} />}
       {obs && <DealReveal v={v} now={now} />}
       {!(obs && v.meeting && v.settings.obsNight) && (
-        <Announcement v={v} morning={morning} now={Math.max(now, v.serverTime)} />
+        <Announcement v={v} morning={morning} reported={reported} now={Math.max(now, v.serverTime)} />
       )}
       {sole && !obs && (
         <div className="verdict" role="status">

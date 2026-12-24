@@ -275,8 +275,9 @@ try {
     window.exits = []
     window.fx = []
     new MutationObserver((records) => {
-      for (const r of records) for (const n of r.addedNodes) if (n.dataset?.effect) window.fx.push(n.dataset.effect)
-    }).observe(document.querySelector('[data-seat="6"]'), {childList:true})
+      for (const r of records)
+        for (const n of r.addedNodes) if (n.dataset?.effect) window.fx.push(n.dataset.effect)
+    }).observe(document.querySelector('[data-seat="6"]'), { childList: true })
     window.started = performance.now()
     document.addEventListener('animationstart', (e) => {
       if (e.animationName === 'depart') {
@@ -285,10 +286,15 @@ try {
       }
     })
   })
+  // Deliberately hold the animation past the old nine-second deadline.
+  await page.addStyleTag({ content: '.table .morning-report:has(b) {animation-delay: 4s !important}' })
   act('next')
   await page.locator('.morning-report').getByText('№6 · Максим').waitFor()
   assert.equal(await page.locator('.morning-report b').count(), 1)
-  await page.waitForFunction(() => +getComputedStyle(document.querySelector('.morning-report')).opacity > 0.8)
+  await page.waitForFunction(() => {
+    const report = document.querySelector('.morning-report')
+    return report && +getComputedStyle(report).opacity > 0.8
+  })
   assert.equal(await page.locator('.tile[data-impact]').count(), 0)
   await page.locator('.morning-report').getByText('Killed at night').waitFor()
   await shot(page, 'obs-dawn')
