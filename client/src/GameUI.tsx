@@ -367,7 +367,7 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
         </span>
       </section>
     ) : null
-  if (morning) return <MorningReport v={v} />
+  if (morning && v.phase !== 'SPEECH') return <MorningReport v={v} />
   // The public result replaces the generic daybreak transition.
   if (v.sunrise && ['DAWN', 'DAY'].includes(v.phase)) return null
   if (v.phase === 'CHECK' && v.inspection) return null

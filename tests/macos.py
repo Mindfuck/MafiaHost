@@ -82,6 +82,9 @@ with tempfile.TemporaryDirectory(prefix='MafiaHost test ') as tmp:
     subprocess.run(verify, check=True)
     contents = app / 'Contents'
     info = plistlib.loads((contents / 'Info.plist').read_bytes())
+    for locale in ('uk', 'en'):
+        strings = contents / 'Resources' / f'{locale}.lproj' / 'InfoPlist.strings'
+        subprocess.run(['plutil', '-lint', strings], check=True)
     minimum = tuple(map(int, info['LSMinimumSystemVersion'].split('.')))
     for binary in (contents / 'MacOS/MafiaHost', *(contents / 'Helpers').iterdir()):
         build = subprocess.check_output(['xcrun', 'vtool', '-show-build', binary], text=True)

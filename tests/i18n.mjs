@@ -7,7 +7,7 @@ const links = await (
   await fetch(base + '/api/create', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ ...settings, theme: 'noir', cardLayout: 'wide', effects: false }),
+    body: JSON.stringify({ ...settings, theme: 'noir', cardLayout: 'wide', restore: false }),
   })
 ).json()
 const browser = await chromium.launch({
