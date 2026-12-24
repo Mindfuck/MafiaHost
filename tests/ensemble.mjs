@@ -209,16 +209,20 @@ try {
     [3, 0, true],
     [3, 0, true],
   ])
-  for (const [actor, target] of [
-    [6, 5],
-    [6, 5],
-    [5, 6],
+  for (const [actor, target, effect] of [
+    [6, 5, 'shield'],
+    [6, 5, 'search'],
+    [5, 6, 'blade'],
   ]) {
     act('next')
     act('pick', actor, undefined, target)
     act('accept', actor, undefined, target)
     act('confirmTurn')
-    if (actor === 6) await page.locator('[data-seat="5"] [data-action="DOCTOR"]').waitFor()
+    await page.locator(`[data-seat="${target}"] canvas[data-effect="${effect}"]`).waitFor()
+    if (effect === 'search') {
+      await page.locator('.inspection strong').filter({ hasText: 'Маніяк' }).waitFor()
+      await shot(page, 'doctor-check')
+    }
   }
   act('next')
   await page.locator('[data-seat="5"] [data-action="DOCTOR"][data-state=confirmed]').waitFor()

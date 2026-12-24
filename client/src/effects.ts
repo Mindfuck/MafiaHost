@@ -306,6 +306,22 @@ export function playEffect(tile: HTMLElement, kind: Effect) {
         c.lineWidth = 4
         c.fill(paths.eye)
         c.stroke(paths.eye)
+        if (kind === 'search') {
+          // A medical scan is distinct from the Don's and sheriff's inspections.
+          c.lineJoin = 'round'
+          c.lineCap = 'round'
+          c.shadowColor = color
+          c.shadowBlur = 10
+          const pulse = 0.8 + 0.22 * Math.cos(28 * t)
+          line(
+            [-47, 1, -25, 1, -16, -9, -8, 6, 2, -25 * pulse, 10, 20 * pulse, 19, -5, 24, 1, 47, 1],
+            color,
+            4,
+            k,
+          )
+          c.restore()
+          return
+        }
         c.beginPath()
         c.arc(0, 0, 23, 0, tau)
         c.stroke()

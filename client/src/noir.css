@@ -863,6 +863,12 @@
   display: flex;
   gap: 12px;
 }
+.audition .preview-verdict {
+  align-self: center;
+  color: #ffe7bf;
+  font: 600 16px/1.5 Oswald;
+  text-shadow: 0 2px 4px #000;
+}
 .audition .cue-controls {
   display: flex;
   flex-wrap: wrap;

@@ -32,6 +32,7 @@ try {
     ['Шериф', 'sheriff'],
     ['Дон', 'don'],
     ['Лікування', 'heal'],
+    ['Пошук маніяка', 'search'],
     ['Вигнання', 'seal'],
   ]) {
     await button(label).click()
@@ -42,6 +43,13 @@ try {
     }
   }
   await p.locator('canvas').waitFor({ state: 'detached' })
+  await p.locator('[data-seat="5"]').click()
+  await button('Пошук маніяка').click()
+  await p.locator('[data-seat="5"] canvas[data-effect="search"]').waitFor()
+  assert.equal(await p.locator('.preview-verdict').textContent(), '№5 · Маніяк')
+  await p.locator('[data-seat="6"]').click()
+  await button('Пошук маніяка').click()
+  assert.equal(await p.locator('.preview-verdict').textContent(), '№6 · Не маніяк')
   await p.getByTitle('Скинути').click()
   await p.setViewportSize({ width: 390, height: 815 })
   await p.waitForTimeout(1050)

@@ -8,11 +8,12 @@ import {
   Swords,
   Crosshair,
   ScanEye,
+  ScanHeart,
   Heart,
   Gavel,
   Feather,
 } from 'lucide-react'
-import { preset, type Phase, type Role, type View } from '../../shared/model'
+import { isMob, preset, type Phase, type Role, type View } from '../../shared/model'
 import { Grid } from './Grid'
 import { Club, useLite } from './Noir'
 
@@ -30,7 +31,8 @@ const scenes = [
   ['Постріл', 'MAFIA', Crosshair, 1],
   ['Лезо', 'MANIAC', Swords, 5],
   ['Лікування', 'DOCTOR', HeartPulse, 2],
-  ['Порятунок', 'DOCTOR', Shield, 2],
+  ['Порятунок', 'DOCTOR', Shield, 2, 'MAFIA'],
+  ['Пошук маніяка', 'DOCTOR_CHECK', ScanHeart, 2],
   ['Чари', 'ESCORT', Heart, 4],
   ['Шериф', 'SHERIFF', ScanEye, 7],
   ['Дон', 'DON', ScanEye, 3],
@@ -49,12 +51,27 @@ export default function Preview() {
   const exile = phase === 'EXCLUSION'
   const target = cue?.target ?? 0
   const actors = scene ? [scene[3]] : []
+  const role = cast[target - 1]?.[1]
+  const result =
+    phase === 'DOCTOR_CHECK'
+      ? role === 'maniac'
+        ? 'Маніяк'
+        : 'Не маніяк'
+      : phase === 'DON'
+        ? role === 'sheriff'
+          ? 'Шериф'
+          : 'Не шериф'
+        : phase === 'SHERIFF'
+          ? isMob(role)
+            ? 'Мафія'
+            : 'Не мафія'
+          : undefined
   const v: View = {
     id: 'preview',
     me: -1,
     user: 'broadcast',
     day: 2,
-    phase,
+    phase: result ? 'CHECK' : phase,
     settings: { ...preset(), obsNight: true, spoilers: true, theme: 'noir' },
     codec: 'h264',
     players: cast.map(([name, role], i) => ({
@@ -88,8 +105,8 @@ export default function Preview() {
     nightMarks:
       cue && !exile
         ? [
-            { target, night: 2, phase, actors, state: 'confirmed' },
-            ...(cue.index === 3
+            { target, night: 2, phase, actors, state: 'confirmed', result },
+            ...(scene?.[4] === 'MAFIA'
               ? [{ target, night: 2, phase: 'MAFIA' as const, actors: [1], state: 'confirmed' as const }]
               : []),
           ]
@@ -110,7 +127,7 @@ export default function Preview() {
         </div>
         <div className="phase">
           <b>Нуар</b>
-          <strong>Перегляд ефектів</strong>
+          <strong>{scene?.[0] ?? 'Перегляд ефектів'}</strong>
         </div>
         <div className="row">
           <button onClick={() => darken(!night)} title={night ? 'Увімкнути день' : 'Увімкнути ніч'}>
@@ -155,6 +172,11 @@ export default function Preview() {
           choose={() => {}}
         />
       </div>
+      {result && (
+        <output className="preview-verdict">
+          №{target} · {result}
+        </output>
+      )}
       <div className="cue-controls">
         <label>
           Ціль{' '}
@@ -172,12 +194,12 @@ export default function Preview() {
             ))}
           </select>
         </label>
-        {scenes.map(([name, , Icon], index) => (
+        {scenes.map(([name, action, Icon], index) => (
           <button
             key={name}
             aria-pressed={cue?.index === index}
             onClick={() => {
-              if (exile && index === 7) {
+              if (exile && action === 'EXCLUSION') {
                 run(undefined)
                 return
               }
