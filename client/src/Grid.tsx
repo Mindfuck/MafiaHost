@@ -668,12 +668,14 @@ function Matrix({
   people,
   render,
   spotlight = false,
+  phase,
   standard = true,
   animate = false,
 }: {
   people: Slot[]
   render: (p: Slot) => ReactNode
   spotlight?: boolean
+  phase?: string
   standard?: boolean
   animate?: boolean
 }) {
@@ -724,11 +726,16 @@ function Matrix({
         }
       })
     }
-    place(true)
-    const ob = new ResizeObserver(() => place(false))
+    // The parent reserves space for this phase's controls in a layout effect.
+    // Place the seats once after that measurement, before the browser paints.
+    let firstFrame = true
+    const ob = new ResizeObserver(() => {
+      place(firstFrame)
+      firstFrame = false
+    })
     ob.observe(matrix)
     return () => ob.disconnect()
-  }, [order, standard, spotlight, animate])
+  }, [order, standard, spotlight, animate, phase])
   return (
     <div ref={ref} className={'matrix placed' + (standard ? ' uniform' : ' flexible')}>
       {people.map((p) => render(p))}
@@ -889,6 +896,7 @@ export function Grid({
       <div ref={stage} {...gestures} className={'stage table-grid' + (packed ? ' focus packed' : '')}>
         <Matrix
           people={ordered}
+          phase={v.phase}
           render={tile}
           spotlight={packed}
           standard={v.settings.cardLayout === 'standard'}

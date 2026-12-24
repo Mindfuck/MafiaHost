@@ -120,20 +120,27 @@ function NightTrace({ v }: { v: View }) {
 
 // Reserve the control area once per turn. A warning, a new proposal, or a
 // wrapped button must not reflow the camera wall. Re-measure on real resizes.
-function useCommands(phase?: string, speaker?: number) {
+function useCommands(phase?: string, speaker?: number, meeting?: boolean) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const panel = ref.current
     if (!panel) return
     const content = panel.firstElementChild as HTMLElement
+    const table = panel.parentElement!
+    let width = 0,
+      height = 0
     function measure() {
-      if (!panel) return
+      // Ignore the observer's initial callback. A proposal can arrive between
+      // mounting a turn and the first paint, without a viewport resize.
+      if (!panel || (width === table.clientWidth && height === table.clientHeight)) return
+      width = table.clientWidth
+      height = table.clientHeight
       panel.style.height = Math.ceil(content.getBoundingClientRect().height) + 'px'
       panel.scrollTop = panel.scrollHeight
     }
     measure()
     const ob = new ResizeObserver(measure)
-    ob.observe(panel.parentElement!)
+    ob.observe(table)
     const keepEnd = new ResizeObserver(() => {
       panel.scrollTop = panel.scrollHeight
     })
@@ -142,7 +149,7 @@ function useCommands(phase?: string, speaker?: number) {
       ob.disconnect()
       keepEnd.disconnect()
     }
-  }, [phase, speaker])
+  }, [phase, speaker, meeting])
   return ref
 }
 function Choice({
@@ -685,7 +692,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
         : snapshot,
     [snapshot, animate],
   )
-  const commands = useCommands(v?.phase, v?.speaker)
+  const commands = useCommands(v?.phase, v?.speaker, v?.meeting)
   // A join acknowledgement can save the token before the first state arrives.
   // Keep the preview tracks alive throughout that gap, even across renders.
   const [returning, setReturning] = useState(

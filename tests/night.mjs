@@ -115,6 +115,8 @@ try {
       .evaluateAll((tiles) =>
         tiles.map((t) => [t.offsetTop, t.offsetLeft, t.offsetWidth, t.offsetHeight]),
       )
+  // The previous phase can still be on screen when the socket snapshot arrives.
+  await host.locator('.announcement:not([data-settling])').waitFor()
   const before = await coords()
   await tile(1).click()
   await host.locator('[data-seat="1"].proposed').waitFor()
@@ -124,6 +126,10 @@ try {
   await host.locator('.night-trace span').filter({ hasText: '№1 → №3' }).waitFor()
   assert.equal(await host.locator('.night-trace span').count(), 1)
   assert.deepEqual(await coords(), before)
+  assert.equal(
+    await host.evaluate(() => document.getAnimations().some((a) => a.id === 'seat-shift')),
+    false,
+  )
   await host.evaluate(() => {
     window.effects = []
     new MutationObserver((records) =>
