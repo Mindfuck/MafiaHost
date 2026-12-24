@@ -4631,3 +4631,42 @@ button.off:hover:enabled {
 .obs .mvp-result {
   font-size: 42px;
 }
+
+.host-access {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 14px;
+  margin: 12px 0;
+  border: 1px solid #634f35;
+  border-radius: 12px;
+  background: #221e1b;
+}
+.host-access strong,
+.access-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.host-access strong {
+  color: #f2c887;
+}
+.center .host-access {
+  width: min(100%, 540px);
+}
+.host-access .access-actions button {
+  max-width: 100%;
+  min-height: 42px;
+  height: auto;
+  white-space: normal;
+  line-height: 1.3;
+  padding-block: 7px;
+}
+.host-access .room-qr svg {
+  max-width: 100%;
+  height: auto;
+}
+.host-access [role='alert'] {
+  color: #ff9b99;
+}

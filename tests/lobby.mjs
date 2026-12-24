@@ -11,6 +11,15 @@ const links = await (
   await fetch(base + '/api/create', { headers, method: 'POST', body: JSON.stringify(settings) })
 ).json()
 assert.ok(links.id)
+if (links.play.startsWith('http:')) {
+  const remote = await fetch(base + '/api/host-access', {
+    headers,
+    method: 'POST',
+    body: JSON.stringify({ id: links.id, action: 'invite' }),
+  })
+  assert.equal(remote.status, 409)
+  assert.match((await remote.json()).error, /HTTPS/)
+}
 const sockets = []
 function event(socket, name, accept = () => true) {
   return new Promise((resolve, reject) => {

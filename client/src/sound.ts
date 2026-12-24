@@ -72,8 +72,9 @@ export function testSpeakers() {
   tone(speakers(), 523, 0.32, 0.14)
   tone(speakers(), 659, 0.4, 0.14, 0.3)
 }
+export const defaultLevels = { music: 5, sfx: 40 }
 export function useSound(v: View | undefined, seconds: number, duck: boolean) {
-  const [levels, change] = useState({ music: 17, sfx: 40 })
+  const [levels, change] = useState(defaultLevels)
   const music = useRef<GainNode>(null),
     fx = useRef<GainNode>(null),
     files = useRef<Record<string, AudioBuffer>>({})
@@ -84,14 +85,14 @@ export function useSound(v: View | undefined, seconds: number, duck: boolean) {
   useEffect(() => {
     if (!id || !v) return
     unlock()
-    change(
-      JSON.parse(localStorage.getItem(key) || 'null') || {
-        sfx: v.settings.sfx ? 40 : 0,
-        music: 17,
-      },
-    )
+    const saved = JSON.parse(localStorage.getItem(key) || 'null')
+    change({
+      sfx: saved?.sfx ?? (v.settings.sfx ? defaultLevels.sfx : 0),
+      music: saved?.music ?? defaultLevels.music,
+    })
     const bg = ctx!.createGain(),
       s = ctx!.createGain()
+    bg.gain.value = 0
     bg.connect(speakers())
     s.connect(speakers())
     music.current = bg

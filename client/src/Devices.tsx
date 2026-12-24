@@ -15,6 +15,7 @@ import type { CameraStyle } from '../../shared/model'
 import { useDeepVoice } from './voice'
 import { Brand } from './main'
 import { testSpeakers } from './sound'
+import { percentTrack } from './percentTrack'
 import { canSelectOutput, outputPicker, useSink } from './output'
 
 export const baseFrame: CameraStyle = { mirror: false, fill: false, zoom: 100, x: 50, y: 50 }
@@ -395,9 +396,7 @@ export function DeviceCheck({
             {['Масштаб', 'По горизонталі', 'По вертикалі'][i]}
             <input
               type="range"
-              min={i ? 0 : 100}
-              max={i ? 100 : 200}
-              value={frame[k]}
+              {...(k === 'zoom' ? percentTrack(frame.zoom, 100, 200) : percentTrack(frame[k]))}
               onChange={(e) => frameEdit({ [k]: +e.target.value })}
             />
             {frame[k]}%

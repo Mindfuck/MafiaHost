@@ -84,7 +84,9 @@ import { Art, Grid, DealReveal } from './Grid'
 import { BroadcastStats, Summary, MvpBallot, MvpAnnouncement } from './Recap'
 import { capabilities, participant, useMedia, Voice } from './media'
 import { DeviceCheck, useInputs, baseFrame, type Devices } from './Devices'
-import { unlock, useSound } from './sound'
+import { defaultLevels, unlock, useSound } from './sound'
+import { percentTrack } from './percentTrack'
+import { HostAccess } from './HostAccess'
 
 const names = {
   LOBBY: 'Роздати ролі автоматично',
@@ -119,20 +121,6 @@ function NightTrace({ v }: { v: View }) {
     </div>
   )
 }
-function volumeTrack(value: number, max = 100) {
-  return {
-    className: 'volume-track',
-    min: 0,
-    max,
-    value,
-    'aria-valuetext': value + '%',
-    style: {
-      '--volume': (100 * value) / max + '%',
-      '--unity': 10000 / max + '%',
-    } as CSSProperties,
-  }
-}
-
 function Choice({
   v,
   act,
@@ -502,7 +490,7 @@ function Edit({
         <input
           type="range"
           step={5}
-          {...volumeTrack(level ?? p.level ?? 100)}
+          {...percentTrack(level ?? p.level ?? 100)}
           onChange={(e) => {
             const value = +e.target.value
             adjust(value)
@@ -660,6 +648,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
     logo = useRef('')
   const deviceKey = 'devices-' + user + '-' + id
   const [mix, mixer] = useState(false)
+  const [owner, setOwner] = useState(false)
+  const [handoff, setHandoff] = useState<'delegated' | 'revoked'>()
   const [departure, departed] = useState<'left' | 'kicked'>()
   const [v, set] = useState<View>(),
     [ticket, grant] = useState(''),
@@ -882,6 +872,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
             token: string
             ice?: RTCIceServer
             obsPath?: string
+            owner?: boolean
+            canReclaim?: boolean
             logo?: string
             guestUrl: string
           },
@@ -893,6 +885,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
             return
           }
           if (res.error) {
+            if (res.canReclaim) setHandoff('delegated')
             inactive.current = true
             sock.disconnect()
             if (user === 'play') {
@@ -917,6 +910,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
             rescue.current = ''
             attempt.current = ''
           }
+          setOwner(!!res.owner)
+          setHandoff(undefined)
           if (res.obsPath) obsLink.current = new URL(res.obsPath, location.href).href
           logo.current = res.logo || ''
           guest.current = new URL(res.guestUrl, location.href).href
@@ -944,6 +939,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
       })
       .on('freshLobby', (resetAt: number) => {
         clearGame(resetAt)
+      })
+      .on('hostAccessEnded', (reason: 'delegated' | 'revoked') => {
+        inactive.current = true
+        setHandoff(reason)
+        set(undefined)
+        grant('')
+        sock.disconnect()
       })
       .on('kicked', () => endSeat('kicked'))
       .on('left', () => endSeat('left'))
@@ -1128,6 +1130,23 @@ export default function Table({ id, user }: { id: string; user: User }) {
     const t = setTimeout(() => warn(''), 4500)
     return () => clearTimeout(t)
   }, [error, v?.id])
+  if (host && handoff)
+    return (
+      <div className="center">
+        <Brand />
+        {handoff === 'delegated' ? (
+          <>
+            <h2>Пульт передано іншому ведучому</h2>
+            <HostAccess id={id} onReturn={() => location.reload()} displaced />
+          </>
+        ) : (
+          <>
+            <h2>Власник сервера повернув пульт</h2>
+            <small>Доступ відкликано. Для повторного входу потрібне нове посилання.</small>
+          </>
+        )}
+      </div>
+    )
   if (departure)
     return (
       <div className="center">
@@ -1161,11 +1180,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     final = v.phase === 'GAME_OVER',
     discussion = inDiscussion(v)
   const morning = !!v.sunrise && Math.max(now, v.serverTime) < v.sunrise.at + sunriseMs
-  const links = [
-    ['Гості', guest.current],
-    ['Пульт', location.href],
-    ['OBS', obsLink.current],
-  ]
+  const links = [['Гості', guest.current], ...(owner ? [['OBS', obsLink.current]] : [])]
   const untimed =
     ['EXCLUSION', 'BEFORE_DEFENSE', 'DECIDE', 'RESULTS'].includes(v.phase) ||
     night ||
@@ -1215,7 +1230,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
             <input
               id={'volume-' + n}
               type="range"
-              {...volumeTrack(volumes[n] ?? 100, p.seat === v.me ? 150 : 100)}
+              {...percentTrack(volumes[n] ?? 100, 0, p.seat === v.me ? 150 : 100, 100)}
               onChange={(e) => setVolumes((old) => ({ ...old, [n]: +e.target.value }))}
             />
             <button onClick={() => setVolumes((old) => ({ ...old, [n]: (old[n] ?? 100) ? 0 : 100 }))}>
@@ -1230,10 +1245,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
           <input
             id={'volume-' + k}
             type="range"
-            {...volumeTrack(levels[k])}
+            {...percentTrack(levels[k])}
             onChange={(e) => volume(k, +e.target.value)}
           />
-          <button onClick={() => volume(k, levels[k] ? 0 : k === 'sfx' ? 40 : 17)}>{levels[k]}%</button>
+          <button onClick={() => volume(k, levels[k] ? 0 : defaultLevels[k])}>{levels[k]}%</button>
         </div>
       ))}
     </div>
@@ -1965,7 +1980,12 @@ export default function Table({ id, user }: { id: string; user: User }) {
                         </button>
                       </div>
                     ))}
-                    <small>Гостям надсилайте лише перше посилання. Пульт і OBS приватні.</small>
+                    {owner && (
+                      <>
+                        <small>Гостям надсилайте лише перше посилання. Сцена OBS приватна.</small>
+                        <HostAccess id={id} />
+                      </>
+                    )}
                   </section>
                 )}
                 <h3>Звук</h3>
@@ -2065,7 +2085,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                         ))}
                       </Select>
                     )}
-                    <a href="/setup">Повернутися до майстра</a>
+                    {owner && <a href="/setup">Повернутися до майстра</a>}
                   </div>
                 )}
               </>

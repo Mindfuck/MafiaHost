@@ -1,3 +1,5 @@
+import { api } from './setupApi'
+import { HostAccess } from './HostAccess'
 import { TunnelGuide } from './TunnelGuide'
 import { IssuesLink } from './IssuesLink'
 import { rules } from './rules'
@@ -47,16 +49,6 @@ import {
   type Settings,
   type Links,
 } from '../../shared/model'
-async function api(path: string, body?: unknown) {
-  const res = await fetch('/api/' + path, {
-    headers: { 'x-mafia': 'setup', 'content-type': 'application/json' },
-    method: body === undefined ? 'GET' : 'POST',
-    body: JSON.stringify(body),
-  })
-  const data = await res.json()
-  if (!res.ok) throw Error(data.error)
-  return data
-}
 function Updates({ lock }: { lock: (v: boolean) => void }) {
   const [info, setInfo] = useState<UpdateInfo>()
   const [error, setError] = useState('')
@@ -233,7 +225,13 @@ function Help({
         Додайте джерело «Браузер», вставте приватне посилання сцени, задайте {scenes[height]} × {height}{' '}
         і 60 FPS. Увімкніть «Керувати аудіо через OBS». Надсилайте гостям лише перше посилання.
       </p>
-      <h3>5. Власне оформлення</h3>
+      <h3>5. Віддалений пульт</h3>
+      <p>
+        У запрошеннях або налаштуваннях локального пульта створіть приватне посилання й передайте його
+        лише ведучому. Коли він увійде, ваш пульт відключиться. Натисніть «Повернути пульт собі» у своїй
+        вкладці або в майстрі цієї кімнати. Посилання одразу втратить чинність.
+      </p>
+      <h3>6. Власне оформлення</h3>
       <p>
         Додайте тему з атласом roles.png у client/dist/assets/themes. У грі є денний та нічний джаз Джона
         Бартманна (CC0). Для власного супроводу розмістіть файли в assets/music та assets/sfx. Докладні
@@ -965,7 +963,9 @@ export default function Setup() {
                   </div>
                   <div className="stretch">
                     <strong>{['Для гостей', 'Пульт ведучого', 'Сцена OBS'][i]}</strong>
-                    <small>{i ? 'Приватне посилання' : links[k]}</small>
+                    <small>
+                      {k === 'host' ? 'Лише на цьому комп’ютері' : i ? 'Приватне посилання' : links[k]}
+                    </small>
                   </div>
                   <a
                     className="button"
@@ -992,6 +992,13 @@ export default function Setup() {
                 </div>
               )
             })}
+            <HostAccess
+              key={links.id}
+              id={links.id}
+              onReturn={() => {
+                location.href = links.host
+              }}
+            />
             {links.play.startsWith('http:') && (
               <p className="alert">
                 Локальне посилання працює тільки на цьому комп’ютері. Для віддалених гостей перевірте

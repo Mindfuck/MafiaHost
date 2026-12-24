@@ -1,4 +1,5 @@
-import Fastify, { type FastifyRequest } from 'fastify'
+import Fastify from 'fastify'
+import type { IncomingHttpHeaders } from 'node:http'
 import fastifyStatic from '@fastify/static'
 import { Server, type Socket } from 'socket.io'
 import { z } from 'zod'
@@ -67,6 +68,7 @@ type RecordData = {
   id: string
   settings: Settings
   host: string
+  delegation?: { token: string; claimed: boolean }
   broadcast: string
   tokens: Record<string, number>
   game: Game
@@ -111,10 +113,9 @@ function shutdown(code = 0) {
 }
 process.on('SIGINT', () => shutdown())
 process.on('SIGTERM', () => shutdown())
-function local(req: FastifyRequest) {
-  const h = req.headers
+function local(ip: string, h: IncomingHttpHeaders) {
   return (
-    ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip) &&
+    ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip) &&
     /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(h.host || '') &&
     !h['cf-connecting-ip'] &&
     !h['x-forwarded-for'] &&
@@ -317,6 +318,7 @@ function newGame(r: Room) {
   const clean: RecordData = {
     id,
     host,
+    delegation: r.delegation,
     broadcast,
     settings,
     game,
@@ -383,9 +385,35 @@ io.on('connection', (sock) => {
       const r = room(id)
       let seat = -1,
         reconnect = token
-      if (user !== 'play') {
-        check(token === r[user], 'Потрібне приватне посилання з майстра запуску')
-        seat = user === 'host' ? 0 : -1
+      const owner = user === 'host' && token === r.host
+      if (user === 'host') {
+        seat = 0
+        if (owner) {
+          check(
+            local(sock.handshake.address, sock.handshake.headers),
+            'Для іншого пристрою створіть посилання у розділі «Віддалений пульт».',
+          )
+          // A reconnecting owner tab must not displace the invited host.
+          if (r.delegation?.claimed)
+            return ack({ error: 'Керування передано іншому ведучому.', canReclaim: true })
+        } else {
+          const grant = r.delegation
+          check(
+            grant && grant.token === token,
+            'Посилання на пульт недійсне або відкликане. Попросіть власника сервера надати нове.',
+          )
+          if (!grant.claimed) {
+            grant.claimed = true
+            persist(r)
+            if (r.saveError) {
+              grant.claimed = false
+              throw Error('Не вдалося зберегти передачу пульта. Зверніться до власника сервера.')
+            }
+            disconnectHost(r, 'delegated')
+          }
+        }
+      } else if (user === 'broadcast') {
+        check(token === r.broadcast, 'Потрібне приватне посилання з майстра запуску')
       } else if (rescue) {
         const entry = [...r.invites].find(([, i]) => i.token === rescue && i.until > Date.now())
         check(entry, 'Посилання повернення спливло. Запитайте нове у ведучого.')
@@ -436,7 +464,8 @@ io.on('connection', (sock) => {
         token: reconnect,
         ticket,
         ice: turn ? { urls: turn, username, credential: password } : undefined,
-        obsPath: user === 'host' ? '/broadcast/' + r.id + '#' + r.broadcast : undefined,
+        owner,
+        obsPath: owner ? '/broadcast/' + r.id + '#' + r.broadcast : undefined,
         logo: r.settings.logo,
         guestUrl: (publicUrl || '') + '/play/' + id,
       })
@@ -728,6 +757,14 @@ io.on('connection', (sock) => {
     current.notify()
   })
 })
+function disconnectHost(r: Room, reason: 'delegated' | 'revoked') {
+  delete r.frames[0]
+  for (const [socket, member] of r.clients) {
+    if (member.user !== 'host') continue
+    socket.emit('hostAccessEnded', reason)
+    socket.disconnect(true)
+  }
+}
 function links(r: Room, base: string) {
   return {
     obsHeight: r.settings.obsHeight,
@@ -744,7 +781,7 @@ app.addHook('onRequest', async (req, reply) => {
     .header('X-Frame-Options', 'DENY')
   if (req.url.startsWith('/api/')) {
     reply.header('Cache-Control', 'no-store')
-    if (req.url !== '/api/health' && (!local(req) || req.headers['x-mafia'] !== 'setup'))
+    if (req.url !== '/api/health' && (!local(req.ip, req.headers) || req.headers['x-mafia'] !== 'setup'))
       return reply.code(403).send({ error: 'Відкрийте майстер на комп’ютері ведучого через localhost.' })
   }
 })
@@ -864,6 +901,51 @@ app.post('/api/create', async (req, reply) => {
     return reply.code(503).send({ error: 'Не вдалося записати гру. Перевірте теку даних.' })
   save('latest', id)
   return links(r, 'http://' + req.headers.host)
+})
+// Only the local wizard or owner panel can manage a room's delegated credentials.
+// Keep these outside game snapshots so undo/redo cannot restore revoked access.
+const accessRequest = z.object({
+  id: z.string().regex(/^[a-f0-9]{12}$/),
+  action: z.enum(['status', 'invite', 'revoke']),
+})
+app.post('/api/host-access', async (req, reply) => {
+  const parsed = accessRequest.safeParse(req.body)
+  if (!parsed.success) return reply.code(400).send({ error: 'Перевірте кімнату й дію.' })
+  const { id, action } = parsed.data
+  if (!catalog.has(id)) return reply.code(404).send({ error: 'Кімнату не знайдено.' })
+  const r = room(id)
+  const available = publicUrl.startsWith('https://')
+  if (action === 'invite' && !r.delegation) {
+    if (!available)
+      return reply.code(409).send({ error: 'Для віддаленого пульта потрібна публічна HTTPS-адреса.' })
+    r.delegation = { token: secret(), claimed: false }
+    persist(r)
+    if (r.saveError) {
+      delete r.delegation
+      return reply.code(503).send({ error: 'Не вдалося зберегти запрошення. Перевірте права запису.' })
+    }
+  }
+  if (action === 'revoke') {
+    const claimed = r.delegation?.claimed
+    delete r.delegation
+    persist(r)
+    if (claimed) {
+      disconnectHost(r, 'revoked')
+      await lk.remove(id, 0)
+    }
+    if (r.saveError)
+      return reply.code(503).send({
+        error:
+          'Доступ закрито, але зміни не збережені на диск. Перевірте права запису та повторіть відкликання.',
+      })
+  }
+  return {
+    available,
+    enabled: !!r.delegation,
+    claimed: !!r.delegation?.claimed,
+    online: !!r.delegation?.claimed && [...r.clients.values()].some((c) => c.user === 'host'),
+    url: r.delegation && available ? publicUrl + '/host/' + id + '#' + r.delegation.token : undefined,
+  }
 })
 app.post('/api/stop', async () => {
   setTimeout(() => shutdown(), 150)
