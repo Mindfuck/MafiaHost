@@ -1598,3 +1598,24 @@ test('a surviving maniac wins the final pair even with a Don or mafia, only afte
   act('next')
   assert.equal(g.winner, 'Перемога мафії')
 })
+
+test('one Don skips only the duplicate meeting, retaining the collective attack', () => {
+  const { g, s, act } = table()
+  g.players[1].role = 'civil'
+  g.players[4].role = 'civil'
+  g.phase = 'NIGHT_START'
+  g.intro = true
+  g.meeting = false
+  s.peaceful = false
+  act('next')
+  assert.equal(g.phase, 'DON')
+  assert.equal(project(g, s, 'host', 0, []).nextNight, 'SHERIFF')
+  act('next')
+  assert.equal(g.phase, 'SHERIFF')
+  act('next')
+  assert.equal(g.phase, 'DOCTOR')
+  act('next')
+  assert.equal(g.phase, 'MAFIA')
+  assert.equal(g.meeting, false)
+  assert.deepEqual(project(g, s, 'host', 0, []).actors, [1])
+})

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+<defs>
+ <pattern id="parquet" width="24" height="24" patternUnits="userSpaceOnUse">
+   <path d="M0 0 12 12 0 24M24 0 12 12 24 24 M4 0 12 8 20 0M4 24 12 16 20 24" stroke="#ebd6a0" stroke-opacity=".12" stroke-width=".7"/>
+   <path d="m11 12 1-2 1 2-1 2z" fill="#dfbe89" opacity=".36"/>
+ </pattern>
+ <path id="r" d="M-7-71 0-134 7-71Z" fill="#e9bb79" fill-opacity=".23"/>
+ <g id="rays"><use href="#r"/><use href="#r" transform="rotate(12)"/><use href="#r" transform="rotate(24)"/><use href="#r" transform="rotate(36)"/><use href="#r" transform="rotate(48)"/></g>
+ <g id="crown"><path d="M-144 0H-92L0-92 92 0H144M-144 0H-92L0 92 92 0H144M-165 -6H-105L-52-59M165-6H105L52-59M-165 6H-105L-52 59M165 6H105L52 59" stroke="#d5ad6d" stroke-width="1.5"/><path d="m-175 0 13-3 14 3-14 3zM175 0l-13-3-14 3 14 3z" fill="#ecc789"/></g>
+</defs>
+<path d="M0 0H400V300H0Z" fill="url(#parquet)"/>
+<g transform="translate(200 150)">
+ <use href="#rays"/><use href="#rays" transform="rotate(60)"/><use href="#rays" transform="rotate(120)"/><use href="#rays" transform="rotate(180)"/><use href="#rays" transform="rotate(240)"/><use href="#rays" transform="rotate(300)"/>
+ <use href="#crown"/>
+ <circle r="70" fill="#101d21" stroke="#d4ae73" stroke-width="2"/><circle r="65" stroke="#a98047"/><circle r="60" stroke="#d9b77c" stroke-width="3" stroke-dasharray="1 6.54"/>
+</g>
+</svg>

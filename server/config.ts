@@ -64,7 +64,7 @@ export const settingsSchema = z
     quality: z.enum(['low', 'balance', 'high', 'stream', 'ultra']),
     obsOnly1080: flag.default(true),
     obsBar: z.enum(['small', 'medium', 'large']).default('large'),
-    cardLayout: z.enum(['auto', 'standard']).default('auto'),
+    cardLayout: z.enum(['auto', 'standard']).default('standard'),
     obsHeight: z.literal(Object.keys(scenes).map(Number) as (keyof typeof scenes)[]).default(1080),
     dayMode: z.enum(Object.keys(modes) as [keyof typeof modes]),
     nightMode: z

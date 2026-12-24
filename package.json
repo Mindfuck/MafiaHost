@@ -1,7 +1,7 @@
 {
   "name": "mafiahost",
   "private": true,
-  "version": "0.20.0",
+  "version": "0.21.0",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -22,7 +22,6 @@
     "@livekit/protocol": "^1.56.0",
     "@workadventure/noise-suppression": "0.2.0",
     "fastify": "^5.12.10",
-    "framer-motion": "^15.0.3",
     "livekit-client": "^2.26.3",
     "livekit-server-sdk": "^2.21.0",
     "lucide-react": "^1.94.0",

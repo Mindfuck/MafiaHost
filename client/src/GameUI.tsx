@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointer } from 'react'
+import { settleOverlay } from './Noir'
 import { Check, Plus, ScanEye, Sunrise, Trophy, X } from 'lucide-react'
 import {
   marks,
@@ -278,7 +279,7 @@ function Confirmed({ v }: { v: View }) {
 export function MorningReport({ v }: { v: View }) {
   const victims = v.sunrise!.victims
   return (
-    <section className="morning-report" role="status" aria-live="polite">
+    <section ref={settleOverlay} className="morning-report" role="status" aria-live="polite">
       <div>
         <span>
           <Sunrise /> Місто прокидається · День {v.day}
@@ -290,6 +291,20 @@ export function MorningReport({ v }: { v: View }) {
           </b>
         ))}
       </div>
+    </section>
+  )
+}
+
+export function HostInspection({ v }: { v: View }) {
+  const x = v.inspection
+  if (v.user !== 'host' || v.phase !== 'CHECK' || !x) return null
+  return (
+    <section className="inspection" role="status" data-private>
+      <ScanEye />
+      <span>
+        Ведучий підтвердив · {phases[x.phase]} · №{x.actor} → №{x.target}
+      </span>
+      <strong>{x.result}</strong>
     </section>
   )
 }
@@ -323,7 +338,12 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
   }
   if (v.phase === 'BUZZ')
     return v.buzzAt && now < v.buzzAt + 3600 ? (
-      <section className="announcement buzz-announcement" role="status" key={v.buzzAt}>
+      <section
+        ref={settleOverlay}
+        className="announcement buzz-announcement"
+        role="status"
+        key={v.buzzAt}
+      >
         <span>
           <small>Ведучий надав час на балаган</small>60 секунд
         </span>
@@ -332,23 +352,8 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
   if (morning) return <MorningReport v={v} />
   // The public result replaces the generic daybreak transition.
   if (v.sunrise && ['DAWN', 'DAY'].includes(v.phase)) return null
-  if (v.phase === 'CHECK' && v.inspection) {
-    const x = v.inspection
-    if (v.user === 'broadcast' && v.confirmed && now >= v.confirmed.at + 3600) return null
-    return (
-      <section
-        className={'inspection ' + (v.settings.effects ? 'animate' : '')}
-        role="status"
-        data-private
-      >
-        <ScanEye />
-        <span>
-          Ведучий підтвердив · {phases[x.phase]} · №{x.actor} → №{x.target}
-        </span>
-        <strong>{x.result}</strong>
-      </section>
-    )
-  }
+  if (v.phase === 'CHECK' && v.inspection) return null
+  if (v.blocked && v.blockedActors.includes(v.me)) return null
   if (v.confirmed) return <Confirmed key={v.confirmed.at} v={v} />
   if (
     entry.announced ||
@@ -378,6 +383,7 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
   return (
     <div
       key={key}
+      ref={settleOverlay}
       className={'announcement' + (entry.change ? (dark ? ' nightfall' : ' daybreak') : '')}
       aria-hidden="true"
     >

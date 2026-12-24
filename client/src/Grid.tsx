@@ -1,6 +1,7 @@
-import { fitCards } from './fitCards'
+import { Brass, afterLayout, settleOverlay, useCardFX } from './Noir'
+import { playEffect } from './effects'
+import { arrange } from './fitCards'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
 import {
   BadgeX,
   Eye,
@@ -77,8 +78,8 @@ export function Art({ role, seat, v }: { role?: Role; seat: number; v: View }) {
   const holiday = theme === 'newyear' || theme === 'halloween'
   const cell =
     theme === 'lebiga' && role
-      ? (v.players.find((p) => p.seat === seat)?.portrait ??
-        v.dealCards?.find((p) => p.seat === seat)?.portrait ??
+      ? (v.players.find((p) => p.seat === seat && p.role === role)?.portrait ??
+        v.dealCards?.find((p) => p.seat === seat && p.role === role)?.portrait ??
         studioPortraits[role][seat % studioPortraits[role].length])
       : 24
   const pack = holiday || cell < 0 ? 'noir' : theme
@@ -168,7 +169,9 @@ function useTileLabels() {
 function Visits({ marks }: { marks: NightMark[] }) {
   if (!marks.length) return null
   const items = marks.map(({ night, phase, actors, result, state }) => {
-    const [Icon, action] = nightIcons[phase as keyof typeof nightIcons]
+    const [symbol, action] = nightIcons[phase as keyof typeof nightIcons]
+    const Icon =
+      state === 'confirmed' && ['DON', 'DOCTOR_CHECK', 'SHERIFF'].includes(phase) ? Eye : symbol
     const label = result && result !== action ? action + ' · ' + result : action
     const status = state === 'proposal' ? 'Пропозиція' : state === 'choice' ? 'Вибір' : 'Затверджено'
     const title =
@@ -258,6 +261,7 @@ function Suspicion({ v, seat, act }: { v: View; seat: number; act: Act }) {
   )
 }
 function Tile({
+  lite,
   v,
   p,
   room,
@@ -269,13 +273,12 @@ function Tile({
   drag,
   toggle,
   edit,
-  span,
 }: {
-  span: number
   v: View
   p: Person
   room?: Room
   toggle: Toggle
+  lite: boolean
   bubble?: ReactionData
   mark?: Mark
   markRole: () => void
@@ -368,8 +371,7 @@ function Tile({
   const negative = visits.find((x) => ['Не шериф', 'Не мафія', 'Не маніяк'].includes(x.result))
   const negativeRole =
     negative?.phase === 'DON' ? 'sheriff' : negative?.phase === 'DOCTOR_CHECK' ? 'maniac' : 'mafia'
-  const reduceMotion = useReducedMotion()
-  const animate = v.settings.effects && !reduceMotion
+  const animate = !lite && v.settings.effects
   const reveal = obs && onAirRoles(v.phase, v.settings) && p.role
   const frameRole = known ?? p.role ?? (notes && mark && mark in roles ? (mark as Role) : undefined)
   const selectable = pick || (nominate && !nominationTaken(v, p.seat)) || tieBreak
@@ -385,11 +387,7 @@ function Tile({
       v.phase === 'SPEECH' ||
       v.outcome?.decide)
   return (
-    <motion.div
-      style={{ gridColumn: 'span ' + span }}
-      layout={animate}
-      layoutId={animate ? 'seat-' + p.seat : undefined}
-      transition={{ layout: { duration: cameraMs / 1000, ease: [0.28, 0.64, 0.24, 1] } }}
+    <div
       data-seat={p.seat}
       data-fade={animate || undefined}
       data-role={frameRole}
@@ -426,6 +424,12 @@ function Tile({
         else if (nominate) act('nominate', { target: p.seat })
       }}
     >
+      <Brass />
+      {v.blocked && p.seat === v.me && (
+        <div className="blocked-seat" data-private>
+          <Ban aria-label="Дію заблоковано" />
+        </div>
+      )}
       {movable && (
         <Grip
           className="handle"
@@ -437,13 +441,17 @@ function Tile({
           <div className="seal">
             <Icon />
           </div>
-          <strong>{statuses[p.status]}</strong>
+          <strong>{p.status === 'ELIMINATED_VOTE' ? 'Заголосовано' : statuses[p.status]}</strong>
         </div>
       ) : !p.visible ? (
         <Moon className="placeholder" />
       ) : (
         <>
-          {final && !host && p.role ? (
+          {(p.role || host) && !final ? (
+            <div className="sitter" data-private>
+              <Art role={p.role} seat={p.seat} v={v} />
+            </div>
+          ) : final && !host && p.role ? (
             <div className="final-portrait" data-private>
               <Art seat={p.seat} role={p.role} v={v} />
             </div>
@@ -457,16 +465,6 @@ function Tile({
           )}
         </>
       )}
-      {!final &&
-        own?.role &&
-        own.seat === p.seat &&
-        !out &&
-        !peer?.isCameraEnabled &&
-        v.phase !== 'DEAL' && (
-          <div className="my-role" data-private>
-            <Art seat={p.seat} role={own.role} v={v} />
-          </div>
-        )}
       {live && !final && (
         <strong className="on-air">
           {statuses[p.status]}
@@ -660,76 +658,88 @@ function Tile({
             <Reaction value={bubble.value} />
           </div>
         )}
-    </motion.div>
-  )
-}
-type Slot = Person | { seat: number; empty: true }
-function Matrix({
-  people,
-  render,
-  standard,
-}: {
-  standard?: boolean
-  people: Slot[]
-  render: (p: Slot, span: number) => ReactNode
-}) {
-  const ref = useRef<HTMLDivElement>(null),
-    [rowCount, setRows] = useState(1),
-    n = people.length
-  useLayoutEffect(() => {
-    if (!n) return
-    const ob = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect
-      if (!width || !height) return
-      if (standard) {
-        const el = entry.target as HTMLDivElement
-        const size = fitCards(n, width, height, parseFloat(getComputedStyle(el).columnGap) || 0)
-        el.style.setProperty('--card-w', size.width + 'px')
-        el.style.setProperty('--card-h', size.height + 'px')
-        return
-      }
-      let best = Infinity,
-        choice = 1
-      for (let rows = 1; rows <= n; rows++) {
-        const avg = n / rows
-        const ratio = width / avg / (height / rows)
-        const uneven = Math.log(Math.ceil(avg) / Math.floor(avg))
-        const score = Math.abs(Math.log(ratio / 1.5)) + uneven * 0.65
-        if (score < best) {
-          best = score
-          choice = rows
-        }
-      }
-      setRows(choice)
-    })
-    ob.observe(ref.current!)
-    return () => ob.disconnect()
-  }, [n, standard])
-  // Distribute extra seats one per row, so 4 becomes 2+2 and 7 becomes
-  // 4+3 or 3+2+2. Use a common grid to keep stable keys during resize.
-  const rows = Math.max(1, Math.min(rowCount, n))
-  const wide = Math.max(1, Math.ceil(n / rows)),
-    narrow = Math.max(1, Math.floor(n / rows))
-  const full = (n % rows) * wide
-  return (
-    <div
-      ref={ref}
-      className={standard ? 'matrix uniform' : 'matrix'}
-      style={
-        standard
-          ? undefined
-          : {
-              gridTemplateColumns: 'repeat(' + wide * narrow + ',minmax(0,1fr))',
-              gridTemplateRows: 'repeat(' + rows + ',minmax(0,1fr))',
-            }
-      }
-    >
-      {people.map((p, i) => render(p, i < full ? narrow : wide))}
     </div>
   )
 }
-const cameraMs = 740
+type Slot = Person | { seat: number; empty: true }
+// Keep one keyed video node per seat. Only a change of layout, roster or
+// viewport writes geometry. Hover, votes and server clock ticks never do.
+function Matrix({
+  people,
+  render,
+  spotlight = false,
+  standard = true,
+  animate = false,
+}: {
+  people: Slot[]
+  render: (p: Slot) => ReactNode
+  spotlight?: boolean
+  standard?: boolean
+  animate?: boolean
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const order = people.map((p) => ('empty' in p ? 'empty' + p.seat : p.seat)).join(',')
+  useLayoutEffect(() => {
+    const matrix = ref.current!
+    const tiles = Array.from(matrix.children) as HTMLElement[]
+    const place = (transition: boolean) => {
+      const width = matrix.clientWidth,
+        height = matrix.clientHeight
+      if (!width || !height) return
+      const gap = parseFloat(getComputedStyle(matrix).columnGap) || 0
+      const layout = arrange(tiles.length, width, height, gap, standard, spotlight)
+      const old = tiles.map((el) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight])
+      tiles.forEach((el, i) => {
+        const { left, top, width: w, height: h } = layout[i]
+        const [x, y, pw, ph] = old[i]
+        const moved =
+          Math.abs(left - x) > 1 || Math.abs(top - y) > 1 || Math.abs(pw - w) > 1 || Math.abs(ph - h) > 1
+        if (moved) cancelSlide(el)
+        const ready = !!el.style.width
+        Object.assign(el.style, {
+          left: left + 'px',
+          top: top + 'px',
+          width: w + 'px',
+          height: h + 'px',
+        })
+        if (ready && moved && transition && animate && pw && ph && el.animate) {
+          el.animate(
+            [
+              {
+                transform:
+                  'translate(' +
+                  (x - left) +
+                  'px,' +
+                  (y - top) +
+                  'px) scale(' +
+                  pw / w +
+                  ',' +
+                  ph / h +
+                  ')',
+              },
+              { transform: 'none' },
+            ],
+            { id: 'seat-shift', duration: 620, easing: 'cubic-bezier(.28,.64,.24,1)' },
+          )
+        }
+      })
+    }
+    place(true)
+    const ob = new ResizeObserver(() => place(false))
+    ob.observe(matrix)
+    return () => ob.disconnect()
+  }, [order, standard, spotlight, animate])
+  return (
+    <div ref={ref} className={'matrix placed' + (standard ? ' uniform' : ' flexible')}>
+      {people.map((p) => render(p))}
+    </div>
+  )
+}
+function cancelSlide(el: HTMLElement) {
+  for (const a of el.getAnimations()) if (a.id === 'seat-shift') a.cancel()
+}
 export function Grid({
+  lite = false,
   v,
   room,
   bubbles,
@@ -740,19 +750,19 @@ export function Grid({
 }: {
   v: View
   room?: Room
+  lite?: boolean
   bubbles: Record<number, ReactionData>
   toggle: Toggle
   act: Act
   who: number
   choose: (seat: number) => void
 }) {
-  // A focus change may move a player to a different matrix. Find the new
-  // element after the layout transition, without restarting on socket ticks.
+  // Resolve departures against the settled roster, without replaying on socket ticks.
   const stage = useRef<HTMLDivElement>(null)
   const previous = useRef(v.players)
   const departures = useRef(new Map<number, string>())
-  const reduceMotion = useReducedMotion()
-  const effects = v.settings.effects && !reduceMotion && !inDiscussion(v) && v.phase !== 'LOBBY'
+  const revealCheck = useCardFX(v, stage, !lite && v.settings.effects)
+  const effects = !lite && v.settings.effects && !inDiscussion(v) && v.phase !== 'LOBBY'
   const arrangement = v.players.map((p) => p.seat + (alive(p) ? '+' : '-')).join()
   useLayoutEffect(() => {
     const old = previous.current
@@ -797,16 +807,12 @@ export function Grid({
       /* keep private marks in memory */
     }
   }
-  function tile(p: Slot, span: number) {
+  function tile(p: Slot) {
     const drag = hover?.from === p.seat ? 'drag-source' : hover?.to === p.seat ? 'drag-over' : ''
     if ('empty' in p)
       return (
-        <div
-          key={'empty' + p.seat}
-          data-seat={p.seat}
-          className={'tile vacant ' + drag}
-          style={{ gridColumn: 'span ' + span }}
-        >
+        <div key={'empty' + p.seat} data-seat={p.seat} className={'tile vacant ' + drag}>
+          <Brass />
           <span>№{p.seat}</span>
           <small>Вільне місце</small>
           {v.user === 'host' && v.settings.seats > 4 && (
@@ -825,7 +831,8 @@ export function Grid({
     return (
       <Tile
         key={p.seat}
-        {...{ v, p, room, edit, span, toggle, act, who, drag }}
+        lite={lite}
+        {...{ v, p, room, edit, toggle, act, who, drag }}
         bubble={bubbles[p.seat]}
         mark={notes[p.mediaSeat ?? p.seat]}
         markRole={() => openMark(p.seat)}
@@ -842,84 +849,83 @@ export function Grid({
           v.players.find((p) => !p.seat)!,
         ]
       : v.players
-  // A quarter of the area, not a narrow full-height strip. Distribute
-  // the other cameras over two half rows and two full rows.
-  const large = focus.length === 1 && people.length >= 9
   const others = people.filter((p) => !focus.includes(p.seat))
-  const upper = Math.round(others.length / 3)
-  const lower = others.length - upper
-  const rows = [Math.floor(upper / 2), Math.ceil(upper / 2), Math.floor(lower / 2), Math.ceil(lower / 2)]
-  const spans = rows.flatMap((count, i) => Array(count).fill((i < 2 ? 30 : 60) / count))
-  const [wideScreen, resize] = useState(
-    () => matchMedia('(min-width: 901px) and (orientation: landscape)').matches,
-  )
-  useEffect(() => {
-    const query = matchMedia('(min-width: 901px) and (orientation: landscape)')
-    const update = () => resize(query.matches)
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
-  }, [])
-  const packed = large && (wideScreen || v.user === 'broadcast')
+  const packed = v.user !== 'host' && focus.length === 1 && others.length + 1 === people.length
+  const ordered = packed ? [people.find((p) => p.seat === focus[0])!, ...others] : people
   useLayoutEffect(() => {
     if (!effects || !departures.current.size) return
-    let timer: number
     const show = () => {
       for (const [seat, label] of departures.current) {
         const exit = stage.current?.querySelector('[data-seat="' + seat + '"] :is(.farewell, .on-air)')
         exit?.setAttribute('data-departing', label)
+        if (exit?.parentElement) {
+          const cause = exit.getAttribute('data-cause')
+          if (cause === 'ELIMINATED_VOTE' || cause === 'ELIMINATED_NIGHT')
+            playEffect(exit.parentElement, cause === 'ELIMINATED_VOTE' ? 'seal' : 'loss')
+        }
       }
       departures.current.clear()
     }
-    const schedule = () => {
-      clearTimeout(timer)
-      timer = window.setTimeout(show, cameraMs + 120)
-    }
-    const resize = new ResizeObserver(schedule)
-    if (stage.current) resize.observe(stage.current)
-    schedule()
-    return () => {
-      clearTimeout(timer)
-      resize.disconnect()
-    }
+    if (stage.current) return afterLayout(stage.current, show, 810)
   }, [arrangement, v.phase, v.speaker, packed, effects])
   if (v.user === 'broadcast' && v.settings.obsNight && v.meeting && v.actors.length)
     return <Introduction key={v.phase} v={v} tile={tile} />
   return (
     <>
+      {revealCheck && v.phase === 'CHECK' && v.inspection && <CheckReveal v={v} />}
+      {v.user === 'play' && v.blocked && v.blockedActors.includes(v.me) && (
+        <div key={v.phase} ref={settleOverlay} className="blocked-veil" role="status" data-private>
+          <div className="block-art">
+            <Art role="escort" v={v} seat={0} />
+            <Ban />
+          </div>
+          <strong>Хід заблоковано</strong>
+          <span>Спокусниця · ніч {v.nightNumber || v.day}</span>
+        </div>
+      )}
       {markAt > 0 && selected && !knownRole(v, selected) && canAnnotate(v) && (
         <MarkPicker v={v} seat={markAt} mark={notes[id]} save={markRole} close={() => openMark(0)} />
       )}
-      <div
-        ref={stage}
-        {...gestures}
-        className={
-          'stage ' + (focus.length ? 'focus' : '') + (large ? ' large' : '') + (packed ? ' packed' : '')
-        }
-      >
-        {packed ? (
-          <div className="matrix">
-            {tile(
-              people.find((p) => p.seat === focus[0])!,
-              30,
-            )}
-            {others.map((p, i) => tile(p, spans[i]))}
-          </div>
-        ) : (
-          <>
-            {focus.length > 0 && (
-              <Matrix people={v.players.filter((p) => focus.includes(p.seat))} render={tile} />
-            )}
-            <Matrix
-              people={others}
-              render={tile}
-              standard={!focus.length && v.settings.cardLayout === 'standard'}
-            />
-          </>
-        )}
+      <div ref={stage} {...gestures} className={'stage table-grid' + (packed ? ' focus packed' : '')}>
+        <Matrix
+          people={ordered}
+          render={tile}
+          spotlight={packed}
+          standard={v.settings.cardLayout === 'standard'}
+          animate={effects}
+        />
       </div>
     </>
   )
 }
+// Never consult the actual target's role here. The sheriff learns only the faction.
+function CheckReveal({ v }: { v: View }) {
+  const x = v.inspection!
+  const role =
+    x.result === 'Мафія'
+      ? 'mafia'
+      : x.result === 'Шериф'
+        ? 'sheriff'
+        : x.result === 'Маніяк'
+          ? 'maniac'
+          : undefined
+  return (
+    <section role="status" className="inspection check-reveal" data-private data-role={role}>
+      <span>
+        {phases[x.phase]} · №{x.target}
+      </span>
+      {role ? (
+        <Art v={v} role={role} seat={x.target} />
+      ) : (
+        <div className="unknown-card">
+          <CircleHelp />
+        </div>
+      )}
+      <strong>{x.result}</strong>
+    </section>
+  )
+}
+
 function Portrait({ v, seat, role }: { v: View; seat?: number; role: Role }) {
   return (
     <article className="role-portrait" data-role={role} data-private>
@@ -956,7 +962,7 @@ export function DealReveal({ v, now }: { v: View; now: number }) {
   )
 }
 
-function Introduction({ v, tile }: { v: View; tile: (person: Slot, span: number) => ReactNode }) {
+function Introduction({ v, tile }: { v: View; tile: (person: Slot) => ReactNode }) {
   const team = v.phase === 'MAFIA'
   const players = v.players.filter((p) => v.actors.includes(p.seat))
   const player = players[0]
@@ -970,11 +976,11 @@ function Introduction({ v, tile }: { v: View; tile: (person: Slot, span: number)
         </>
       ) : (
         <>
-          {tile(player, 1)}
+          <Matrix people={[player]} render={tile} />
           {player.role && <Portrait v={v} seat={player.seat} role={player.role} />}
         </>
       )}
-      {tile(host, 1)}
+      <Matrix people={[host]} render={tile} />
     </div>
   )
 }

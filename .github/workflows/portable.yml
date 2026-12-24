@@ -58,6 +58,7 @@ jobs:
           node tests/duplex.mjs
           node tests/lobby.mjs
           node tests/links.mjs
+          node tests/noir.mjs
           MAFIA_BIN_DIR="$RUNNER_TEMP/MafiaHost/bin" node tests/recovery.mjs
           MAFIA_BIN_DIR="$RUNNER_TEMP/MafiaHost/bin" node tests/handoff.mjs
           node tests/browser.mjs

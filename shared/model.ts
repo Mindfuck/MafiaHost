@@ -193,7 +193,7 @@ export function preset(i = 0) {
     preset: i,
     quality: 'balance' as Quality,
     obsOnly1080: true,
-    cardLayout: 'auto' as 'auto' | 'standard',
+    cardLayout: 'standard' as 'auto' | 'standard',
     obsBar: 'large' as keyof typeof barSizes,
     obsHeight: 1080 as keyof typeof scenes,
     voteSeconds: 5,

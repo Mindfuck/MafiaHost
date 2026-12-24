@@ -185,13 +185,7 @@ function Updates({ lock }: { lock: (v: boolean) => void }) {
   )
 }
 
-const steps = ['Система', 'Налаштування гри', 'Посилання', 'Перед ефіром']
-const checklist = [
-  'Гості бачать і чують ведучого',
-  'Камери й мікрофони перевірено',
-  'OBS показує сцену без пульта',
-  'Музика тихіша за голоси',
-]
+const steps = ['Система', 'Налаштування гри', 'Посилання']
 function Help({
   port,
   height,
@@ -289,7 +283,6 @@ export default function Setup() {
     [dialog, show] = useState(''),
     [links, link] = useState<Links>(),
     [copied, copy] = useState(''),
-    [done, mark] = useState<number[]>([]),
     [turn, test] = useState(''),
     [turnOK, setTurnOK] = useState(false),
     [started, begin] = useState(Date.now()),
@@ -371,7 +364,7 @@ export default function Setup() {
         link(await api('create', { ...s, restore }))
         go(2)
       })
-    else if (step === 3 && links) location.href = links.host
+    else if (step === 2 && links) location.href = links.host
     else go(step + 1)
   }
   function navigate(i: number) {
@@ -497,6 +490,10 @@ export default function Setup() {
         {step === 0 && (
           <>
             {h && <Updates lock={lock} />}
+            <a className="noir-sample" href="/setup?preview=noir" target="_blank" rel="noreferrer">
+              <strong>Перегляд анімацій</strong>
+              <small>Спробувати без камери та гравців ↗</small>
+            </a>
             <section className="box diagnostic">
               <div className="row between title">
                 <h2>Стан системи</h2>
@@ -1022,21 +1019,6 @@ export default function Setup() {
             </p>
           </section>
         )}
-        {step === 3 && (
-          <section className="box pad">
-            <h2>Чекліст перед ефіром</h2>
-            {checklist.map((q, i) => (
-              <label key={q} className="row service">
-                <input
-                  type="checkbox"
-                  checked={done.includes(i)}
-                  onChange={() => mark(done.includes(i) ? done.filter((n) => n !== i) : [...done, i])}
-                />
-                {q}
-              </label>
-            ))}
-          </section>
-        )}
         {err && <p className="alert">{err}</p>}
         <footer className="row between">
           {step ? (
@@ -1055,7 +1037,7 @@ export default function Setup() {
             disabled={busy || !h || (step === 0 && !ready) || (step === 1 && !valid)}
             onClick={next}
           >
-            {['Далі', 'Створити кімнату', 'Далі', 'Перейти в пульт ведучого'][step]}
+            {['Далі', 'Створити кімнату', 'Перейти в пульт ведучого'][step]}
             <ArrowRight />
           </button>
         </footer>

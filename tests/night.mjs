@@ -104,17 +104,37 @@ try {
   await host.locator('.phase').getByText('Місто засинає').waitFor()
   assert.equal(await host.locator('.active-turn,.options').count(), 0)
   await host.getByText('Почати знайомство', { exact: true }).click()
-  await host.getByText(/Далі → Знайомство з мафією/).click()
   await host.getByText(/Далі → Знайомство з шерифом/).click()
   await host.getByText('Почати нічні ходи').click()
   await host.locator('[data-seat="1"].active-turn').waitFor()
   await host.waitForFunction(() => document.querySelector('[data-seat="1"] video')?.videoWidth > 0)
   assert.ok(await tile(1).evaluate((el) => getComputedStyle(el).cursor === 'pointer'))
+  const coords = () =>
+    host
+      .locator('.stage .tile')
+      .evaluateAll((tiles) =>
+        tiles.map((t) => [t.offsetTop, t.offsetLeft, t.offsetWidth, t.offsetHeight]),
+      )
+  const before = await coords()
   await tile(1).click()
   await host.locator('[data-seat="1"].proposed').waitFor()
   await tile(3).click()
   await guest.locator('[data-seat="3"].proposed').waitFor()
   await guest.locator('[data-seat="3"] .visits [data-action="MAFIA"][data-state="proposal"]').waitFor()
+  await host.locator('.night-trace span').filter({ hasText: '№1 → №3' }).waitFor()
+  assert.equal(await host.locator('.night-trace span').count(), 1)
+  assert.deepEqual(await coords(), before)
+  await host.evaluate(() => {
+    window.effects = []
+    new MutationObserver((records) =>
+      records.forEach((r) =>
+        r.addedNodes.forEach((el) => {
+          if (el.nodeName === 'CANVAS' && el.dataset.effect)
+            window.effects.push([el.dataset.effect, r.target.dataset.seat])
+        }),
+      ),
+    ).observe(document.querySelector('.stage'), { subtree: true, childList: true })
+  })
   const next = host.getByText(/Підтвердити вибір і завершити хід/)
   assert.ok(await next.isDisabled())
   await guest.locator('[data-seat="3"].proposed.can-pick').tap()
@@ -129,6 +149,7 @@ try {
   await next.click()
   await host.getByText('Перейти до ходу дона').waitFor()
   assert.equal(await guest.locator('.can-pick').count(), 0)
+  await host.waitForFunction(() => window.effects.some(([effect]) => effect === 'shot'))
   await host.getByText('Перейти до ходу дона').click()
   await guest.locator('.phase').getByText('Перевірка Дона').waitFor()
   await tile(3).locator('.visits [data-state="confirmed"]').waitFor()
@@ -138,7 +159,12 @@ try {
   await guest.locator('[data-seat="2"].can-pick').tap()
   await host.locator('[data-seat="2"].targeted').waitFor()
   await next.click()
+  await guest.locator('[data-seat="2"] canvas[data-effect=don]').waitFor()
+  assert.equal(await guest.locator('.check-reveal').count(), 0)
   await guest.locator('.inspection strong').filter({ hasText: 'Шериф' }).waitFor()
+  assert.equal(await guest.locator('.table-fx').count(), 0)
+  assert.equal(await guest.locator('.check-reveal[data-role=sheriff] .art').count(), 1)
+  assert.equal(await host.locator('.check-reveal').count(), 0)
   await host.locator('.inspection strong').filter({ hasText: 'Шериф' }).waitFor()
   await guest.locator('[data-seat="2"] .known-role .lucide-eye').waitFor()
   assert.equal(await guest.locator('[data-seat="2"] .my-mark').count(), 0)
@@ -146,12 +172,16 @@ try {
   await shot(guest, 'inspection-phone')
   await shot(host, 'inspection')
   await host.getByText('Перейти до ходу шерифа').click()
+  assert.deepEqual(await host.evaluate(() => window.effects), [
+    ['shot', '3'],
+    ['don', '2'],
+  ])
   await host.getByTitle('Відкрити лог гри').click()
   await host.locator('.game-log').getByText('Перевірка №1 → №2 · Шериф', { exact: true }).waitFor()
   await shot(host, 'host-log')
   await host.getByRole('button', { name: 'Закрити', exact: true }).click()
   await guest.locator('.phase').getByText('Перевірка шерифа').waitFor()
-  await guest.locator('[data-seat="2"] .visits').getByText(/Шериф/).waitFor()
+  await guest.locator('[data-seat="2"] .visits [title*="Шериф"] .lucide-eye').waitFor()
   assert.equal(await guest.locator('.inspection').count(), 0)
   const roleColor = (role) =>
     host
@@ -166,6 +196,23 @@ try {
   await tile(1).locator('.turn-tag[title="Пропозиція"]').waitFor()
   const sheriff = tile(1).locator('.visits [data-action=SHERIFF]')
   assert.equal(await sheriff.evaluate((el) => getComputedStyle(el).color), await roleColor('sheriff'))
+  await host.locator('.confirm-pick').click()
+  const primary = host.locator('.controls .primary:enabled')
+  const colors = () =>
+    primary.evaluate((button) => {
+      const { backgroundImage, backgroundColor, color } = getComputedStyle(button)
+      return [backgroundImage, backgroundColor, color]
+    })
+  for (const theme of ['noir', 'lebiga', 'deco', 'midnight', 'newyear', 'halloween']) {
+    await host.getByTitle('Налаштування').click()
+    await host.getByLabel('Тема', { exact: true }).selectOption(theme)
+    await host.locator('.table[data-theme="' + theme + '"]').waitFor()
+    await host.getByRole('button', { name: 'Закрити', exact: true }).click()
+    await host.mouse.move(0, 0)
+    const rest = await colors()
+    await primary.hover()
+    assert.deepEqual(await colors(), rest, theme)
+  }
   assert.deepEqual(errors, [])
   console.log(
     'Night proposal, touch selection, private check, result on card and host-controlled transition OK',

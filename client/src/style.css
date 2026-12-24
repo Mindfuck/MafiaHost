@@ -708,9 +708,6 @@ time {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
-.stage.focus {
-  grid-template-columns: 62% minmax(0, 1fr);
-}
 .tile {
   position: relative;
   isolation: isolate;
@@ -1253,10 +1250,6 @@ time {
   .table button[title]:has(> svg:only-child),
   .table .button {
     width: 34px;
-  }
-  .stage.focus {
-    grid-template-columns: 1fr;
-    grid-template-rows: 55% minmax(0, 1fr);
   }
   .topline,
   .caption {
@@ -2206,9 +2199,6 @@ button.off:hover:enabled {
   min-height: 0;
   grid-template-rows: minmax(0, 1fr);
 }
-.scene-content .obs .stage.focus {
-  grid-template-columns: minmax(0, 62fr) minmax(0, 38fr);
-}
 .scene-content .obs .stage,
 .scene-content .obs .matrix {
   gap: 9px;
@@ -2747,7 +2737,6 @@ button.off:hover:enabled {
   border-radius: 10px;
   background: #2a201d;
 }
-.obs .inspection,
 .obs .decision-flash {
   position: absolute;
   z-index: 7;
@@ -2758,9 +2747,6 @@ button.off:hover:enabled {
   width: max-content;
   max-width: 90%;
   font-size: 32px;
-}
-.obs .inspection.animate {
-  animation: phase-in 3.6s both;
 }
 .inspection strong {
   font: 600 clamp(19px, 3.5vw, 34px) Oswald;
@@ -2950,15 +2936,6 @@ button.off:hover:enabled {
   }
   .table .controls {
     gap: 4px;
-  }
-  .table .stage.focus {
-    grid-template-rows: minmax(0, 4fr) minmax(0, 6fr);
-  }
-  .table:not(.obs) .stage:has(.tile:nth-child(n + 10)) {
-    min-height: 385px;
-  }
-  .table:not(.obs) .stage.focus:has(.tile:nth-child(n + 8)) {
-    min-height: 510px;
   }
   .table .proposal {
     font-size: 13px;
@@ -3195,30 +3172,6 @@ button.off:hover:enabled {
     gap: 3px;
     font-size: 12px;
   }
-}
-
-/* Quarter-area focus with no empty cells below the speaker. */
-.table .stage.focus.large:not(.packed) {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) minmax(0, 3fr);
-}
-.table .stage.focus.packed {
-  grid-template-columns: minmax(0, 1fr);
-}
-.table .stage.focus.packed .matrix {
-  grid-template-columns: repeat(60, minmax(0, 1fr));
-  grid-template-rows: repeat(4, minmax(0, 1fr));
-  gap: 0;
-  margin: -4px;
-}
-.stage.packed .tile {
-  margin: 4px;
-}
-.stage.packed .speaker {
-  grid-row: span 2;
-}
-.stage.large .speaker:not(.identity) {
-  --mark: #ffdc92;
 }
 
 /* Keep the number, exit reason and caption in separate bands. */
@@ -4671,17 +4624,6 @@ button.off:hover:enabled {
   color: #ff9b99;
 }
 
-.matrix.uniform {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: center;
-  justify-content: center;
-}
-.matrix.uniform > .tile {
-  flex: none;
-  width: var(--card-w, 0px);
-  height: var(--card-h, 0px);
-}
 .game-links > button {
   height: auto;
   white-space: normal;

@@ -131,7 +131,6 @@ try {
   await panel.locator('.phase').getByText('Місто засинає').waitFor()
   assert.equal(await panel.locator('.active-turn,.options').count(), 0)
   await panel.getByText('Почати знайомство', { exact: true }).click()
-  await panel.getByText(/Далі → Знайомство з мафією/).click()
   await panel.getByText(/Далі → Знайомство з шерифом/).click()
   await panel.getByText('Почати день').click()
   await guest.locator('.morning-report').getByText('Ніч минула без втрат').waitFor()

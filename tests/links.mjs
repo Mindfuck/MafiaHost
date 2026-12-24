@@ -9,7 +9,7 @@ const links = await (
   await fetch(base + '/api/create', {
     headers,
     method: 'POST',
-    body: JSON.stringify({ ...settings, seats: 11, cardLayout: 'standard' }),
+    body: JSON.stringify({ ...settings, seats: 11, effects: true, cardLayout: 'standard' }),
   })
 ).json()
 const browser = await chromium.launch({
@@ -106,6 +106,10 @@ try {
   await host.getByTitle('Налаштування').click()
   assert.equal(await guest.getAttribute('href'), latest)
   assert.equal(current, host.url())
+  await host.getByLabel('Анімації на цьому пристрої').uncheck()
+  await host.locator('.table[data-lite]').waitFor()
+  assert.equal(await player.locator('.table[data-lite]').count(), 0)
+  assert.equal(await obs.locator('.table[data-lite]').count(), 0)
   await host.getByLabel('Картки за загальним столом').selectOption('auto')
   await player.locator('.matrix:not(.uniform)').waitFor()
   await obs.locator('.matrix:not(.uniform)').waitFor()

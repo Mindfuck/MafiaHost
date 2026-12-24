@@ -454,10 +454,16 @@ function following(g: Game) {
   // In an older saved night, the mafia may already have acted before the escort.
   if (g.meeting === undefined && phase === 'MAFIA' && actors(g, 'ESCORT').length && !g.night.ESCORT)
     return 'ESCORT'
+  // A lone Don has already met the host. Keep the collective turn on action nights.
   const order = g.meeting ? meetingOrder : nightTurns
   return order
     .slice(order.indexOf(phase) + 1)
-    .find((p) => phaseSeats(g, p).length && !(phase === 'ESCORT' && p === 'MAFIA' && g.night.MAFIA))
+    .find(
+      (p) =>
+        phaseSeats(g, p).length &&
+        !(g.meeting && p === 'MAFIA' && !g.players.some((x) => alive(x) && x.role === 'mafia')) &&
+        !(phase === 'ESCORT' && p === 'MAFIA' && g.night.MAFIA),
+    )
 }
 function nextIssue(g: Game, s: Settings) {
   const eligible = tieChoices(g)

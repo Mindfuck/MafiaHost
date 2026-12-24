@@ -243,7 +243,7 @@ try {
       }
       const mafia = phase.endsWith('мафією')
       if (mafia) {
-        const team = obs.locator('.introduction .matrix')
+        const team = obs.locator('.introduction .matrix').first()
         const seats = await team
           .locator('.active-turn[data-role=mafia]')
           .evaluateAll((els) => els.map((el) => el.dataset.seat))

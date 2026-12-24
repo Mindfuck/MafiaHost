@@ -1,5 +1,6 @@
+import { Club, useLite } from './Noir'
 import { Select } from './Select'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import {
   Check,
@@ -73,7 +74,7 @@ import {
 import { BroadcastViewport, SceneSettings, SeasonTrim } from './Scene'
 import { rules } from './rules'
 import { BallotHistory, LiveVotes } from './Ballots'
-import { Composition, SwapRoles, Announcement, Finale } from './GameUI'
+import { Composition, SwapRoles, Announcement, HostInspection, Finale } from './GameUI'
 import { useOutputDevice } from './output'
 import { useKeepAwake } from './connection'
 import { Brand, Modal } from './main'
@@ -105,21 +106,44 @@ const stepNames = {
   clear: 'Скинуто',
 }
 function NightTrace({ v }: { v: View }) {
-  const steps = v.nightSteps
-  if (!steps?.length) return null
+  const step = v.nightSteps?.at(-1)
+  if (!step || v.turnDone || !nightTurns.includes(v.phase)) return null
   return (
     <div className="night-trace" data-private aria-label="Перебіг ходу">
-      {steps
-        .slice(-6)
-        .reverse()
-        .map((step, i) => (
-          <span key={i}>
-            {stepNames[step.kind]} · №{step.actor}
-            {step.target !== undefined && ' → ' + targetLabel(v, step.target)}
-          </span>
-        ))}
+      <span>
+        {stepNames[step.kind]} · №{step.actor}
+        {step.target !== undefined && ' → ' + targetLabel(v, step.target)}
+      </span>
     </div>
   )
+}
+
+// Reserve the control area once per turn. A warning, a new proposal, or a
+// wrapped button must not reflow the camera wall. Re-measure on real resizes.
+function useCommands(phase?: string, speaker?: number) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const panel = ref.current
+    if (!panel) return
+    const content = panel.firstElementChild as HTMLElement
+    function measure() {
+      if (!panel) return
+      panel.style.height = Math.ceil(content.getBoundingClientRect().height) + 'px'
+      panel.scrollTop = panel.scrollHeight
+    }
+    measure()
+    const ob = new ResizeObserver(measure)
+    ob.observe(panel.parentElement!)
+    const keepEnd = new ResizeObserver(() => {
+      panel.scrollTop = panel.scrollHeight
+    })
+    keepEnd.observe(content)
+    return () => {
+      ob.disconnect()
+      keepEnd.disconnect()
+    }
+  }, [phase, speaker])
+  return ref
 }
 function Choice({
   v,
@@ -165,10 +189,6 @@ function Choice({
   const proposed = v.pending[v.me]
   const pending = nomination ? undefined : v.pending[actor]
   const selection = nomination ? v.nominated : (pending ?? v.actions[actor])
-  const previous =
-    pending !== undefined && v.actions[actor] !== undefined && pending !== v.actions[actor] ? (
-      <small data-private>Попередній вибір · {label(v.actions[actor])}</small>
-    ) : null
   const showAgreement = !day && !nomination && v.phase === 'MAFIA' && v.actors.length > 1
   const overview = (
     <div className="decision-list" data-private>
@@ -185,7 +205,7 @@ function Choice({
         {showAgreement && overview}
         {proposed !== undefined ? (
           <div className="row wrapline proposal" data-private>
-            Ведучий пропонує · {label(proposed)} {previous}
+            Ведучий пропонує · {label(proposed)}
             <button onClick={() => act('accept', { target: proposed })}>Підтвердити</button>
             <button onClick={() => act('cancel', { target: proposed })}>Скасувати</button>
           </div>
@@ -227,7 +247,7 @@ function Choice({
             ))}
           </Select>
         )}
-        {previous}
+
         {targets.map((n) => (
           <button
             key={n}
@@ -651,11 +671,21 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const [owner, setOwner] = useState(false)
   const [handoff, setHandoff] = useState<'delegated' | 'revoked'>()
   const [departure, departed] = useState<'left' | 'kicked'>()
-  const [v, set] = useState<View>(),
+  const [snapshot, set] = useState<View>(),
     [ticket, grant] = useState(''),
     [ice, turn] = useState<RTCIceServer>(),
     [error, warn] = useState(''),
     [lost, status] = useState(false)
+  const graphics = useLite(snapshot?.settings.effects, 'mafia-lite-' + user)
+  const animate = !graphics.simplified
+  const v = useMemo(
+    () =>
+      snapshot && snapshot.settings.effects !== animate
+        ? { ...snapshot, settings: { ...snapshot.settings, effects: animate } }
+        : snapshot,
+    [snapshot, animate],
+  )
+  const commands = useCommands(v?.phase, v?.speaker)
   // A join acknowledgement can save the token before the first state arrives.
   // Keep the preview tracks alive throughout that gap, even across renders.
   const [returning, setReturning] = useState(
@@ -1279,10 +1309,13 @@ export default function Table({ id, user }: { id: string; user: User }) {
   const table = (
     <div
       data-bar={obs ? settings.obsBar : undefined}
-      data-theme={v.settings.theme}
+      data-theme={settings.theme}
+      data-lite={graphics.simplified || !settings.effects || undefined}
+      data-club-night={night || undefined}
       className={'table ' + (obs ? 'obs ' : '') + (night ? 'night' : '')}
       style={{ '--accent': settings.accent } as CSSProperties}
     >
+      <Club />
       {me?.role && (
         <div className="role-scene">
           <Art role={me.role} v={v} seat={me.seat} />
@@ -1442,7 +1475,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
             : 'Єдиний підозрюваний. Після рішення ведучого гравець отримає прощальну промову.'}
         </div>
       )}
-      {host && <NightTrace v={v} />}
+
       <LiveVotes
         key={[v.phase, v.speaker, v.outcome?.ballot, v.outcome?.message].join('/')}
         v={v}
@@ -1455,6 +1488,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
       ) : (
         <Grid
           key={v.resetAt}
+          lite={graphics.simplified}
           {...{ v, room, bubbles, act, who }}
           toggle={(type, seat, value) => act(type, { seat, value })}
           choose={(n) => {
@@ -1465,361 +1499,381 @@ export default function Table({ id, user }: { id: string; user: User }) {
       )}
       {!obs && (
         <>
-          {final && !discussion && !host && <small>Гру завершено. Ведучий відкриє обговорення.</small>}
-          {discussion && (
-            <div className="row between final-line">
-              <strong>{v.winner}</strong>
-              {v.mvp ? (
-                <strong className="mvp-winner" data-private>
-                  <Trophy /> MVP · №{v.mvp} · {v.players.find((p) => p.seat === v.mvp)?.name}
-                </strong>
-              ) : (
-                v.mvpBallot && (
-                  <button
-                    className="vote-mvp"
-                    onClick={() => show('mvp')}
-                    aria-pressed={!!v.mvpBallot.voted}
-                  >
-                    <Trophy />
-                    {v.mvpBallot.voted
-                      ? 'MVP'
-                      : v.mvpBallot.round > 1
-                        ? 'Переголосувати за MVP'
-                        : 'Голосувати за MVP'}{' '}
-                    · {v.mvpBallot.cast}/{v.mvpBallot.total}
-                  </button>
-                )
+          <div className="commands" ref={commands}>
+            <div className="command-content">
+              {final && !discussion && !host && (
+                <small>Гру завершено. Ведучий відкриє обговорення.</small>
               )}
-              {host && (
-                <button
-                  className="obs-stats-toggle"
-                  aria-pressed={!!v.obsStats}
-                  title="Статистика на екрані OBS"
-                  onClick={() => act('obsStats', { value: !v.obsStats })}
-                >
-                  <ChartColumn />
-                  <span>{v.obsStats ? 'Сховати статистику в OBS' : 'Показати статистику в OBS'}</span>
-                </button>
-              )}
-              {host && (
-                <button className="primary" onClick={() => show('newGame')}>
-                  <RotateCcw />
-                  Нова гра
-                </button>
-              )}
-              <button onClick={() => showSummary(!summary)}>
-                {summary ? 'Показати стіл' : 'Підсумки гри'}
-              </button>
-            </div>
-          )}
-          {host && v.phase === 'DEAL' && <Deal v={v} act={act} />}
-          {v.phase === 'DEAL' && !host && !me?.role && (
-            <small>Ведучий готує карти. Вашу ввімкнену камеру бачить ведучий.</small>
-          )}
-          {v.phase === 'DEAL' && me?.role && <small>Вашу ввімкнену камеру бачить ведучий.</small>}
-          {v.phase === 'DEAL' && me?.role && (
-            <div className="deal">
-              <Art seat={me.seat} role={me.role} v={v} />
-              <h2>{roles[me.role]}</h2>
-            </div>
-          )}
-          {reduced && (
-            <small role="status">Для стабільного зв’язку якість відео тимчасово знижено</small>
-          )}
-          {outputError && !checking && <small role="alert">{outputError}</small>}
-          {v.saveError && (
-            <small role="alert">
-              Партія не збереглася. Перевірте вільне місце й права запису до теки даних.
-            </small>
-          )}
-          {inputs.failed && devices.deep && (
-            <small>Замість DeepFilterNet3 працює обробка браузера.</small>
-          )}
-          {!checking &&
-            (lost || error || msg || deviceError || v.mediaError || blocked || diagnosis) && (
-              <div className="row toast">
-                {lost
-                  ? diagnosis || 'Перепідключення… Перевірте мережу й адресу кімнати.'
-                  : error ||
-                    diagnosis ||
-                    msg ||
-                    deviceError ||
-                    (v.mediaError ? 'Немає зв’язку з LiveKit' : 'Браузер призупинив відтворення')}
-                {(msg || lost || v.mediaError) && (
-                  <>
-                    <button onClick={() => void diagnose()}>Відновити</button>
-                    <button onClick={() => location.reload()}>Оновити сторінку</button>
-                  </>
-                )}
-                {deviceError && <button onClick={checkDevices}>Перевірити</button>}
-                {blocked && <button onClick={resume}>Відтворити</button>}
-              </div>
-            )}
-          {!final && v.phase !== 'CHECK' && me?.seat !== 0 && v.intel.length > 0 && (
-            <small data-private>{v.intel.at(-1)}</small>
-          )}
-          {me?.seat === v.streamer && (
-            <small className="warn">
-              Ви стрімер. Ваші ввімкнені камера й мікрофон доступні в OBS у всіх фазах, навіть уночі та
-              після вибуття.
-            </small>
-          )}
-          {me && (!me.mic || me.hidden) && (
-            <small className="warn" id="mic-restriction" role="status">
-              {(me.muted || me.hidden) && (
-                <>
-                  Ведучий вимкнув{' '}
-                  {[me.muted && 'мікрофон', me.hidden && 'камеру'].filter(Boolean).join(' і ')}.{' '}
-                </>
-              )}
-              {!me.muted && !me.mic && 'Мікрофон вимкнено за правилами гри. '}
-              {!me.mic && v.publishing?.mic && 'Кнопка мікрофона керує лише звуком в OBS. '}
-              {me.hidden && v.publishing?.camera && 'Ваша ввімкнена камера доступна в OBS.'}
-            </small>
-          )}
-          {host && v.blockedActors.length > 0 && (
-            <small className="warn" data-private>
-              Спокусниця заблокувала дію №{v.blockedActors.join(', №')}.
-              {!v.actors.length && ' Можна перейти далі.'}
-            </small>
-          )}
-          {v.blocked && (
-            <small className="warn" data-private>
-              Спокусниця заблокувала вашу дію цієї ночі.
-            </small>
-          )}
-          {v.phase === 'BEFORE_DEFENSE' && (
-            <div className="decision-list">
-              {v.nominees.length === 1
-                ? 'Єдиний підозрюваний · №' + v.nominees[0] + ' · Без самозахисту й голосування'
-                : v.nominees.length
-                  ? 'Порядок самозахисту · №' + v.nominees.join(' → №')
-                  : 'Підозрюваних немає'}
-            </div>
-          )}
-          {host && v.nightSummary && (
-            <div className="decision-list" data-private>
-              {v.nightSummary.map((item) => (
-                <span key={item}>{item}</span>
-              ))}
-            </div>
-          )}
-          {host && v.meeting && (
-            <small className="meeting-guide">
-              {phaseLabel(v)} · {v.actors.map((n) => '№' + n).join(', ')}. Без вибору цілі.
-            </small>
-          )}
-          {host && v.nextIssue && <small className="warn next-hint">{v.nextIssue}</small>}
-          {host && !!v.reminder && !v.nominated && !v.passed && (
-            <small className="warn">
-              Запит надіслано №{v.speaker}.{' '}
-              {first
-                ? 'Очікуємо на обов’язковий вибір.'
-                : 'Можна дочекатися відповіді або перейти далі.'}
-            </small>
-          )}
-          {host && v.passed && <small>№{v.speaker} нікого не виставляє.</small>}
-          {prompt && v.speaker === v.me && me && alive(me) && (
-            <div className="nomination-reminder row wrapline" role="status">
-              <strong>
-                {first
-                  ? 'Перед завершенням промови виставте гравця.'
-                  : 'Бажаєте когось виставити перед передачею слова?'}
-              </strong>
-              {!first && <button onClick={() => act('passNomination')}>Не виставляти</button>}
-            </div>
-          )}
-          {!prompt && first && v.me === v.speaker && (
-            <small className="warn">Виставте іншого гравця на голосування.</small>
-          )}
-          <Choice v={v} act={act} actor={who} select={select} />
-          <div className="row controls">
-            <button
-              title="Мікрофон"
-              aria-pressed={myMic}
-              className={myMic ? '' : 'off'}
-              disabled={!v.publishing?.mic}
-              aria-describedby={me && !me.mic ? 'mic-restriction' : undefined}
-              onClick={() =>
-                inputs.audio.error ? inputs.audio.retry() : edit({ ...devices, mic: !devices.mic })
-              }
-            >
-              {myMic ? <Mic /> : <MicOff />}
-            </button>
-            <button
-              title="Камера"
-              aria-pressed={myCam}
-              className={inputs.video.track ? '' : 'off'}
-              disabled={!v.publishing?.camera && !(me?.hidden && alive(me))}
-              onClick={() =>
-                inputs.video.error ? inputs.video.retry() : edit({ ...devices, cam: !devices.cam })
-              }
-            >
-              {myCam ? <Video /> : <VideoOff />}
-            </button>
-            <button
-              title="Перевірка пристроїв"
-              className="device-test"
-              aria-label="Перевірка пристроїв"
-              onClick={checkDevices}
-            >
-              <Headset />
-            </button>
-            {receipt && !sender && !final && (
-              <small className="receipt" role="status">
-                {receipt}
-              </small>
-            )}
-            {host ? (
-              <>
-                <button
-                  title={settings.music ? 'Вимкнути музику для всіх' : 'Увімкнути музику для всіх'}
-                  className={settings.music ? '' : 'off'}
-                  onClick={() => act('music')}
-                >
-                  <Music />
-                </button>
-                {(['muted', 'hidden'] as const).map((k) => {
-                  const off = activePlayers.length > 0 && activePlayers.every((p) => p[k])
-                  const label =
-                    (off ? 'Дозволити всі ' : 'Вимкнути всі ') +
-                    (k === 'muted' ? 'мікрофони' : 'камери') +
-                    ' за столом'
-                  return (
+              {discussion && (
+                <div className="row between final-line">
+                  <strong>{v.winner}</strong>
+                  {v.mvp ? (
+                    <strong className="mvp-winner" data-private>
+                      <Trophy /> MVP · №{v.mvp} · {v.players.find((p) => p.seat === v.mvp)?.name}
+                    </strong>
+                  ) : (
+                    v.mvpBallot && (
+                      <button
+                        className="vote-mvp"
+                        onClick={() => show('mvp')}
+                        aria-pressed={!!v.mvpBallot.voted}
+                      >
+                        <Trophy />
+                        {v.mvpBallot.voted
+                          ? 'MVP'
+                          : v.mvpBallot.round > 1
+                            ? 'Переголосувати за MVP'
+                            : 'Голосувати за MVP'}{' '}
+                        · {v.mvpBallot.cast}/{v.mvpBallot.total}
+                      </button>
+                    )
+                  )}
+                  {host && (
                     <button
-                      className={'all-media ' + (off ? 'off' : '')}
-                      key={k}
-                      disabled={!activePlayers.length}
-                      title={label}
-                      aria-label={label}
-                      onClick={() => act(k === 'muted' ? 'muteAll' : 'hideAll', { value: !off })}
+                      className="obs-stats-toggle"
+                      aria-pressed={!!v.obsStats}
+                      title="Статистика на екрані OBS"
+                      onClick={() => act('obsStats', { value: !v.obsStats })}
                     >
-                      <Users />
-                      {k === 'muted' ? off ? <MicOff /> : <Mic /> : off ? <VideoOff /> : <Video />}
+                      <ChartColumn />
+                      <span>
+                        {v.obsStats ? 'Сховати статистику в OBS' : 'Показати статистику в OBS'}
+                      </span>
                     </button>
-                  )
-                })}
-                {floorControl(v.phase) && (
-                  <button
-                    className={'floor-switch ' + (v.openFloor ? 'chosen' : '')}
-                    aria-pressed={!!v.openFloor}
-                    title={
-                      v.openFloor
-                        ? 'Повернути обмеження за фазою'
-                        : 'Дозволити говорити всім активним гравцям'
-                    }
-                    onClick={() => act('openFloor', { value: !v.openFloor })}
-                  >
-                    <MessagesSquare />
-                    <span>{v.openFloor ? restrict : 'Дати слово всім'}</span>
+                  )}
+                  {host && (
+                    <button className="primary" onClick={() => show('newGame')}>
+                      <RotateCcw />
+                      Нова гра
+                    </button>
+                  )}
+                  <button onClick={() => showSummary(!summary)}>
+                    {summary ? 'Показати стіл' : 'Підсумки гри'}
                   </button>
-                )}
-                <button title="Скасувати" disabled={!v.undo} onClick={() => act('undo')}>
-                  <Undo2 />
-                </button>
-                <button
-                  title="Відкрити лог гри"
-                  aria-label="Відкрити лог гри"
-                  onClick={() => show('log')}
-                >
-                  <ScrollText />
-                </button>
-                <button title="Повторити крок" disabled={!v.redo} onClick={() => act('redo')}>
-                  <Redo2 />
-                </button>
-                {v.restore && (
-                  <button className="primary" onClick={() => show('restore')}>
-                    Відновити партію
-                  </button>
-                )}
-                {v.phase === 'LOBBY' && (
-                  <button onClick={() => show('composition')}>
-                    Склад · {v.players.length - 1}/{settings.seats}
-                  </button>
-                )}
-                {v.phase === 'LOBBY' && !v.restore && (
-                  <button onClick={() => act('manualDeal')}>Роздати ролі по черзі</button>
-                )}
-                {!final && !v.restore && v.phase !== 'VOTE' && (
-                  <>
-                    {!untimed && (
+                </div>
+              )}
+              {host && v.phase === 'DEAL' && <Deal v={v} act={act} />}
+              {v.phase === 'DEAL' && !host && !me?.role && (
+                <small>Ведучий готує карти. Вашу ввімкнену камеру бачить ведучий.</small>
+              )}
+              {v.phase === 'DEAL' && me?.role && <small>Вашу ввімкнену камеру бачить ведучий.</small>}
+              {v.phase === 'DEAL' && me?.role && (
+                <div className="deal">
+                  <Art seat={me.seat} role={me.role} v={v} />
+                  <h2>{roles[me.role]}</h2>
+                </div>
+              )}
+              {reduced && (
+                <small role="status">Для стабільного зв’язку якість відео тимчасово знижено</small>
+              )}
+              {outputError && !checking && <small role="alert">{outputError}</small>}
+              {v.saveError && (
+                <small role="alert">
+                  Партія не збереглася. Перевірте вільне місце й права запису до теки даних.
+                </small>
+              )}
+              {inputs.failed && devices.deep && (
+                <small>Замість DeepFilterNet3 працює обробка браузера.</small>
+              )}
+              {!checking &&
+                (lost || error || msg || deviceError || v.mediaError || blocked || diagnosis) && (
+                  <div className="row toast">
+                    {lost
+                      ? diagnosis || 'Перепідключення… Перевірте мережу й адресу кімнати.'
+                      : error ||
+                        diagnosis ||
+                        msg ||
+                        deviceError ||
+                        (v.mediaError ? 'Немає зв’язку з LiveKit' : 'Браузер призупинив відтворення')}
+                    {(msg || lost || v.mediaError) && (
                       <>
-                        <button title="Старт або пауза" onClick={() => act('timer')}>
-                          {v.timer.end && seconds ? <Pause /> : <Play />}
-                        </button>
-                        <button title="Скинути час" onClick={() => act('timer', { value: 'reset' })}>
-                          <RotateCcw />
-                        </button>
-                        <button onClick={() => act('timer', { value: 'add' })}>+15 с</button>
+                        <button onClick={() => void diagnose()}>Відновити</button>
+                        <button onClick={() => location.reload()}>Оновити сторінку</button>
                       </>
                     )}
-                    {canBuzz(v) && (
-                      <button onClick={() => act('buzz')}>
-                        <MessagesSquare />
-                        Балаган · 60 с
-                      </button>
-                    )}
-                    {v.phase === 'SPEECH' && !v.turnDone && !v.nominated && !v.passed && !v.reminder && (
-                      <button onClick={() => act('remind', { seat: v.speaker })}>
-                        Нагадати №{v.speaker}
-                      </button>
-                    )}
-                    {needsConfirmation(v) ? (
-                      <button
-                        className="primary confirm-choice"
-                        disabled={!!v.nextIssue}
-                        onClick={(e) => {
-                          if (e.detail < 2) act('confirmTurn')
-                        }}
-                      >
-                        <Check />
-                        {nextLabel(v)}
-                      </button>
-                    ) : (
-                      <button
-                        className="primary"
-                        disabled={!!v.nextIssue}
-                        onClick={(e) => {
-                          if (e.detail < 2) act('next')
-                        }}
-                      >
-                        {nextLabel(v)}
-                        <SkipForward />
-                      </button>
-                    )}
-                  </>
+                    {deviceError && <button onClick={checkDevices}>Перевірити</button>}
+                    {blocked && <button onClick={resume}>Відтворити</button>}
+                  </div>
                 )}
-              </>
-            ) : (
-              <>
-                <strong>
-                  №{v.me} · <span data-private>{me?.name}</span>
-                </strong>
-                {canAnnotate(v) && (
-                  <button
-                    title="Нотатник"
-                    className={dialog === 'notes' ? 'chosen' : ''}
-                    onClick={() => show('notes')}
-                  >
-                    <NotebookPen />
-                  </button>
+              {!final && v.phase !== 'CHECK' && me?.seat !== 0 && v.intel.length > 0 && (
+                <small data-private>{v.intel.at(-1)}</small>
+              )}
+              {me?.seat === v.streamer && (
+                <small className="warn">
+                  Ви стрімер. Ваші ввімкнені камера й мікрофон доступні в OBS у всіх фазах, навіть уночі
+                  та після вибуття.
+                </small>
+              )}
+              {me && (!me.mic || me.hidden) && (
+                <small className="warn" id="mic-restriction" role="status">
+                  {(me.muted || me.hidden) && (
+                    <>
+                      Ведучий вимкнув{' '}
+                      {[me.muted && 'мікрофон', me.hidden && 'камеру'].filter(Boolean).join(' і ')}.{' '}
+                    </>
+                  )}
+                  {!me.muted && !me.mic && 'Мікрофон вимкнено за правилами гри. '}
+                  {!me.mic && v.publishing?.mic && 'Кнопка мікрофона керує лише звуком в OBS. '}
+                  {me.hidden && v.publishing?.camera && 'Ваша ввімкнена камера доступна в OBS.'}
+                </small>
+              )}
+              {host && v.blockedActors.length > 0 && (
+                <small className="warn" data-private>
+                  Спокусниця заблокувала дію №{v.blockedActors.join(', №')}.
+                  {!v.actors.length && ' Можна перейти далі.'}
+                </small>
+              )}
+              {v.blocked && (
+                <small className="warn" data-private>
+                  Спокусниця заблокувала вашу дію цієї ночі.
+                </small>
+              )}
+              {v.phase === 'BEFORE_DEFENSE' && (
+                <div className="decision-list">
+                  {v.nominees.length === 1
+                    ? 'Єдиний підозрюваний · №' + v.nominees[0] + ' · Без самозахисту й голосування'
+                    : v.nominees.length
+                      ? 'Порядок самозахисту · №' + v.nominees.join(' → №')
+                      : 'Підозрюваних немає'}
+                </div>
+              )}
+              {host && v.nightSummary && (
+                <div className="decision-list" data-private>
+                  {v.nightSummary.map((item) => (
+                    <span key={item}>{item}</span>
+                  ))}
+                </div>
+              )}
+              <HostInspection v={v} />
+              {host && v.meeting && (
+                <small className="meeting-guide">
+                  {phaseLabel(v)} · {v.actors.map((n) => '№' + n).join(', ')}. Без вибору цілі.
+                </small>
+              )}
+              {host && !v.meeting && nightTurns.includes(v.phase) ? (
+                <div className="turn-status">
+                  <NightTrace v={v} />
+                  {v.nextIssue && <small className="warn next-hint">{v.nextIssue}</small>}
+                </div>
+              ) : (
+                host && v.nextIssue && <small className="warn next-hint">{v.nextIssue}</small>
+              )}
+              {host && !!v.reminder && !v.nominated && !v.passed && (
+                <small className="warn">
+                  Запит надіслано №{v.speaker}.{' '}
+                  {first
+                    ? 'Очікуємо на обов’язковий вибір.'
+                    : 'Можна дочекатися відповіді або перейти далі.'}
+                </small>
+              )}
+              {host && v.passed && <small>№{v.speaker} нікого не виставляє.</small>}
+              {prompt && v.speaker === v.me && me && alive(me) && (
+                <div className="nomination-reminder row wrapline" role="status">
+                  <strong>
+                    {first
+                      ? 'Перед завершенням промови виставте гравця.'
+                      : 'Бажаєте когось виставити перед передачею слова?'}
+                  </strong>
+                  {!first && <button onClick={() => act('passNomination')}>Не виставляти</button>}
+                </div>
+              )}
+              {!prompt && first && v.me === v.speaker && (
+                <small className="warn">Виставте іншого гравця на голосування.</small>
+              )}
+              <Choice v={v} act={act} actor={who} select={select} />
+              <div className="row controls">
+                <button
+                  title="Мікрофон"
+                  aria-pressed={myMic}
+                  className={myMic ? '' : 'off'}
+                  disabled={!v.publishing?.mic}
+                  aria-describedby={me && !me.mic ? 'mic-restriction' : undefined}
+                  onClick={() =>
+                    inputs.audio.error ? inputs.audio.retry() : edit({ ...devices, mic: !devices.mic })
+                  }
+                >
+                  {myMic ? <Mic /> : <MicOff />}
+                </button>
+                <button
+                  title="Камера"
+                  aria-pressed={myCam}
+                  className={inputs.video.track ? '' : 'off'}
+                  disabled={!v.publishing?.camera && !(me?.hidden && alive(me))}
+                  onClick={() =>
+                    inputs.video.error ? inputs.video.retry() : edit({ ...devices, cam: !devices.cam })
+                  }
+                >
+                  {myCam ? <Video /> : <VideoOff />}
+                </button>
+                <button
+                  title="Перевірка пристроїв"
+                  className="device-test"
+                  aria-label="Перевірка пристроїв"
+                  onClick={checkDevices}
+                >
+                  <Headset />
+                </button>
+                {receipt && !sender && !final && (
+                  <small className="receipt" role="status">
+                    {receipt}
+                  </small>
                 )}
-                {canReact(v.phase, me) && (
+                {host ? (
                   <>
                     <button
-                      onClick={() => toggleClaim(!claim)}
-                      aria-expanded={claim}
-                      aria-controls="claims"
-                      className={claim ? 'chosen' : ''}
-                      title="Заявити"
+                      title={settings.music ? 'Вимкнути музику для всіх' : 'Увімкнути музику для всіх'}
+                      className={settings.music ? '' : 'off'}
+                      onClick={() => act('music')}
                     >
-                      <Drama /> <span>Заявити</span>
+                      <Music />
                     </button>
-                    {claim && <Claims v={v} act={act} close={() => toggleClaim(false)} />}
+                    {(['muted', 'hidden'] as const).map((k) => {
+                      const off = activePlayers.length > 0 && activePlayers.every((p) => p[k])
+                      const label =
+                        (off ? 'Дозволити всі ' : 'Вимкнути всі ') +
+                        (k === 'muted' ? 'мікрофони' : 'камери') +
+                        ' за столом'
+                      return (
+                        <button
+                          className={'all-media ' + (off ? 'off' : '')}
+                          key={k}
+                          disabled={!activePlayers.length}
+                          title={label}
+                          aria-label={label}
+                          onClick={() => act(k === 'muted' ? 'muteAll' : 'hideAll', { value: !off })}
+                        >
+                          <Users />
+                          {k === 'muted' ? off ? <MicOff /> : <Mic /> : off ? <VideoOff /> : <Video />}
+                        </button>
+                      )
+                    })}
+                    {floorControl(v.phase) && (
+                      <button
+                        className={'floor-switch ' + (v.openFloor ? 'chosen' : '')}
+                        aria-pressed={!!v.openFloor}
+                        title={
+                          v.openFloor
+                            ? 'Повернути обмеження за фазою'
+                            : 'Дозволити говорити всім активним гравцям'
+                        }
+                        onClick={() => act('openFloor', { value: !v.openFloor })}
+                      >
+                        <MessagesSquare />
+                        <span>{v.openFloor ? restrict : 'Дати слово всім'}</span>
+                      </button>
+                    )}
+                    <button title="Скасувати" disabled={!v.undo} onClick={() => act('undo')}>
+                      <Undo2 />
+                    </button>
+                    <button
+                      title="Відкрити лог гри"
+                      aria-label="Відкрити лог гри"
+                      onClick={() => show('log')}
+                    >
+                      <ScrollText />
+                    </button>
+                    <button title="Повторити крок" disabled={!v.redo} onClick={() => act('redo')}>
+                      <Redo2 />
+                    </button>
+                    {v.restore && (
+                      <button className="primary" onClick={() => show('restore')}>
+                        Відновити партію
+                      </button>
+                    )}
+                    {v.phase === 'LOBBY' && (
+                      <button onClick={() => show('composition')}>
+                        Склад · {v.players.length - 1}/{settings.seats}
+                      </button>
+                    )}
+                    {v.phase === 'LOBBY' && !v.restore && (
+                      <button onClick={() => act('manualDeal')}>Роздати ролі по черзі</button>
+                    )}
+                    {!final && !v.restore && v.phase !== 'VOTE' && (
+                      <>
+                        {!untimed && (
+                          <>
+                            <button title="Старт або пауза" onClick={() => act('timer')}>
+                              {v.timer.end && seconds ? <Pause /> : <Play />}
+                            </button>
+                            <button title="Скинути час" onClick={() => act('timer', { value: 'reset' })}>
+                              <RotateCcw />
+                            </button>
+                            <button onClick={() => act('timer', { value: 'add' })}>+15 с</button>
+                          </>
+                        )}
+                        {canBuzz(v) && (
+                          <button onClick={() => act('buzz')}>
+                            <MessagesSquare />
+                            Балаган · 60 с
+                          </button>
+                        )}
+                        {v.phase === 'SPEECH' &&
+                          !v.turnDone &&
+                          !v.nominated &&
+                          !v.passed &&
+                          !v.reminder && (
+                            <button onClick={() => act('remind', { seat: v.speaker })}>
+                              Нагадати №{v.speaker}
+                            </button>
+                          )}
+                        {needsConfirmation(v) ? (
+                          <button
+                            className="primary confirm-choice"
+                            disabled={!!v.nextIssue}
+                            onClick={(e) => {
+                              if (e.detail < 2) act('confirmTurn')
+                            }}
+                          >
+                            <Check />
+                            {nextLabel(v)}
+                          </button>
+                        ) : (
+                          <button
+                            className="primary"
+                            disabled={!!v.nextIssue}
+                            onClick={(e) => {
+                              if (e.detail < 2) act('next')
+                            }}
+                          >
+                            {nextLabel(v)}
+                            <SkipForward />
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <strong>
+                      №{v.me} · <span data-private>{me?.name}</span>
+                    </strong>
+                    {canAnnotate(v) && (
+                      <button
+                        title="Нотатник"
+                        className={dialog === 'notes' ? 'chosen' : ''}
+                        onClick={() => show('notes')}
+                      >
+                        <NotebookPen />
+                      </button>
+                    )}
+                    {canReact(v.phase, me) && (
+                      <>
+                        <button
+                          onClick={() => toggleClaim(!claim)}
+                          aria-expanded={claim}
+                          aria-controls="claims"
+                          className={claim ? 'chosen' : ''}
+                          title="Заявити"
+                        >
+                          <Drama /> <span>Заявити</span>
+                        </button>
+                        {claim && <Claims v={v} act={act} close={() => toggleClaim(false)} />}
+                      </>
+                    )}
                   </>
                 )}
-              </>
-            )}
+              </div>
+            </div>
           </div>
         </>
       )}
@@ -2041,6 +2095,23 @@ export default function Table({ id, user }: { id: string; user: User }) {
                     Перепідключити медіа
                   </button>
                 </div>
+                <label className="lite-control">
+                  <input
+                    type="checkbox"
+                    checked={!graphics.simplified}
+                    disabled={!!graphics.prefers}
+                    onChange={(e) => graphics.change(!e.target.checked)}
+                  />
+                  Анімації на цьому пристрої
+                </label>
+                <small>
+                  {graphics.prefers
+                    ? 'Зменшення руху увімкнено в системі.'
+                    : 'Ваш вибір зберігається в цьому браузері. На інших учасників він не впливає.'}
+                </small>
+                {graphics.custom && (
+                  <button onClick={() => graphics.change(undefined)}>Як у налаштуваннях кімнати</button>
+                )}
                 <p>Відео · {v.codec.toUpperCase()}</p>
                 {host && (
                   <div className="editor">
@@ -2087,11 +2158,14 @@ export default function Table({ id, user }: { id: string; user: User }) {
                         key={k}
                         className="rule-toggle"
                         title={rules[k][1]}
-                        aria-pressed={settings[k]}
+                        aria-pressed={snapshot!.settings[k]}
                         onClick={() => act(k)}
                       >
-                        {settings[k] && <Check />}
-                        <span>{rules[k][0]}</span>
+                        {snapshot!.settings[k] && <Check />}
+                        <span>
+                          {rules[k][0]}
+                          {k === 'effects' ? ' · для кімнати' : ''}
+                        </span>
                       </button>
                     ))}
                     {v.phase !== 'LOBBY' && v.phase !== 'DEAL' && (

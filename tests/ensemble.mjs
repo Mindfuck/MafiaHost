@@ -12,6 +12,7 @@ const r = await fetch(base + '/api/create', {
     seats: 15,
     restore: true,
     theme: 'newyear',
+    cardLayout: 'standard',
     effects: true,
     spoilers: false,
     obsNight: true,
@@ -27,6 +28,7 @@ const links = await r.json()
 const sockets = [],
   warnings = [],
   errors = []
+let sheriffToken
 async function join(name, user = 'play') {
   const socket = io(base, { transports: ['websocket'], forceNew: true, reconnection: false })
   sockets.push(socket)
@@ -38,6 +40,7 @@ async function join(name, user = 'play') {
     token: user === 'play' ? '' : new URL(links[user]).hash.slice(1),
   })
   assert.ok(result.ticket, result.error)
+  if (name === 'Андрій') sheriffToken = result.token
   return socket
 }
 const browser = await chromium.launch({
@@ -172,15 +175,30 @@ try {
   )
   await checkGrid()
   act('obsNight')
-  await page.locator('.inspection').waitFor()
+  await page.locator('.tile.identity').first().waitFor()
+  sockets[3].disconnect()
+  const sheriff = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await sheriff.addInitScript(
+    ([key, token]) => localStorage.setItem(key, token),
+    ['seat-' + links.id, sheriffToken],
+  )
+  await sheriff.goto(links.play)
+  await sheriff.getByRole('button', { name: 'Закрити', exact: true }).click()
   act('next')
   await page.locator('.air-header strong').filter({ hasText: 'Перевірка шерифа' }).waitFor()
   await page.locator('[data-seat="3"] .turn-tag[title="Дію заблоковано"]').waitFor()
   await page.locator('[data-seat="3"].active-turn').waitFor()
+  await sheriff.locator('.blocked-veil:not([data-settling]) .block-art .art').waitFor()
+  await sheriff.locator('[data-seat="3"] .blocked-seat').waitFor()
+  assert.equal(await sheriff.locator('.can-pick,.check-reveal').count(), 0)
+  assert.equal(await page.locator('.blocked-veil').count(), 0)
+  await sheriff.waitForTimeout(500)
+  await shot(sheriff, 'blocked')
   // The same two night actions and the turn indicator must adapt in both directions.
   const labels = await page.locator('[data-seat="3"].active-turn').evaluate(async (tile) => {
     await document.fonts.ready
     const row = tile.querySelector('.tile-flags')
+    const original = tile.style.width
     const counts = []
     for (const width of [680, 120, 85, 680]) {
       tile.style.width = width + 'px'
@@ -194,9 +212,13 @@ try {
             (box.left >= boxes[i - 1].right &&
               Math.abs(box.y + box.height / 2 - boxes[0].y - boxes[0].height / 2) < 1)),
       )
-      counts.push([marks.length, row.querySelectorAll('b:not([hidden])').length, fits])
+      counts.push([
+        marks.length,
+        [...row.querySelectorAll('b')].filter((b) => b.offsetWidth > 0).length,
+        fits,
+      ])
     }
-    tile.style.removeProperty('width')
+    tile.style.width = original
     return counts
   })
   assert.deepEqual(labels, [
@@ -205,17 +227,25 @@ try {
     [3, 0, true],
     [3, 2, true],
   ])
-  for (const [actor, target] of [
-    [6, 5],
-    [6, 5],
-    [5, 6],
+  for (const [actor, target, effect] of [
+    [6, 5, 'shield'],
+    [6, 5, 'search'],
+    [5, 6, 'blade'],
   ]) {
     act('next')
     act('pick', actor, undefined, target)
     act('accept', actor, undefined, target)
     act('confirmTurn')
-    if (actor === 6) await page.locator('[data-seat="5"] [data-action="DOCTOR"]').waitFor()
+    await page.locator(`[data-seat="${target}"] canvas[data-effect="${effect}"]`).waitFor()
+    if (effect === 'search') {
+      await page.locator('.inspection strong').filter({ hasText: 'Маніяк' }).waitFor()
+      assert.equal(await page.locator('.table-fx').count(), 0)
+      if (process.env.SHOTS) await page.waitForTimeout(550)
+      await shot(page, 'doctor-check')
+    }
   }
+  await sheriff.locator('.blocked-veil').waitFor({ state: 'detached' })
+  await sheriff.close()
   act('next')
   await page.locator('[data-seat="5"] [data-action="DOCTOR"][data-state=confirmed]').waitFor()
   await page.locator('[data-seat="5"] [data-action="DOCTOR_CHECK"][data-state=confirmed]').waitFor()
@@ -259,7 +289,7 @@ try {
   assert.ok(await page.evaluate(() => window.delay >= 750))
   const stamp = page.locator('[data-seat="6"] [data-departing]')
   assert.match(await stamp.getAttribute('data-departing'), /№6 · Вбито вночі/)
-  assert.equal(await stamp.evaluate((el) => getComputedStyle(el, '::after').animationName), 'exit-seal')
+  assert.equal(await stamp.evaluate((el) => getComputedStyle(el).animationName), 'depart')
   assert.equal(await page.locator('.tile.identity,.night-feed,.visits').count(), 0)
   await page.waitForFunction(
     () => window.score?.currentTime > 0 && window.score.src.endsWith('/mellow-cafe-vibe.mp3'),
@@ -288,10 +318,12 @@ try {
         bounds('.topline').bottom <= bounds('.seal').top
       )
     })
-    return { quarter, fits, clear }
+    const ratios = tiles.every((t) => Math.abs(t.width / t.height - 4 / 3) < 0.002)
+    const prominent = Math.abs(tiles[0].width - 2 * tiles[1].width) < 25 && quarter < 0.27
+    return { quarter, fits, clear, ratios, prominent }
   })
   assert.ok(
-    measured.quarter > 0.24 && measured.quarter < 0.26 && measured.fits && measured.clear,
+    measured.ratios && measured.prominent && measured.fits && measured.clear,
     JSON.stringify(measured),
   )
   assert.equal(await page.locator('.tile').count(), 16)
@@ -299,7 +331,7 @@ try {
   assert.deepEqual(warnings, [])
   assert.deepEqual(errors, [])
   console.log(
-    'Living mafia channel, OBS night actions, private checks, single exit and 15-player quarter grid OK',
+    'Living mafia channel, OBS night actions, private checks, single exit and 15-player fixed ratio grid OK',
   )
 } finally {
   for (const s of sockets) s.disconnect()
