@@ -633,12 +633,15 @@
   }
 }
 .table .tile .farewell[data-cause='ELIMINATED_VOTE'] {
+  /* Reserve the upper and lower rails even with the tilted stamp. */
+  padding-block: 21cqh;
+  gap: 4cqmin;
   background-color: #1c1b1c;
   background-blend-mode: luminosity;
 }
 .table .tile .farewell[data-cause='ELIMINATED_VOTE'] .seal {
-  width: 42cqmin;
-  height: 42cqmin;
+  width: 32cqmin;
+  height: 32cqmin;
   transform: none;
   border-radius: 48% 54% 46% 53%;
   border: 0;
