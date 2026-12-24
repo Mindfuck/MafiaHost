@@ -1,7 +1,7 @@
 /* The Midnight Club. Light and silhouettes sit behind the game; the video
    plane stays native and the ornaments never intercept controls. */
-.table[data-theme='noir'],
-.scene-content .table.obs[data-theme='noir'] {
+.table[data-theme='club'],
+.scene-content .table.obs[data-theme='club'] {
   --warm: #eeca8c;
   --paper: #fff3d7;
   --hardware: #a58352;
@@ -111,7 +111,7 @@
     inset 0 0 0 1px #b7915873;
   background: linear-gradient(90deg, #0006, transparent 25%, transparent 75%, #0006);
 }
-.table:is([data-theme='noir']) :is(.air-header, .bar) {
+.table:is([data-theme='club']) :is(.air-header, .bar) {
   background: linear-gradient(90deg, #111010fa, #221d19ed 48%, #100f12f7);
   border-block: 1px solid #aa804785;
   box-shadow:
@@ -121,42 +121,42 @@
   padding: 7px 14px;
   position: relative;
 }
-.table[data-theme='noir'] .brand,
-.table[data-theme='noir'] .air-header .brand {
+.table[data-theme='club'] .brand,
+.table[data-theme='club'] .air-header .brand {
   color: #f5d39b;
   letter-spacing: 0.09em;
   font-family: Oswald;
   text-transform: uppercase;
   gap: 8px;
 }
-.table[data-theme='noir'] .brand img,
-.table[data-theme='noir'] .air-header .brand img,
+.table[data-theme='club'] .brand img,
+.table[data-theme='club'] .air-header .brand img,
 .noir-sample:before {
   content: url(/assets/club/signet.svg);
 }
-.table[data-theme='noir'] .phase,
-.table[data-theme='noir'] .air-header > div:nth-child(2) {
+.table[data-theme='club'] .phase,
+.table[data-theme='club'] .air-header > div:nth-child(2) {
   color: var(--paper);
   letter-spacing: 0.025em;
 }
-.table[data-theme='noir'] .phase b,
-.table[data-theme='noir'] .air-header b,
-.table[data-theme='noir'] .air-header time,
-.table[data-theme='noir'] time {
+.table[data-theme='club'] .phase b,
+.table[data-theme='club'] .air-header b,
+.table[data-theme='club'] .air-header time,
+.table[data-theme='club'] time {
   color: var(--warm);
 }
-.table[data-theme='noir'] .air-header span {
+.table[data-theme='club'] .air-header span {
   color: #ff9582;
 }
-.table[data-theme='noir'] .air-header {
+.table[data-theme='club'] .air-header {
   min-height: calc(2em + 12px);
 }
-.table[data-theme='noir'] .bar button:not(.chosen),
-.table[data-theme='noir'] .bar .issues-link,
-.table[data-theme='noir']
+.table[data-theme='club'] .bar button:not(.chosen),
+.table[data-theme='club'] .bar .issues-link,
+.table[data-theme='club']
   .controls
   button:not(.primary, .off, [aria-pressed='true'], [aria-expanded='true'], .chosen),
-.table[data-theme='noir'] .options button:not(.chosen, .pending-choice, .primary) {
+.table[data-theme='club'] .options button:not(.chosen, .pending-choice, .primary) {
   border-color: #624d35;
   background: linear-gradient(180deg, #342e29, #201c1a);
   color: #f2dfbf;
@@ -164,11 +164,11 @@
     inset 0 1px #ffde9317,
     0 2px 3px #0005;
 }
-.table[data-theme='noir'] :is(.bar, .controls, .options) button {
+.table[data-theme='club'] :is(.bar, .controls, .options) button {
   border-radius: 6px;
 }
-.table[data-theme='noir'] .controls .primary,
-.table[data-theme='noir'] .options .primary {
+.table[data-theme='club'] .controls .primary,
+.table[data-theme='club'] .options .primary {
   background: linear-gradient(#fee1a4, #c7924f);
   border: 1px solid #ffd995;
   color: #201207;
@@ -177,16 +177,16 @@
     0 2px 0 #604627,
     inset 0 0 0 2px #a87941;
 }
-.table[data-theme='noir'] :is(.bar, .controls, .options) button:enabled:hover {
+.table[data-theme='club'] :is(.bar, .controls, .options) button:enabled:hover {
   filter: brightness(1.28);
   border-color: var(--warm);
 }
-.table[data-theme='noir'] .controls {
+.table[data-theme='club'] .controls {
   padding: 4px 5px;
   background: linear-gradient(90deg, transparent, #0d0d11de 12% 88%, transparent);
 }
-.table[data-theme='noir'] .modal,
-.table[data-theme='noir'] .claims {
+.table[data-theme='club'] .modal,
+.table[data-theme='club'] .claims {
   background: #151719;
   border-color: #90714d;
 }
@@ -364,8 +364,8 @@
   z-index: 5;
   box-shadow: inset 0 0 0 2px var(--rail);
 }
-.table[data-theme='noir'] .stage .tile.vacant,
-.table[data-theme='noir']
+.table[data-theme='club'] .stage .tile.vacant,
+.table[data-theme='club']
   .stage
   .tile:not(.departed):not(:has(.sitter, .final-portrait, video[data-playing]:not([hidden]))) {
   background:
@@ -402,7 +402,7 @@
   height: 23cqmin;
   z-index: 0;
 }
-.table[data-theme='noir'] .tile .placeholder.lucide-user-round {
+.table[data-theme='club'] .tile .placeholder.lucide-user-round {
   opacity: 0;
 }
 .sitter {
@@ -499,7 +499,7 @@
   height: clamp(14px, 9cqmin, 26px);
 }
 .table .tile .tile-flags :is(.turn-tag, .visits span, .badge) {
-  border-radius: 50%;
+  border-radius: 5px;
   background: #101419de;
   color: var(--ink, #fff3cf);
   border: 1px solid currentColor;
@@ -509,7 +509,7 @@
   justify-content: center;
 }
 .table .tile .tile-flags :is(.visits span, .badge, .turn-tag):has(small, b) {
-  border-radius: 14px;
+  border-radius: 5px;
 }
 .table .tile .tile-flags .visits [data-state='proposal'] {
   border-style: dashed;
@@ -770,7 +770,7 @@
   right: 0;
   text-align: center;
 }
-.table[data-theme='noir']
+.table[data-theme='club']
   .stage
   .tile:has(.placeholder.lucide-user-round):not(:has(video[data-playing]:not([hidden])))
   .brass {
@@ -935,7 +935,7 @@
   flex: none;
   overflow-y: auto;
   overflow-x: hidden;
-  max-height: 48dvh;
+  max-height: 34dvh;
   scrollbar-width: thin;
 }
 .table .command-content {
@@ -983,20 +983,20 @@
   background: var(--accent);
   filter: brightness(1.08);
 }
-.table[data-theme='noir'] .controls button.primary,
-.table[data-theme='noir'] .controls button.primary:enabled:is(:hover, :focus-visible) {
+.table[data-theme='club'] .controls button.primary,
+.table[data-theme='club'] .controls button.primary:enabled:is(:hover, :focus-visible) {
   background: linear-gradient(#fee1a4, #c7924f);
   border: 1px solid #ffd995;
   color: #201207;
 }
-.table:not([data-theme='noir']) .club {
+.table:not([data-theme='club']) .club {
   background: none;
   opacity: 0.42;
 }
-.table:not([data-theme='noir']) .club :is(.skyline, .moulding, .shutters) {
+.table:not([data-theme='club']) .club :is(.skyline, .moulding, .shutters) {
   display: none;
 }
-.table:not([data-theme='noir']) .brass > i {
+.table:not([data-theme='club']) .brass > i {
   filter: grayscale(0.55);
 }
 .table .role-scene {
@@ -1061,6 +1061,9 @@
   border-radius: 8px;
   overflow: hidden;
 }
+.check-reveal :is(.art, .unknown-card) {
+  width: min(48vmin, 450px);
+}
 .unknown-card {
   background: url(/assets/club/back.svg) center/cover;
   display: grid;
@@ -1072,7 +1075,7 @@
   color: #ffe4b7;
 }
 .table:not([data-lite]) .check-reveal {
-  animation: phase-in 2.55s both;
+  animation: phase-in 3.55s both;
 }
 .blocked-veil {
   background: radial-gradient(ellipse, #5a1639c2, #1d0c1abf);
@@ -1114,7 +1117,7 @@
 }
 @media (max-width: 700px) {
   .table .commands {
-    max-height: 44dvh;
+    max-height: 30dvh;
   }
   .command-content .turn-status {
     gap: 3px;
@@ -1122,7 +1125,7 @@
   .table .command-content {
     gap: 4px;
   }
-  .table[data-theme='noir'] .bar {
+  .table[data-theme='club'] .bar {
     padding: 4px;
   }
 }
@@ -1130,4 +1133,229 @@
 .table [data-settling] * {
   opacity: 0 !important;
   animation-play-state: paused !important;
+}
+
+/* Keep the same effect layers, with the original palettes and quieter trim. */
+.table:not([data-theme='club']) {
+  --trim: #777683;
+  --trim-text: #fff;
+  --felt: #202025;
+}
+.table[data-theme='midnight'] {
+  --trim: #60d9ec;
+  --trim-text: #c3f8ff;
+  --felt: #101830;
+}
+.table[data-theme='deco'] {
+  --trim: #d4ab65;
+  --trim-text: #ffe2af;
+  --felt: #20201a;
+}
+.table[data-theme='lebiga'] {
+  --trim: #c75848;
+  --trim-text: #ffebce;
+  --felt: #27191a;
+}
+.table[data-theme='newyear'] {
+  --trim: #89d8ca;
+  --trim-text: #d4fff3;
+  --felt: #0b2424;
+}
+.table[data-theme='halloween'] {
+  --trim: #ec9961;
+  --trim-text: #ffe0bd;
+  --felt: #231634;
+}
+.table:not([data-theme='club']) .stage .tile:not(.presenter) {
+  --rail: var(--mark, var(--trim));
+}
+.table:not([data-theme='club']) .stage .tile:not(.departed, .streamer) {
+  background: radial-gradient(ellipse at 50% 40%, var(--felt), #101014);
+}
+.table:not([data-theme='club']) .stage .tile:not(.active-turn, [data-tilt]) {
+  box-shadow: 0 2px 7px #0006;
+}
+.table:not([data-theme='club']) .stage .tile::after {
+  box-shadow: inset 0 0 0 var(--carving) var(--rail);
+  background: linear-gradient(transparent 62%, #050508be);
+}
+.table:not([data-theme='club']) .brass::before {
+  opacity: 0.22;
+  background: linear-gradient(130deg, var(--trim-text), transparent 36%, var(--trim-text)) border-box;
+}
+.table:not([data-theme='club']) .brass span,
+.table[data-theme='noir'] :is(.brass > i, .club) {
+  display: none;
+}
+.table:not([data-theme='club']) .brass > i {
+  background: var(--trim);
+  mask: url(/assets/club/inlay.svg) center/contain no-repeat;
+}
+.table:not([data-theme='club']) .tile:not(.presenter) .seat-name {
+  background: #0c0c10d9;
+  border-color: color-mix(in srgb, var(--trim) 55%, transparent);
+  box-shadow: none;
+  border-radius: 5px;
+  color: var(--trim-text);
+}
+.table:not([data-theme='club']) .tile :is(.caption b, .handle),
+.table:not([data-theme='club']) .tile.vacant :is(span, small) {
+  color: var(--trim-text);
+}
+.table:not([data-theme='club']) .tile .placeholder {
+  color: var(--trim);
+}
+.table[data-theme='noir'] .tile .caption b {
+  font-family: inherit;
+  font-weight: 800;
+  letter-spacing: normal;
+  padding: 0;
+  border: none;
+}
+.table:not([data-theme='club'])
+  :is(.announcement span, .decision-flash, .inspection, .morning-report > div) {
+  color: var(--trim-text);
+  background: linear-gradient(135deg, var(--felt), #0e0e12f7);
+  border-color: var(--ink, var(--trim));
+}
+.table .stage .tile.presenter .topline .seat-name,
+.table .stage .tile.presenter .topline .seat-name svg {
+  color: #201404;
+  opacity: 1;
+}
+.table .stage .tile.presenter .topline .seat-name svg {
+  stroke-width: 2.5;
+  fill: #56330428;
+}
+.table .stage .tile .caption :is(em[data-role], .my-mark) {
+  border-radius: 5px;
+}
+.table .tile .tile-flags .badge.suspicion {
+  border-radius: 4px;
+  padding: 2px 5px;
+  color: #ffdfac;
+  background: #461d16eb;
+}
+.table .tile .tile-flags [hidden] {
+  display: none;
+}
+.table.obs .tile-head {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px;
+}
+.table.obs .tile-head .tile-flags {
+  grid-column: 2;
+}
+.table.obs .tile.presenter .topline {
+  grid-column: 1/-1;
+}
+.table.obs .tile .tile-flags :is(.visits span, .turn-tag, .badge) {
+  font-size: clamp(11px, 5.5cqmin, 16px);
+  padding: 2px 4px;
+  gap: 3px;
+}
+@container (max-width: 340px) or (max-height:175px) {
+  .table .stage .tile .tile-head {
+    inset: 4% 3% auto;
+    gap: 2px;
+  }
+  .table .stage .tile .caption {
+    left: 3%;
+    right: 3%;
+    bottom: 4%;
+    gap: 2px;
+  }
+  .table .stage .tile .caption :is(em[data-role], .my-mark) {
+    padding: 1px 4px;
+    gap: 2px;
+  }
+  .table .stage .tile .tile-flags :is(.turn-tag, .visits span, .badge) {
+    padding: 1px 3px;
+    gap: 1px;
+    min-width: 0;
+  }
+  .table .stage .tile .seat-name {
+    padding: 2px 4px;
+  }
+  .table .stage .tile .tile-flags :is(i, .visits b) {
+    display: none;
+  }
+  .table .tile .tile-flags .visits svg {
+    width: 14px;
+    height: 14px;
+  }
+  .table .stage .tile .caption em svg {
+    width: 14px;
+    height: 14px;
+  }
+}
+@container (max-width:145px) {
+  .table.obs .tile .tile-head .tile-flags {
+    grid-column: 1/-1;
+  }
+}
+.table .stage .tile.final-seat:not(.presenter) .caption {
+  z-index: 5;
+  background: none;
+  color: white;
+}
+.table .stage .tile.final-seat:not(.presenter) .caption b {
+  color: white;
+  text-shadow:
+    0 1px 3px #000,
+    0 0 4px #000;
+}
+.table .modal label.lite-control {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: 12px;
+  margin: 16px 0 10px;
+  padding: 14px 16px;
+  color: inherit;
+  background: #ffffff09;
+  border: 1px solid var(--line);
+}
+.lite-control small {
+  display: block;
+  line-height: 1.5;
+  margin-top: 5px;
+}
+.table:not(.obs) > .controls {
+  flex: none;
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  margin-top: auto;
+  padding-bottom: max(3px, env(safe-area-inset-bottom));
+  background: #111115f5;
+}
+.table .farewell[data-awaiting-shot] :is(.seal, strong),
+.table .tile[data-impact='shot'] .farewell:not([data-departing]) :is(.seal, strong) {
+  visibility: hidden;
+}
+.table:not([data-lite]) .morning-report:has(b) {
+  animation: wake-notice 3s ease-out both;
+}
+/* Start the public announcement after the shot and the elimination have finished. */
+.table:not([data-lite]):has(
+    .farewell[data-awaiting-shot],
+    .tile[data-impact='shot'],
+    .tile[data-impact='loss']
+  )
+  .morning-report:has(b) {
+  animation: none;
+  opacity: 0;
+}
+@keyframes wake-notice {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }

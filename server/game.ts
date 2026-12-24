@@ -251,6 +251,11 @@ function isInspection(phase: Phase) {
   return phase === 'DON' || phase === 'SHERIFF' || phase === 'DOCTOR_CHECK'
 }
 function targets(g: Game, s: Settings, seat: number) {
+  const previousBlock =
+    g.phase === 'ESCORT'
+      ? g.history?.[seat]?.find((x) => x.phase === 'ESCORT' && x.night === (g.nightNumber || g.day) - 1)
+          ?.target
+      : undefined
   const healedSelf =
     g.history?.[seat]?.filter(
       (x) => x.phase === 'DOCTOR' && x.target === seat && x.result === 'Лікування',
@@ -268,7 +273,7 @@ function targets(g: Game, s: Settings, seat: number) {
       // A teammate must also be able to agree to being the target.
       if (g.phase === 'MAFIA') return true
       if (g.phase === 'DOCTOR') return (self || p.seat !== seat) && p.seat !== g.lastHeal
-      return p.seat !== seat
+      return p.seat !== seat && p.seat !== previousBlock
     })
     .map((p) => p.seat)
   if (g.phase === 'MANIAC' || (g.phase === 'MAFIA' && s.allowPass)) choices.push(0)
@@ -398,7 +403,7 @@ function resolveNight(g: Game) {
         lastHeal = target
         protectedSeats.add(target)
         result = 'Лікування'
-      } else if (phase === 'ESCORT') result = 'Блокування'
+      } else if (phase === 'ESCORT') result = 'Заблоковано'
       else {
         victims.add(target)
         result = phase === 'MAFIA' ? 'Постріл' : 'Напад'
@@ -1248,8 +1253,8 @@ export function project(g: Game, s: Settings, user: User, me: number, online: nu
   function visibleRole(p: Player) {
     if (host || inDiscussion(g)) return p.role
     if (g.phase === 'DEAL' && (g.draft?.includes(p.seat) || user === 'broadcast')) return
-    // OBS may show an eliminated seat only with permission to reveal daytime roles.
-    if (user === 'broadcast') return air && (alive(p) || s.spoilers) ? p.role : undefined
+    // Night and day visibility apply independently, including eliminated seats.
+    if (user === 'broadcast') return air ? p.role : undefined
     if (p.seat === me || (mob && isMob(p.role))) return p.role
     if (!alive(p)) {
       if (viewer && !alive(viewer) && s.reveal) return p.role

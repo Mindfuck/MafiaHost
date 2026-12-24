@@ -362,7 +362,7 @@ try {
     0,
   )
   await shot(panel, 'recap')
-  await obs.locator('[data-seat="3"] .final-status').getByText('Заголосований').waitFor()
+  await obs.locator('[data-seat="3"] .final-status').getByText('Засуджено').waitFor()
   assert.equal(await obs.locator('.final-seat .caption em[data-role]').count(), 5)
   assert.equal(await obs.locator('.final-status[data-status="ALIVE"]').count(), 4)
   assert.equal(await obs.locator('.air-stats,.victor').count(), 0)

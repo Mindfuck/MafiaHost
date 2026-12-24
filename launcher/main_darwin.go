@@ -25,10 +25,10 @@ func run() {
 	stopped := make(chan struct{})
 	systray.Run(func() {
 		systray.SetTemplateIcon(icon, icon)
-		systray.SetTooltip("Мафія")
+		systray.SetTooltip(localLabel("Мафія", "Mafia"))
 		systray.CreateMenu()
-		systray.AddMenuItem("Відкрити панель", "").Click(func() { go openPanel() })
-		systray.AddMenuItem("Вийти", "").Click(systray.Quit)
+		systray.AddMenuItem(localLabel("Відкрити панель", "Open panel"), "").Click(func() { go openPanel() })
+		systray.AddMenuItem(localLabel("Вийти", "Quit"), "").Click(systray.Quit)
 		go func() {
 			waitForServer()
 			close(stopped)

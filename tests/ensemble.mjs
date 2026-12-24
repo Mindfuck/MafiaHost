@@ -123,7 +123,7 @@ try {
     assert.deepEqual(await stageBox(), stable)
   }
   assert.deepEqual(received.sort(), [1, 2])
-  assert.equal(await page.locator('.tile.identity').count(), 11)
+  assert.equal(await page.locator('.tile.identity').count(), 15)
   assert.equal(await page.locator('.departed').count(), 4)
   assert.equal(await page.evaluate(() => !!window.score), false)
   act('music')
@@ -186,7 +186,7 @@ try {
   await sheriff.getByRole('button', { name: 'Закрити', exact: true }).click()
   act('next')
   await page.locator('.air-header strong').filter({ hasText: 'Перевірка шерифа' }).waitFor()
-  await page.locator('[data-seat="3"] .turn-tag[title="Дію заблоковано"]').waitFor()
+  await page.locator('[data-seat="3"] .visits [data-action=ESCORT][data-state=confirmed]').waitFor()
   await page.locator('[data-seat="3"].active-turn').waitFor()
   await sheriff.locator('.blocked-veil:not([data-settling]) .block-art .art').waitFor()
   await sheriff.locator('[data-seat="3"] .blocked-seat').waitFor()
@@ -194,7 +194,7 @@ try {
   assert.equal(await page.locator('.blocked-veil').count(), 0)
   await sheriff.waitForTimeout(500)
   await shot(sheriff, 'blocked')
-  // The same two night actions and the turn indicator must adapt in both directions.
+  // The two night actions, without a redundant block label, must adapt in both directions.
   const labels = await page.locator('[data-seat="3"].active-turn').evaluate(async (tile) => {
     await document.fonts.ready
     const row = tile.querySelector('.tile-flags')
@@ -222,10 +222,10 @@ try {
     return counts
   })
   assert.deepEqual(labels, [
-    [3, 2, true],
-    [3, 0, true],
-    [3, 0, true],
-    [3, 2, true],
+    [2, 2, true],
+    [2, 0, true],
+    [2, 0, true],
+    [2, 2, true],
   ])
   for (const [actor, target, effect] of [
     [6, 5, 'shield'],
@@ -270,6 +270,10 @@ try {
   await shot(page, 'wake-actions')
   await page.evaluate(() => {
     window.exits = []
+    window.fx = []
+    new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if (n.dataset?.effect) window.fx.push(n.dataset.effect)
+    }).observe(document.querySelector('[data-seat="6"]'), {childList:true})
     window.started = performance.now()
     document.addEventListener('animationstart', (e) => {
       if (e.animationName === 'depart') {
@@ -286,7 +290,8 @@ try {
   assert.equal(await page.locator('.obs.night').count(), 0)
   await page.waitForFunction(() => window.exits.length > 0)
   assert.deepEqual(await page.evaluate(() => window.exits), ['6'])
-  assert.ok(await page.evaluate(() => window.delay >= 750))
+  assert.ok(await page.evaluate(() => window.delay >= 3350))
+  assert.deepEqual(await page.evaluate(() => window.fx), ['shot', 'loss'])
   const stamp = page.locator('[data-seat="6"] [data-departing]')
   assert.match(await stamp.getAttribute('data-departing'), /№6 · Вбито вночі/)
   assert.equal(await stamp.evaluate((el) => getComputedStyle(el).animationName), 'depart')

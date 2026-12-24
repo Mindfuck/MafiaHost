@@ -879,7 +879,7 @@ test('mafia can agree on a teammate, changes and final notices respect the night
   assert.equal(g.players[1].status, 'ELIMINATED_NIGHT')
 })
 
-test('eliminated roles stay private from active players and from a night-only broadcast', () => {
+test('eliminated roles follow independent day and night OBS settings and stay private to players', () => {
   const { g, s } = table()
   g.players[1].status = 'ELIMINATED_VOTE'
   g.players[2].status = 'ELIMINATED_VOTE'
@@ -897,7 +897,10 @@ test('eliminated roles stay private from active players and from a night-only br
   assert.equal(guest(4)[2].role, 'sheriff')
   s.reveal = false
   assert.equal(guest(4)[2].role, undefined)
+  assert.equal(obs()[1].role, 'mafia')
+  s.obsNight = false
   assert.equal(obs()[1].role, undefined)
+  s.obsNight = true
   assert.equal(obs()[0].role, 'don')
   s.spoilers = true
   assert.equal(obs()[1].role, 'mafia')
@@ -1618,4 +1621,33 @@ test('one Don skips only the duplicate meeting, retaining the collective attack'
   assert.equal(g.phase, 'MAFIA')
   assert.equal(g.meeting, false)
   assert.deepEqual(project(g, s, 'host', 0, []).actors, [1])
+})
+
+test('escort and doctor cannot repeat a target on the next night, including host proposals', () => {
+  for (const [phase, seat] of [
+    ['ESCORT', 5],
+    ['DOCTOR', 4],
+  ] as const) {
+    const { g, s, act } = table()
+    s.nightMode = 'AUTO'
+    g.nightNumber = 2
+    g.phase = 'WAKE'
+    g.night = { [phase]: { [seat]: 6 } }
+    act('next')
+    g.nightNumber = 3
+    g.phase = phase
+    const options = () => project(g, s, 'play', seat, []).targets
+    assert.ok(!options().includes(6))
+    assert.ok(!project(g, s, 'host', 0, []).targetsByActor![seat].includes(6))
+    assert.throws(() => act('pick', { target: 6 }, seat), /Недоступна/)
+    assert.throws(() => act('pick', { seat, target: 6 }), /Недоступна/)
+    act('pick', { target: 7 }, seat)
+    act('confirmTurn')
+    g.phase = 'WAKE'
+    act('next')
+    g.nightNumber = 4
+    g.phase = phase
+    assert.ok(options().includes(6))
+    assert.ok(!options().includes(7))
+  }
 })

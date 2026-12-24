@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { MinusCircle, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { claims, marks, opinions, reactionLabels, roles, type Mark, type Role } from '../../shared/model'
 
@@ -13,7 +14,7 @@ export const descriptions: Record<Role, string> = {
   maniac:
     'Граєте самостійно. Вночі оберіть одну ціль або «Не вбивати». Лікар може врятувати ціль. Ви перемагаєте, якщо залишилися самі або вдвох із будь-ким, навіть із мафією.',
   escort:
-    'Ходите першою. Виберіть гравця, щоб заблокувати всі його дії цієї ночі. Фази гравця залишаються. Ведучий переходить далі без вибору за нього. Інші члени мафії можуть стріляти.',
+    'Ходите першою. Виберіть гравця, щоб заблокувати всі його дії цієї ночі. Не можна блокувати ту саму людину дві ночі поспіль. Фази гравця залишаються. Ведучий переходить далі без вибору за нього. Інші члени мафії можуть стріляти.',
 }
 const art = {
   civil: (
@@ -91,10 +92,10 @@ export function Reaction({ value }: { value: string }) {
     return (
       <>
         <SymbolForRole role={mark} />
-        {marks[mark]}
+        {tr(marks[mark])}
       </>
     )
-  return reactionLabels[value] ? <Emoji value={value} /> : null
+  return tr(reactionLabels[value]) ? <Emoji value={value} /> : null
 }
 export function Handbook() {
   return (
@@ -103,13 +104,15 @@ export function Handbook() {
         <div key={role}>
           <SymbolForRole role={role} />
           <div>
-            <strong>{roles[role]}</strong>
-            <p>{descriptions[role]}</p>
+            <strong>{tr(roles[role])}</strong>
+            <p>{tr(descriptions[role])}</p>
           </div>
         </div>
       ))}
       <small>
-        Сірий гравець, «Скоріше мафія» й «Скоріше мирний» — ваші особисті оцінки. Їх не бачать інші.
+        {tr(
+          'Сірий гравець, «Скоріше мафія» й «Скоріше мирний» — ваші особисті оцінки. Їх не бачать інші.',
+        )}
       </small>
     </div>
   )
@@ -125,7 +128,7 @@ function Emoji({ value }: { value: string }) {
   return (
     <svg
       role="img"
-      aria-label={reactionLabels[value]}
+      aria-label={tr(reactionLabels[value])}
       className="emotion-art"
       viewBox="0 0 36 36"
       fill="none"

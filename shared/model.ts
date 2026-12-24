@@ -69,7 +69,7 @@ export const introductions: Partial<Record<Phase, string>> = {
   MANIAC: 'Знайомство з маніяком',
 }
 export function phaseLabel(v: Pick<Game, 'phase' | 'speaker' | 'meeting' | 'outcome' | 'duel'>) {
-  if (v.phase === 'RESULTS' && v.outcome?.ballot === undefined) return 'Рішення ведучого'
+  if (v.phase === 'RESULTS' && v.outcome?.ballot === undefined) return 'Підсумки дня'
   if (v.phase === 'VOTE' && v.duel.length) return 'Переголосування'
   if (v.meeting) return introductions[v.phase] ?? phases[v.phase]
   if (v.phase === 'FAREWELL') return phases.FAREWELL + ' №' + v.speaker
@@ -86,14 +86,14 @@ export type Mode = keyof typeof modes
 export const statuses = {
   ALIVE: 'У грі',
   ELIMINATED_NIGHT: 'Вбито вночі',
-  ELIMINATED_VOTE: 'Вибув за голосами',
+  ELIMINATED_VOTE: 'Засуджено',
   ELIMINATED_FOULS: 'Дискваліфікація',
   ELIMINATED_DISCONNECT: 'Розрив зв’язку',
   LEFT: 'Вийшов з гри',
   DEAD: 'Вибув',
 }
 export type Status = keyof typeof statuses
-export const finalStatuses = { ...statuses, ALIVE: 'Вижив', ELIMINATED_VOTE: 'Заголосований' }
+export const finalStatuses = { ...statuses, ALIVE: 'Вижив' }
 export const qualities = {
   balance: 'Баланс · 480p / 720p',
   low: 'Економ · 180p / 720p',
@@ -106,7 +106,8 @@ export const fullHD = (quality?: Quality) => quality === 'stream' || quality ===
 export const barSizes = { small: 'Малий', medium: 'Середній', large: 'Великий' }
 export const scenes = { 720: 1280, 768: 1366, 900: 1600, 1080: 1920, 1440: 2560, 2160: 3840 }
 export const themes: Record<string, string> = {
-  noir: 'Нуар · Портрети',
+  noir: 'Мафія · Оригінальна',
+  club: 'Нічний клуб · Золотий нуар',
   lebiga: 'Лебіга · Студійний нуар',
   deco: 'Ар-деко · Золото',
   midnight: 'Опівніч · Неон',
@@ -181,7 +182,7 @@ export type Codec = 'av1' | 'vp9' | 'h264'
 export const tiePolicies = {
   none: 'Ніхто не вибуває',
   all: 'Вибувають усі з найбільшою кількістю голосів',
-  one: 'Вибуває один за рішенням ведучого',
+  one: 'Ведучий обирає одного з лідерів',
 }
 export function voteDuration(s: Settings) {
   return s.sequential ? s.candidateSeconds : s.voteSeconds
@@ -193,7 +194,7 @@ export function preset(i = 0) {
     preset: i,
     quality: 'balance' as Quality,
     obsOnly1080: true,
-    cardLayout: 'standard' as 'auto' | 'standard',
+    cardLayout: 'wide' as 'wide' | 'auto' | 'standard',
     obsBar: 'large' as keyof typeof barSizes,
     obsHeight: 1080 as keyof typeof scenes,
     voteSeconds: 5,

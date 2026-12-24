@@ -105,7 +105,8 @@ export function playEffect(tile: HTMLElement, kind: Effect, finished?: () => voi
   function draw(c: CanvasRenderingContext2D, ms: number) {
     c.clearRect(0, 0, w, h)
     const t = ms / life
-    const fade = unit((1 - t) * 4)
+    const tail = unit((1 - t) * 4)
+    const fade = tail * tail * (3 - 2 * tail)
     function glow(x: number, y: number, r: number, tint: string, alpha: number) {
       if (alpha <= 0) return
       const gradient = c.createRadialGradient(x, y, 0, x, y, r)
@@ -257,8 +258,12 @@ export function playEffect(tile: HTMLElement, kind: Effect, finished?: () => voi
         c.roundRect(200 - 190 * k, 150 - 140 * k, 380 * k, 280 * k, 24 * k)
         c.stroke()
       }
+      // The particle sprites already glow. Avoid 52 blurred, composited
+      // shadow layers per frame, including particles which have expired.
+      c.shadowBlur = 0
       dots.forEach((d) => {
-        const age = unit((t - d.z * 0.36) * 1.5)
+        const age = (t - d.z * 0.36) * 1.5
+        if (age <= 0 || age >= 1) return
         const x = d.x * 400 + 7 * Math.sin(age * 6 + d.a),
           y = 304 - age * (140 + 170 * d.y)
         glow(x, y, 4 + d.z * 4, color, Math.sin(age * Math.PI))
@@ -267,7 +272,7 @@ export function playEffect(tile: HTMLElement, kind: Effect, finished?: () => voi
       glow(200, 150, 113, '#0cd790', 0.78 * ease(t * 6))
       c.save()
       c.translate(200, 150)
-      const z = ease(t * 5) + 0.07 * Math.sin(t * 11)
+      const z = ease(t * 5) + 0.07 * Math.sin(t * 11) * (1 - t)
       c.scale(z, z)
       c.globalAlpha = fade
       c.strokeStyle = '#fff0ab'

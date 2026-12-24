@@ -1,3 +1,4 @@
+import { tr, useLanguage, setLanguage } from './i18n'
 import React, { lazy, Suspense, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/manrope'
@@ -10,6 +11,19 @@ const Preview = lazy(() => import('./Preview'))
 const preview = new URLSearchParams(location.search).get('preview') === 'noir'
 const Setup = lazy(() => import('./Setup'))
 const Table = lazy(() => import('./Table'))
+export function Language() {
+  const code = useLanguage()
+  return (
+    <div className="language" role="group" aria-label="Мова / Language">
+      <button type="button" lang="uk" aria-pressed={code === 'uk'} onClick={() => setLanguage('uk')}>
+        Українська
+      </button>
+      <button type="button" lang="en" aria-pressed={code === 'en'} onClick={() => setLanguage('en')}>
+        English
+      </button>
+    </div>
+  )
+}
 export function Brand({ theme }: { theme?: string } = {}) {
   const hat =
     theme === 'lebiga'
@@ -20,7 +34,7 @@ export function Brand({ theme }: { theme?: string } = {}) {
   return (
     <div className="brand">
       <img src={hat} alt="" />
-      Мафія
+      {tr('Мафія')}
     </div>
   )
 }
@@ -50,7 +64,7 @@ export function Modal({
       >
         <div className="row between">
           <h2>{title}</h2>
-          <button className="modal-close" aria-label="Закрити" onClick={close}>
+          <button className="modal-close" aria-label={tr('Закрити')} onClick={close}>
             <X />
           </button>
         </div>
@@ -60,22 +74,35 @@ export function Modal({
   )
 }
 const [, mode, id] = location.pathname.split('/')
-const titles: Record<string, string> = { play: 'Гравець', host: 'Ведучий', broadcast: 'ОБС стрім' }
-document.title = preview ? 'Нуар · Перегляд ефектів' : (titles[mode] || 'Майстер запуску') + ' · Мафія'
-createRoot(document.getElementById('root')!).render(
-  <Suspense
-    fallback={
-      <div className="center">
-        <Brand />
-      </div>
+function App() {
+  const language = useLanguage()
+  useEffect(() => {
+    document.documentElement.lang = language
+    const titles: Record<string, string> = {
+      play: tr('Гравець'),
+      host: tr('Ведучий'),
+      broadcast: tr('ОБС стрім'),
     }
-  >
-    {preview ? (
-      <Preview />
-    ) : mode && mode !== 'setup' ? (
-      <Table id={id} user={mode as 'host' | 'play' | 'broadcast'} />
-    ) : (
-      <Setup />
-    )}
-  </Suspense>,
-)
+    document.title = preview
+      ? tr('Нуар · Перегляд ефектів')
+      : (titles[mode] || tr('Майстер запуску')) + tr(' · Мафія')
+  }, [language])
+  return (
+    <Suspense
+      fallback={
+        <div className="center">
+          <Brand />
+        </div>
+      }
+    >
+      {preview ? (
+        <Preview />
+      ) : mode && mode !== 'setup' ? (
+        <Table id={id} user={mode as 'host' | 'play' | 'broadcast'} />
+      ) : (
+        <Setup />
+      )}
+    </Suspense>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)

@@ -1,6 +1,7 @@
+import { tr } from './i18n'
 import { Brass, afterLayout, settleOverlay, useCardFX } from './Noir'
 import { playEffect } from './effects'
-import { arrange } from './fitCards'
+import { cardAspect, arrange } from './fitCards'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   BadgeX,
@@ -82,7 +83,7 @@ export function Art({ role, seat, v }: { role?: Role; seat: number; v: View }) {
         v.dealCards?.find((p) => p.seat === seat && p.role === role)?.portrait ??
         studioPortraits[role][seat % studioPortraits[role].length])
       : 24
-  const pack = holiday || cell < 0 ? 'noir' : theme
+  const pack = holiday || theme === 'club' || cell < 0 ? 'noir' : theme
   const cols = pack === 'lebiga' ? 5 : 4
   const n = pack === 'lebiga' ? cell : (role ? Object.keys(roles).indexOf(role) : 7) * 2 + (seat % 2)
   // Frame tall portraits inside their own cell, away from seams and hands.
@@ -107,7 +108,7 @@ type Person = View['players'][number]
 const nightIcons = {
   DOCTOR: [HeartPulse, 'Лікування'],
   DOCTOR_CHECK: [ScanEye, 'Пошук маніяка'],
-  ESCORT: [Ban, 'Блокування'],
+  ESCORT: [Ban, 'Заблоковано'],
   MAFIA: [Crosshair, 'Постріл'],
   DON: [Search, 'Дон'],
   SHERIFF: [ScanEye, 'Шериф'],
@@ -172,15 +173,17 @@ function Visits({ marks }: { marks: NightMark[] }) {
     const [symbol, action] = nightIcons[phase as keyof typeof nightIcons]
     const Icon =
       state === 'confirmed' && ['DON', 'DOCTOR_CHECK', 'SHERIFF'].includes(phase) ? Eye : symbol
-    const label = result && result !== action ? action + ' · ' + result : action
-    const status = state === 'proposal' ? 'Пропозиція' : state === 'choice' ? 'Вибір' : 'Затверджено'
+    const label =
+      result && result !== action && phase !== 'ESCORT' ? tr(action) + ' · ' + tr(result) : tr(action)
+    const status =
+      state === 'proposal' ? tr('Пропозиція') : state === 'choice' ? tr('Вибір') : tr('Затверджено')
     const title =
-      'Ніч ' +
+      tr('Ніч ') +
       night +
       ' · ' +
       status +
       ' · ' +
-      phases[phase] +
+      tr(phases[phase]) +
       ' · №' +
       actors.join(', №') +
       ' · ' +
@@ -219,9 +222,9 @@ function knownRole(v: View, p: Person) {
 function Suspicion({ v, seat, act }: { v: View; seat: number; act: Act }) {
   if (v.proposals?.includes(seat))
     return (
-      <span className="badge draft-badge" title="Попередній вибір">
+      <span className="badge draft-badge" title={tr('Попередній вибір')}>
         <MousePointer2 />
-        <i>Вибір</i>
+        <i>{tr('Вибір')}</i>
       </span>
     )
   const by = v.nominatedBy?.[seat]
@@ -234,12 +237,12 @@ function Suspicion({ v, seat, act }: { v: View; seat: number; act: Act }) {
     )
   )
     return null
-  const author = by === 0 ? 'Ведучий' : by ? '№' + by : ''
-  const title = 'Підозра' + (author ? ' від ' + author : '')
+  const author = by === 0 ? tr('Ведучий') : by ? '№' + by : ''
+  const title = tr('Підозра') + (author ? tr(' від ') + author : '')
   const label = (
     <>
       <Flag />
-      <i>Підозра</i>
+      <i>{tr('Підозра')}</i>
       {author}
     </>
   )
@@ -247,8 +250,8 @@ function Suspicion({ v, seat, act }: { v: View; seat: number; act: Act }) {
     return (
       <button
         className="badge suspicion"
-        title={title + ' · Натисніть, щоб зняти'}
-        aria-label={'Зняти підозру з №' + seat}
+        title={title + tr(' · Натисніть, щоб зняти')}
+        aria-label={tr('Зняти підозру з №') + seat}
         onClick={() => act('withdrawNomination', { seat })}
       >
         {label}
@@ -303,7 +306,7 @@ function Tile({
               : Skull
   const Icon = alive(p) ? Check : cause
   const extra = v.interjection === p.seat
-  const offer = (extra ? 'Забрати слово' : 'Дати слово') + ' · №' + p.seat
+  const offer = (extra ? tr('Забрати слово') : tr('Дати слово')) + ' · №' + p.seat
   const final = inDiscussion(v)
   const known = knownRole(v, p)
   const ballot = v.outcome?.ballot
@@ -311,7 +314,7 @@ function Tile({
   const votes = Object.values(choices).filter((x) => x === p.seat).length
   const obs = v.user === 'broadcast',
     host = p.seat === 0
-  const status = final ? finalStatuses[p.status] : statuses[p.status]
+  const status = final ? tr(finalStatuses[p.status]) : tr(statuses[p.status])
   const out = !alive(p),
     live =
       out &&
@@ -327,13 +330,15 @@ function Tile({
     ((night && (v.actors.includes(p.seat) || v.blockedActors.includes(p.seat))) ||
       v.speaker === p.seat ||
       (v.phase === 'DUEL' && v.duel.includes(p.seat)))
-  const turnLabel = v.blockedActors.includes(p.seat)
-    ? 'Дію заблоковано'
+  const marksHere = v.nightMarks.filter((x) => x.target === p.seat)
+  const blockedTurn = v.blockedActors.includes(p.seat)
+  const turnLabel = blockedTurn
+    ? tr('Заблоковано')
     : (v.pending[p.seat] ?? v.actions[p.seat]) === 0
-      ? passLabel(v.phase)
+      ? tr(passLabel(v.phase))
       : v.meeting
-        ? 'Знайомство'
-        : 'Хід'
+        ? tr('Знайомство')
+        : tr('Хід')
   const options = director ? v.targetsByActor?.[who] : v.targets
   const voting = v.phase === 'VOTE'
   const tieBreak = director && tieChoices(v).includes(p.seat)
@@ -356,6 +361,14 @@ function Tile({
           ([actor, n]) => n === p.seat && v.pending[+actor] === undefined,
         )) ||
       (v.actions[who] === p.seat && v.pending[who] === undefined))
+  const marked = marksHere.some(
+    (x) =>
+      x.state === 'confirmed' &&
+      ((blockedTurn && x.phase === 'ESCORT') ||
+        (selected &&
+          x.phase === (v.inspection?.phase ?? v.phase) &&
+          x.night === (v.nightNumber || v.day))),
+  )
   const nominate =
     !v.turnDone &&
     ((!director && v.phase === 'DAY') || v.phase === 'SPEECH') &&
@@ -427,13 +440,13 @@ function Tile({
       <Brass />
       {v.blocked && p.seat === v.me && (
         <div className="blocked-seat" data-private>
-          <Ban aria-label="Дію заблоковано" />
+          <Ban aria-label={tr('Дію заблоковано')} />
         </div>
       )}
       {movable && (
         <Grip
           className="handle"
-          aria-label={v.phase === 'DEAL' ? 'Перетягнути роль' : 'Перетягнути гравця'}
+          aria-label={v.phase === 'DEAL' ? tr('Перетягнути роль') : tr('Перетягнути гравця')}
         />
       )}
       {out && !live && !final ? (
@@ -441,7 +454,7 @@ function Tile({
           <div className="seal">
             <Icon />
           </div>
-          <strong>{p.status === 'ELIMINATED_VOTE' ? 'Заголосовано' : statuses[p.status]}</strong>
+          <strong>{tr(statuses[p.status])}</strong>
         </div>
       ) : !p.visible ? (
         <Moon className="placeholder" />
@@ -467,8 +480,8 @@ function Tile({
       )}
       {live && !final && (
         <strong className="on-air">
-          {statuses[p.status]}
-          {obs && p.seat === v.streamer ? ' · В ефірі' : ''}
+          {tr(statuses[p.status])}
+          {obs && p.seat === v.streamer ? tr(' · В ефірі') : ''}
         </strong>
       )}
       <>
@@ -479,7 +492,8 @@ function Tile({
                 '№' + p.seat
               ) : (
                 <>
-                  <Crown /> Ведучий
+                  <Crown />
+                  {tr(' Ведучий')}
                 </>
               )}
             </span>
@@ -488,7 +502,7 @@ function Tile({
                 {!obs && !out && p.hidden && <VideoOff />}
                 {!out && (!p.mic || !peer?.isMicrophoneEnabled) ? <MicOff /> : null}
                 {!obs && !out && p.fouls > 0 && (
-                  <span className="fouls" title={'Фоли · ' + p.fouls}>
+                  <span className="fouls" title={tr('Фоли · ') + p.fouls}>
                     {'●'.repeat(p.fouls)}
                   </span>
                 )}
@@ -513,9 +527,9 @@ function Tile({
               )}
               {(['muted', 'hidden'] as const).map((k) => {
                 const name =
-                  (p[k] ? 'Дозволити ' : 'Вимкнути ') +
-                  (k === 'muted' ? 'мікрофон' : 'камеру') +
-                  ' за столом · №' +
+                  (p[k] ? tr('Дозволити ') : tr('Вимкнути ')) +
+                  (k === 'muted' ? tr('мікрофон') : tr('камеру')) +
+                  tr(' за столом · №') +
                   p.seat
                 return (
                   <button
@@ -549,34 +563,40 @@ function Tile({
             <div className="tile-flags">
               <Suspicion v={v} seat={p.seat} act={act} />
               {p.immune && (
-                <span className="badge shield" title="Імунітет від виключення до ночі">
+                <span className="badge shield" title={tr('Імунітет від виключення до ночі')}>
                   <Shield />
-                  <i>Імунітет</i>
+                  <i>{tr('Імунітет')}</i>
                 </span>
               )}
               {!obs && votes > 0 && (
-                <span className="badge count" aria-label={'Отримано голосів · ' + votes}>
+                <span className="badge count" aria-label={tr('Отримано голосів · ') + votes}>
                   {votes}
                   <Vote />
                 </span>
               )}
               <div className="turn-info">
                 {ballotNow && !pending && !selected && (
-                  <span className="turn-tag" title="Голосування">
+                  <span className="turn-tag" title={tr('Голосування')}>
                     <Vote />
-                    <i>Голосування</i>
+                    <i>{tr('Голосування')}</i>
                   </span>
                 )}
-                {(pending || selected || active) && (
+                {(pending || (!marked && (selected || active))) && (
                   <span
                     data-private
                     className="turn-tag"
-                    title={pending ? 'Пропозиція' : selected ? 'Обрано' : turnLabel}
+                    title={pending ? tr('Пропозиція') : selected ? tr('Обрано') : turnLabel}
                   >
                     {' '}
                     {pending ? <CircleHelp /> : selected ? <Check /> : <ScanEye />}
                     <i>
-                      {pending ? (obs ? 'Пропозиція' : 'Підтвердити?') : selected ? 'Обрано' : turnLabel}
+                      {pending
+                        ? obs
+                          ? tr('Пропозиція')
+                          : tr('Підтвердити?')
+                        : selected
+                          ? tr('Обрано')
+                          : turnLabel}
                     </i>
                   </span>
                 )}
@@ -585,13 +605,13 @@ function Tile({
                     className="negative-clue"
                     data-private
                     data-action={negative.phase}
-                    title={'Ніч ' + negative.night + ' · ' + negative.result}
-                    aria-label={negative.result}
+                    title={tr('Ніч ') + negative.night + ' · ' + tr(negative.result)}
+                    aria-label={tr(negative.result)}
                   >
                     <SymbolForRole role={negativeRole} />
                   </span>
                 )}
-                <Visits marks={v.nightMarks.filter((x) => x.target === p.seat)} />
+                <Visits marks={marksHere} />
               </div>
             </div>
           )}
@@ -614,19 +634,19 @@ function Tile({
               onClick={(e) => e.stopPropagation()}
               data-role={known}
               data-private
-              title={'Підтверджено · ' + roles[known]}
-              aria-label={'Підтверджено · ' + roles[known]}
+              title={tr('Підтверджено · ') + tr(roles[known])}
+              aria-label={tr('Підтверджено · ') + tr(roles[known])}
             >
               <Eye />
               <SymbolForRole role={known} />
-              <i>{roles[known]}</i>
+              <i>{tr(roles[known])}</i>
             </em>
           )}
           {!final && !!choices[p.seat] && <em className="cast-vote">→ №{choices[p.seat]}</em>}
           {!known && p.role && (!obs || reveal) && (
-            <em data-private data-role={p.role} title={roles[p.role]}>
+            <em data-private data-role={p.role} title={tr(roles[p.role])}>
               {reveal && !final && <Art role={p.role} seat={p.seat} v={v} />}
-              <SymbolForRole role={p.role} /> <i>{roles[p.role]}</i>
+              <SymbolForRole role={p.role} /> <i>{tr(roles[p.role])}</i>
             </em>
           )}
           {notes && (
@@ -634,17 +654,19 @@ function Tile({
               className="my-mark"
               data-private
               data-role={mark}
-              aria-label={'Мітка №' + p.seat}
-              title={mark ? marks[mark] : 'Позначити гравця'}
+              aria-label={tr('Мітка №') + p.seat}
+              title={mark ? tr(marks[mark]) : tr('Позначити гравця')}
               onClick={markRole}
             >
               {mark ? <SymbolForRole role={mark} /> : <Tag />}
-              <span>{mark ? marks[mark] : 'Мітка'}</span>
+              <span>{mark ? tr(marks[mark]) : tr('Мітка')}</span>
             </button>
           )}
         </div>
       </>
-      {!final && !obs && alive(p) && !p.online && <div className="offline">Перепідключення…</div>}
+      {!final && !obs && alive(p) && !p.online && (
+        <div className="offline">{tr('Перепідключення…')}</div>
+      )}
 
       {bubble &&
         canReact(v.phase, p) &&
@@ -669,14 +691,14 @@ function Matrix({
   render,
   spotlight = false,
   phase,
-  standard = true,
+  layoutMode = 'standard',
   animate = false,
 }: {
   people: Slot[]
   render: (p: Slot) => ReactNode
   spotlight?: boolean
   phase?: string
-  standard?: boolean
+  layoutMode?: View['settings']['cardLayout']
   animate?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -689,7 +711,15 @@ function Matrix({
         height = matrix.clientHeight
       if (!width || !height) return
       const gap = parseFloat(getComputedStyle(matrix).columnGap) || 0
-      const layout = arrange(tiles.length, width, height, gap, standard, spotlight)
+      const layout = arrange(
+        tiles.length,
+        width,
+        height,
+        gap,
+        layoutMode !== 'auto',
+        spotlight,
+        layoutMode === 'auto' ? 4 / 3 : cardAspect(layoutMode),
+      )
       const old = tiles.map((el) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight])
       tiles.forEach((el, i) => {
         const { left, top, width: w, height: h } = layout[i]
@@ -735,9 +765,9 @@ function Matrix({
     })
     ob.observe(matrix)
     return () => ob.disconnect()
-  }, [order, standard, spotlight, animate, phase])
+  }, [order, layoutMode, spotlight, animate, phase])
   return (
-    <div ref={ref} className={'matrix placed' + (standard ? ' uniform' : ' flexible')}>
+    <div ref={ref} className={'matrix placed' + (layoutMode !== 'auto' ? ' uniform' : ' flexible')}>
       {people.map((p) => render(p))}
     </div>
   )
@@ -778,7 +808,7 @@ export function Grid({
     for (const p of v.players) {
       if (alive(p)) departures.current.delete(p.seat)
       else if (old.some((o) => o.seat === p.seat && alive(o)))
-        departures.current.set(p.seat, '№' + p.seat + ' · ' + statuses[p.status])
+        departures.current.set(p.seat, '№' + p.seat + ' · ' + tr(statuses[p.status]))
     }
   }, [v.players, effects])
   const { hover, gestures } = useSeatDrag(v, act)
@@ -821,10 +851,10 @@ export function Grid({
         <div key={'empty' + p.seat} data-seat={p.seat} className={'tile vacant ' + drag}>
           <Brass />
           <span>№{p.seat}</span>
-          <small>Вільне місце</small>
+          <small>{tr('Вільне місце')}</small>
           {v.user === 'host' && v.settings.seats > 4 && (
             <button
-              title={'Прибрати місце №' + p.seat}
+              title={tr('Прибрати місце №') + p.seat}
               onClick={() => act('removeSeat', { seat: p.seat })}
             >
               <Minus />
@@ -861,19 +891,41 @@ export function Grid({
   const ordered = packed ? [people.find((p) => p.seat === focus[0])!, ...others] : people
   useLayoutEffect(() => {
     if (!effects || !departures.current.size) return
+    const pending: Element[] = []
+    for (const seat of departures.current.keys()) {
+      if (!v.sunrise?.victims.includes(seat)) continue
+      const exit = stage.current?.querySelector('[data-seat="' + seat + '"] .farewell')
+      if (exit) {
+        pending.push(exit)
+        exit.setAttribute('data-awaiting-shot', '')
+      }
+    }
     const show = () => {
+      for (const exit of pending) exit.removeAttribute('data-awaiting-shot')
       for (const [seat, label] of departures.current) {
         const exit = stage.current?.querySelector('[data-seat="' + seat + '"] :is(.farewell, .on-air)')
-        exit?.setAttribute('data-departing', label)
-        if (exit?.parentElement) {
-          const cause = exit.getAttribute('data-cause')
+        const tile = exit?.parentElement
+        if (!tile || !exit) continue
+        const cause = exit.getAttribute('data-cause')
+        const depart = () => {
+          if (!exit.isConnected || tile.closest('[data-lite]')) return
+          exit.setAttribute('data-departing', label)
           if (cause === 'ELIMINATED_VOTE' || cause === 'ELIMINATED_NIGHT')
-            playEffect(exit.parentElement, cause === 'ELIMINATED_VOTE' ? 'seal' : 'loss')
+            playEffect(tile, cause === 'ELIMINATED_VOTE' ? 'seal' : 'loss')
         }
+        // The public sunrise carries seats only. Both attackers look identical.
+        if (v.sunrise?.victims.includes(seat)) playEffect(tile, 'shot', depart)
+        else depart()
       }
       departures.current.clear()
     }
-    if (stage.current) return afterLayout(stage.current, show, 810)
+    if (stage.current) {
+      const cancel = afterLayout(stage.current, show, 810)
+      return () => {
+        cancel()
+        for (const exit of pending) exit.removeAttribute('data-awaiting-shot')
+      }
+    }
   }, [arrangement, v.phase, v.speaker, packed, effects])
   if (v.user === 'broadcast' && v.settings.obsNight && v.meeting && v.actors.length)
     return <Introduction key={v.phase} v={v} tile={tile} />
@@ -886,8 +938,11 @@ export function Grid({
             <Art role="escort" v={v} seat={0} />
             <Ban />
           </div>
-          <strong>Хід заблоковано</strong>
-          <span>Спокусниця · ніч {v.nightNumber || v.day}</span>
+          <strong>{tr('Хід заблоковано')}</strong>
+          <span>
+            {tr('Спокусниця · ніч ')}
+            {v.nightNumber || v.day}
+          </span>
         </div>
       )}
       {markAt > 0 && selected && !knownRole(v, selected) && canAnnotate(v) && (
@@ -899,7 +954,7 @@ export function Grid({
           phase={v.phase}
           render={tile}
           spotlight={packed}
-          standard={v.settings.cardLayout === 'standard'}
+          layoutMode={v.settings.cardLayout}
           animate={effects}
         />
       </div>
@@ -920,7 +975,7 @@ function CheckReveal({ v }: { v: View }) {
   return (
     <section role="status" className="inspection check-reveal" data-private data-role={role}>
       <span>
-        {phases[x.phase]} · №{x.target}
+        {tr(phases[x.phase])} · №{x.target}
       </span>
       {role ? (
         <Art v={v} role={role} seat={x.target} />
@@ -929,7 +984,7 @@ function CheckReveal({ v }: { v: View }) {
           <CircleHelp />
         </div>
       )}
-      <strong>{x.result}</strong>
+      <strong>{tr(x.result)}</strong>
     </section>
   )
 }
@@ -940,7 +995,7 @@ function Portrait({ v, seat, role }: { v: View; seat?: number; role: Role }) {
       <Art v={v} seat={seat ?? 0} role={role} />
       <strong>
         <SymbolForRole role={role} />
-        {roles[role]}
+        {tr(roles[role])}
       </strong>
       <span>
         {seat === undefined
@@ -957,7 +1012,7 @@ export function DealReveal({ v, now }: { v: View; now: number }) {
   const columns =
     cards.length <= 5 ? cards.length : Math.ceil(cards.length / (cards.length <= 10 ? 2 : 3))
   return (
-    <section className="deal-reveal" data-private aria-label="Видані ролі">
+    <section className="deal-reveal" data-private aria-label={tr('Видані ролі')}>
       <div
         style={{ gridTemplateColumns: 'repeat(' + columns + ',1fr)' }}
         className={v.settings.effects ? 'animate' : ''}

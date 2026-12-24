@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { Select } from './Select'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -11,9 +12,10 @@ import {
   VideoOff,
   Volume2,
 } from 'lucide-react'
-import type { CameraStyle } from '../../shared/model'
+import { cardAspect } from './fitCards'
+import type { CameraStyle, Settings } from '../../shared/model'
 import { useDeepVoice } from './voice'
-import { Brand } from './main'
+import { Brand, Language } from './main'
 import { testSpeakers } from './sound'
 import { percentTrack } from './percentTrack'
 import { canSelectOutput, outputPicker, useSink } from './output'
@@ -125,7 +127,7 @@ function useInput(kind: Kind, enabled: boolean, id: string, clean = true) {
   return {
     enabled,
     track,
-    error: enabled ? result.error : undefined,
+    error: enabled && result.error ? tr(result.error) : undefined,
     waiting: enabled && !result.error && !track,
     retry: () => setAttempt((n) => n + 1),
   }
@@ -151,7 +153,7 @@ type Inputs = ReturnType<typeof useInputs>
 
 function MicTest({ track, output }: { track: MediaStreamTrack; output?: string }) {
   const meter = useRef<HTMLDivElement>(null)
-  const [status, setStatus] = useState('Скажіть щось…')
+  const [status, setStatus] = useState(tr('Скажіть щось…'))
   const [context, setContext] = useState<AudioContext>()
   const [recording, record] = useState(false)
   const [clip, setClip] = useState('')
@@ -181,10 +183,10 @@ function MicTest({ track, output }: { track: MediaStreamTrack; output?: string }
       if (rms > 0.008) lastSound = Date.now()
       setStatus(
         ctx.state !== 'running'
-          ? 'Увімкнути індикатор'
+          ? tr('Увімкнути індикатор')
           : Date.now() - lastSound < 1600
-            ? 'Чути звук'
-            : 'Скажіть щось…',
+            ? tr('Чути звук')
+            : tr('Скажіть щось…'),
       )
     }, 60)
     return () => {
@@ -209,7 +211,7 @@ function MicTest({ track, output }: { track: MediaStreamTrack; output?: string }
       }
       recorder.onstop = () => {
         if (chunks.length) setClip(URL.createObjectURL(new Blob(chunks, { type: chunks[0].type })))
-        else warn('Запис недоступний. Перевірте індикатор звуку.')
+        else warn(tr('Запис недоступний. Перевірте індикатор звуку.'))
         record(false)
       }
       recorder.start()
@@ -223,16 +225,16 @@ function MicTest({ track, output }: { track: MediaStreamTrack; output?: string }
         if (recorder.state !== 'inactive') recorder.stop()
       }
     } catch {
-      warn('Браузер не підтримує запис. Перевірте індикатор звуку.')
+      warn(tr('Браузер не підтримує запис. Перевірте індикатор звуку.'))
     }
   }
   return (
     <>
       <div className="row between mic-level">
-        <div className="level" aria-label="Рівень мікрофона">
+        <div className="level" aria-label={tr('Рівень мікрофона')}>
           <div ref={meter} />
         </div>
-        {status === 'Увімкнути індикатор' ? (
+        {status === tr('Увімкнути індикатор') ? (
           <button type="button" className="small" onClick={() => void context?.resume()}>
             {status}
           </button>
@@ -244,15 +246,15 @@ function MicTest({ track, output }: { track: MediaStreamTrack; output?: string }
         {typeof MediaRecorder !== 'undefined' && (
           <button className="small" type="button" disabled={recording} onClick={sample}>
             <AudioLines />
-            {recording ? 'Говоріть…' : clip ? 'Ще раз' : 'Записати 3 с'}
+            {recording ? tr('Говоріть…') : clip ? tr('Ще раз') : tr('Записати 3 с')}
           </button>
         )}
         <button className="small" type="button" disabled={recording} onClick={testSpeakers}>
           <Volume2 />
-          Тест динаміків
+          {tr('Тест динаміків')}
         </button>
       </div>
-      {clip && <audio ref={preview} controls src={clip} aria-label="Прослухати запис" />}
+      {clip && <audio ref={preview} controls src={clip} aria-label={tr('Прослухати запис')} />}
       {error && <small>{error}</small>}
     </>
   )
@@ -265,7 +267,11 @@ export function DeviceCheck({
   confirm,
   error,
   guest,
+  layout,
+  seat,
 }: {
+  layout: Settings['cardLayout']
+  seat?: number
   inputs: Inputs
   devices: Devices
   edit: (d: Devices) => void
@@ -301,9 +307,37 @@ export function DeviceCheck({
       navigator.mediaDevices?.removeEventListener?.('devicechange', refresh)
     }
   }, [camera.track, mic.track, devices.output])
+  const [measured, measure] = useState<number>()
+  useEffect(() => {
+    const card = document.querySelector<HTMLElement>('.table .tile[data-seat="' + seat + '"]')
+    if (!card) return
+    const observer = new ResizeObserver(
+      ([
+        {
+          contentRect: { width, height },
+        },
+      ]) => {
+        if (width && height) measure(width / height)
+      },
+    )
+    observer.observe(card)
+    return () => observer.disconnect()
+  }, [layout, seat])
+  const ratio = measured || cardAspect(layout)
   const frame = devices.frame ?? baseFrame
   const frameEdit = (change: Partial<CameraStyle>) =>
     edit({ ...devices, frame: { ...frame, ...change } })
+  // Both object-position and the zoom origin use frame percentages. The
+  // remaining space can be negative (a crop) or positive (letterboxing).
+  const pan = useRef<{
+    id: number
+    startX: number
+    startY: number
+    dx: number
+    dy: number
+    frame: CameraStyle
+  } | null>(null)
+  const draggable = !!camera.track && (frame.fill || frame.zoom > 100)
   const failed = camera.error || mic.error
   const waiting = camera.waiting || mic.waiting
   const content = (
@@ -316,70 +350,123 @@ export function DeviceCheck({
         confirm(name.trim())
       }}
     >
-      {guest && (
-        <>
-          <Brand />
-          <h2>Приєднатися до гри</h2>
-        </>
-      )}
-      <div className="mirror">
+      <div className="row between">
+        {guest && <Brand />}
+        <Language />
+      </div>
+      {guest && <h2>{tr('Приєднатися до гри')}</h2>}
+      <div
+        className="mirror"
+        data-pan={draggable || undefined}
+        onPointerDown={(e) => {
+          const v = video.current
+          if (!draggable || !v?.videoWidth || !e.isPrimary || e.button !== 0) return
+          const { width, height } = v.getBoundingClientRect()
+          const fit = frame.fill ? Math.max : Math.min
+          const scale = fit(width / v.videoWidth, height / v.videoHeight)
+          const zoom = frame.zoom / 100
+          pan.current = {
+            id: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            dx: (width / zoom - scale * v.videoWidth) * (frame.mirror ? -1 : 1),
+            dy: height / zoom - scale * v.videoHeight,
+            frame,
+          }
+          e.currentTarget.setPointerCapture(e.pointerId)
+        }}
+        onPointerMove={(e) => {
+          const p = pan.current
+          if (!p || p.id !== e.pointerId) return
+          const shift = (value: number, delta: number, space: number) =>
+            Math.abs(space) < 1
+              ? value
+              : Math.max(0, Math.min(100, Math.round(value + (100 * delta) / space)))
+          frameEdit({
+            x: shift(p.frame.x, e.clientX - p.startX, p.dx),
+            y: shift(p.frame.y, e.clientY - p.startY, p.dy),
+          })
+        }}
+        onLostPointerCapture={() => {
+          pan.current = null
+        }}
+        style={{ aspectRatio: String(ratio), maxWidth: 42 * ratio + 'dvh' }}
+        aria-label={tr('Попередній перегляд картки')}
+      >
         <video style={frameStyle(frame)} muted autoPlay playsInline ref={video} hidden={!camera.track} />
         {!camera.track && (
           <div className="mirror-status">
             <VideoOff />
-            {camera.waiting ? 'Дозвольте доступ до камери' : camera.error || 'Камеру вимкнено'}
+            {camera.waiting ? tr('Дозвольте доступ до камери') : camera.error || tr('Камеру вимкнено')}
           </div>
         )}
-        <div className="row">
-          <button
-            type="button"
-            aria-label="Мікрофон"
-            aria-pressed={devices.mic}
-            onClick={() => edit({ ...devices, mic: !devices.mic })}
-          >
-            {mic.enabled && !mic.error ? <Mic /> : <MicOff />}
-          </button>
-          <button
-            type="button"
-            aria-label="Камера"
-            aria-pressed={devices.cam}
-            onClick={() => edit({ ...devices, cam: !devices.cam })}
-          >
-            {camera.enabled && !camera.error ? <Video /> : <VideoOff />}
-          </button>
-        </div>
+      </div>
+      <div className="row preview-controls">
+        <small>
+          {layout === 'auto'
+            ? measured
+              ? tr('Поточна картка')
+              : tr('Адаптивний кадр за столом')
+            : layout === 'standard'
+              ? '4:3'
+              : '16:9'}
+        </small>
+        <button
+          type="button"
+          aria-label={tr('Мікрофон')}
+          aria-pressed={devices.mic}
+          onClick={() => edit({ ...devices, mic: !devices.mic })}
+        >
+          {mic.enabled && !mic.error ? <Mic /> : <MicOff />}
+        </button>
+        <button
+          type="button"
+          aria-label={tr('Камера')}
+          aria-pressed={devices.cam}
+          onClick={() => edit({ ...devices, cam: !devices.cam })}
+        >
+          {camera.enabled && !camera.error ? <Video /> : <VideoOff />}
+        </button>
       </div>
       <div className="row">
         {(['video', 'audio'] as const).map((kind) => (
           <Select
             key={kind}
-            aria-label={labels[kind]}
+            aria-label={tr(labels[kind])}
             value={devices[kind]}
             onChange={(e) =>
               edit({ ...devices, [kind]: e.target.value, [kind === 'audio' ? 'mic' : 'cam']: true })
             }
           >
-            <option value="">{labels[kind]} · типово</option>
+            <option value="">
+              {tr(labels[kind])}
+              {tr(' · типово')}
+            </option>
             {devicesList
               .filter((x) => x.kind === kind + 'input')
               .map((x, i) => (
                 <option key={x.deviceId} value={x.deviceId}>
-                  {x.label || labels[kind] + ' ' + (i + 1)}
+                  {x.label || tr(labels[kind]) + ' ' + (i + 1)}
                 </option>
               ))}
           </Select>
         ))}
       </div>
       <details className="frame-settings">
-        <summary>Кадрування й віддзеркалення</summary>
-        <small>Зміни видно за столом та в OBS. Початково показуємо весь кадр.</small>
+        <summary>{tr('Кадрування й віддзеркалення')}</summary>
+        <small>
+          {tr(
+            'Збільште масштаб і перетягніть зображення або скористайтеся повзунками. Ваше кадрування побачать за столом і в OBS. ',
+          )}
+          {layout === 'auto' && tr('Пропорції залежать від екрана й кількості гравців.')}
+        </small>
         <label className="row">
           <input
             type="checkbox"
             checked={frame.mirror}
             onChange={(e) => frameEdit({ mirror: e.target.checked })}
           />
-          Віддзеркалити відео
+          {tr('Віддзеркалити відео')}
         </label>
         <label className="row">
           <input
@@ -389,11 +476,11 @@ export function DeviceCheck({
               frameEdit({ fill: !e.target.checked, ...(e.target.checked ? { zoom: 100 } : {}) })
             }
           />
-          Адаптувати зображення під розмір картки
+          {tr('Адаптувати зображення під розмір картки')}
         </label>
         {(['zoom', 'x', 'y'] as const).map((k, i) => (
           <label key={k} className="row">
-            {['Масштаб', 'По горизонталі', 'По вертикалі'][i]}
+            {[tr('Масштаб'), tr('По горизонталі'), tr('По вертикалі')][i]}
             <input
               type="range"
               {...(k === 'zoom' ? percentTrack(frame.zoom, 100, 200) : percentTrack(frame[k]))}
@@ -403,14 +490,14 @@ export function DeviceCheck({
           </label>
         ))}
         <button type="button" className="small" onClick={() => frameEdit(baseFrame)}>
-          Скинути кадр
+          {tr('Скинути кадр')}
         </button>
       </details>
       {canSelectOutput ? (
         <label>
-          Динаміки
+          {tr('Динаміки')}
           <Select
-            aria-label="Динаміки"
+            aria-label={tr('Динаміки')}
             value={devices.output || ''}
             onChange={async (e) => {
               const output = e.target.value
@@ -421,48 +508,48 @@ export function DeviceCheck({
                   list((old) => [...old.filter((x) => x.deviceId !== sink.deviceId), sink])
                   edit({ ...devices, output: sink.deviceId })
                 } catch {
-                  outputError('Пристрій не вибрано. Перевірте дозвіл на вибір динаміків.')
+                  outputError(tr('Пристрій не вибрано. Перевірте дозвіл на вибір динаміків.'))
                 }
               } else edit({ ...devices, output })
             }}
           >
-            <option value="">Системний вихід</option>
+            <option value="">{tr('Системний вихід')}</option>
             {devicesList
               .filter((d) => d.kind === 'audiooutput' && d.deviceId !== 'default')
               .map((d, i) => (
                 <option key={d.deviceId} value={d.deviceId}>
-                  {d.label || 'Динаміки ' + (i + 1)}
+                  {d.label || tr('Динаміки ') + (i + 1)}
                 </option>
               ))}
-            {outputPicker && <option value="@choose">Вибрати інший вихід…</option>}
+            {outputPicker && <option value="@choose">{tr('Вибрати інший вихід…')}</option>}
           </Select>
           {pickerError && <small>{pickerError}</small>}
         </label>
       ) : (
-        <small>Динаміки можна вибрати в налаштуваннях системи.</small>
+        <small>{tr('Динаміки можна вибрати в налаштуваннях системи.')}</small>
       )}
       <label>
-        Обробка голосу
+        {tr('Обробка голосу')}
         <Select
           value={devices.deep ? 'deep' : devices.clean === false ? 'off' : 'browser'}
           onChange={(e) =>
             edit({ ...devices, clean: e.target.value === 'browser', deep: e.target.value === 'deep' })
           }
         >
-          <option value="browser">Браузер · шумозаглушення й автогучність</option>
-          <option value="deep">DeepFilterNet3 · локальне очищення голосу</option>
-          <option value="off">Без шумозаглушення</option>
+          <option value="browser">{tr('Браузер · шумозаглушення й автогучність')}</option>
+          <option value="deep">{tr('DeepFilterNet3 · локальне очищення голосу')}</option>
+          <option value="off">{tr('Без шумозаглушення')}</option>
         </Select>
       </label>
       {devices.deep && (
         <small role="status">
           {inputs.failed
-            ? 'DeepFilterNet3 недоступний або перевантажений. Працює обробка браузера.'
+            ? tr('DeepFilterNet3 недоступний або перевантажений. Працює обробка браузера.')
             : inputs.enhanced
-              ? 'DeepFilterNet3 активний · 48 кГц'
+              ? tr('DeepFilterNet3 активний · 48 кГц')
               : mic.track
-                ? 'Завантажуємо фільтр (~22 МБ). Тимчасово чути оригінал.'
-                : 'Фільтр запуститься з мікрофоном.'}
+                ? tr('Завантажуємо фільтр (~22 МБ). Тимчасово чути оригінал.')
+                : tr('Фільтр запуститься з мікрофоном.')}
         </small>
       )}
       {mic.track ? (
@@ -471,14 +558,14 @@ export function DeviceCheck({
         <div className="row between">
           <small>
             {mic.waiting
-              ? 'Дозвольте доступ до мікрофона'
+              ? tr('Дозвольте доступ до мікрофона')
               : mic.error
-                ? 'Мікрофон недоступний'
-                : 'Мікрофон вимкнено'}
+                ? tr('Мікрофон недоступний')
+                : tr('Мікрофон вимкнено')}
           </small>
           <button className="small" type="button" onClick={testSpeakers}>
             <Volume2 />
-            Тест динаміків
+            {tr('Тест динаміків')}
           </button>
         </div>
       )}
@@ -488,14 +575,15 @@ export function DeviceCheck({
             (kind) =>
               inputs[kind].error && (
                 <strong key={kind}>
-                  {labels[kind]} · {inputs[kind].error}
+                  {tr(labels[kind])} · {inputs[kind].error}
                 </strong>
               ),
           )}
-          {[mic.error, camera.error].includes('Немає дозволу') && (
+          {[mic.error, camera.error].includes(tr('Немає дозволу')) && (
             <small>
-              Якщо запит не з’являється, відкрийте дозволи сайту біля адреси, дозвольте потрібний
-              пристрій і повторіть. Перевірте також доступ браузера в налаштуваннях системи.
+              {tr(
+                'Якщо запит не з’являється, відкрийте дозволи сайту біля адреси, дозвольте потрібний пристрій і повторіть. Перевірте також доступ браузера в налаштуваннях системи.',
+              )}
             </small>
           )}
           <button
@@ -507,39 +595,41 @@ export function DeviceCheck({
             }}
           >
             <RefreshCw />
-            Повторити запит
+            {tr('Повторити запит')}
           </button>
         </div>
       )}
       <small>
         {waiting
-          ? 'Дайте дозвіл у браузері або вимкніть непотрібний пристрій під відео.'
-          : 'Під час перевірки вас ніхто не бачить і не чує. Тестовий запис лишається на цьому пристрої.'}
+          ? tr('Дайте дозвіл у браузері або вимкніть непотрібний пристрій під відео.')
+          : tr(
+              'Під час перевірки вас ніхто не бачить і не чує. Тестовий запис лишається на цьому пристрої.',
+            )}
       </small>
       {guest && (
         <label>
-          Ваш нікнейм
+          {tr('Ваш нікнейм')}
           <input
             autoFocus
             required
             maxLength={24}
             value={name}
             onChange={(e) => set(e.target.value)}
-            placeholder="Введіть ім’я"
+            placeholder={tr('Введіть ім’я')}
           />
         </label>
       )}
-      {error && <p className="alert">{error}</p>}
+      {error && <p className="alert">{tr(error)}</p>}
       <button className="primary" disabled={waiting || (guest && !name.trim())}>
         {guest ? (
           <>
-            Сісти за стіл
+            {tr('Сісти за стіл')}
             <ArrowRight />
           </>
         ) : (
           <>
             <Check />
-            Застосувати
+            {tr('Застосувати')}
           </>
         )}
       </button>

@@ -106,7 +106,7 @@ try {
   await host.getByTitle('Налаштування').click()
   assert.equal(await guest.getAttribute('href'), latest)
   assert.equal(current, host.url())
-  await host.getByLabel('Анімації на цьому пристрої').uncheck()
+  await host.getByLabel('Покращені анімації').uncheck()
   await host.locator('.table[data-lite]').waitFor()
   assert.equal(await player.locator('.table[data-lite]').count(), 0)
   assert.equal(await obs.locator('.table[data-lite]').count(), 0)

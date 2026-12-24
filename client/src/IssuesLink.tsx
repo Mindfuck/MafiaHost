@@ -1,7 +1,8 @@
+import { tr } from './i18n'
 import { Bug } from 'lucide-react'
 
 export function IssuesLink({ compact = false }: { compact?: boolean }) {
-  const label = 'Повідомити про проблему на GitHub Issues'
+  const label = tr('Повідомити про проблему на GitHub Issues')
   return (
     <a
       className="button issues-link"

@@ -113,7 +113,7 @@ export function useCardFX(v: View, stage: RefObject<HTMLDivElement | null>, enab
       timer = window.setTimeout(
         () => {
           show(at)
-          timer = window.setTimeout(() => show(undefined), 2550)
+          timer = window.setTimeout(() => show(undefined), 3550)
         },
         enabled ? 120 : 0,
       )

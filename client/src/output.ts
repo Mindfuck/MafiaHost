@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { useEffect, useState, type RefObject } from 'react'
 import { routeSound } from './sound'
 
@@ -15,7 +16,7 @@ export function useOutputDevice(id: string, reset: () => void) {
     let live = true
     const failed = () => {
       if (!live) return
-      warn('Вихід недоступний. Звук повернуто на системний пристрій.')
+      warn(tr('Вихід недоступний. Звук повернуто на системний пристрій.'))
       reset()
     }
     const changed = async () => {

@@ -210,7 +210,7 @@ try {
       const { backgroundImage, backgroundColor, color } = getComputedStyle(button)
       return [backgroundImage, backgroundColor, color]
     })
-  for (const theme of ['noir', 'lebiga', 'deco', 'midnight', 'newyear', 'halloween']) {
+  for (const theme of ['noir', 'club', 'lebiga', 'deco', 'midnight', 'newyear', 'halloween']) {
     await host.getByTitle('Налаштування').click()
     await host.getByLabel('Тема', { exact: true }).selectOption(theme)
     await host.locator('.table[data-theme="' + theme + '"]').waitFor()

@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import {
   Room,
@@ -72,8 +73,8 @@ function usePublication(
       if (!cancelled)
         warn(
           source === Track.Source.Camera
-            ? 'Камера працює, але відео не передається'
-            : 'Не вдалося передати звук у кімнату',
+            ? tr('Камера працює, але відео не передається')
+            : tr('Не вдалося передати звук у кімнату'),
         )
     })
     const check = window.setInterval(() => {
@@ -167,11 +168,11 @@ function useVideoReceipt(v: View | undefined, room: Room | undefined, socket: So
     return () => clearTimeout(t)
   }, [sid, me, hostOnline, socket, receipt])
   if (!sid || !me || me < 0) return
-  if (!hostOnline) return 'Пульт офлайн'
-  if (slow) return 'Немає підтвердження від пульта'
+  if (!hostOnline) return tr('Пульт офлайн')
+  if (slow) return tr('Немає підтвердження від пульта')
   return receipt.sid === sid && Date.now() - receipt.at < 12000
-    ? 'Пульт отримує відео'
-    : 'Перевіряємо відео…'
+    ? tr('Пульт отримує відео')
+    : tr('Перевіряємо відео…')
 }
 
 // Only route the microphone through Web Audio when a gain adjustment was requested.
@@ -273,11 +274,13 @@ export function useMedia(
         relayRetry.current = !!ice && !relay && !connected
         warn(
           signalled && !connected
-            ? 'Лобі доступне, але WebRTC не з’єднався. ' +
+            ? tr('Лобі доступне, але WebRTC не з’єднався. ') +
                 (relayRetry.current
-                  ? 'Пробуємо через TURN.'
-                  : 'Ведучому варто перевірити доступ до локальної мережі, порти LiveKit та TURN. Повторюємо…')
-            : 'Медіазв’язок перервано. Повторюємо…',
+                  ? tr('Пробуємо через TURN.')
+                  : tr(
+                      'Ведучому варто перевірити доступ до локальної мережі, порти LiveKit та TURN. Повторюємо…',
+                    ))
+            : tr('Медіазв’язок перервано. Повторюємо…'),
         )
         timer = window.setTimeout(() => retry((x) => x + 1), 6000)
       }
@@ -383,7 +386,7 @@ export function useMedia(
     r.on(RoomEvent.TrackSubscriptionFailed, () => {
       if (dead) return
       socket?.volatile.emit('refreshMedia')
-      warn('Не вдалося отримати медіа. Перевірте з’єднання.')
+      warn(tr('Не вдалося отримати медіа. Перевірте з’єднання.'))
     })
     r.on(RoomEvent.TrackSubscribed, () => {
       if (!dead) warn('')

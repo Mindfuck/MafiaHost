@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { useEffect, useState } from 'react'
 import { Check, Copy, Globe, QrCode, RefreshCw, Undo2 } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
@@ -13,14 +14,16 @@ export function RotateGuests({ rotate, disabled }: { rotate: () => void; disable
       onClick={() => {
         if (
           confirm(
-            'Замінити гостьове посилання? Старі запрошення й невикористані посилання повернення перестануть діяти. Учасники збережуть свої місця.',
+            tr(
+              'Замінити гостьове посилання? Старі запрошення й невикористані посилання повернення перестануть діяти. Учасники збережуть свої місця.',
+            ),
           )
         )
           rotate()
       }}
     >
       <RefreshCw />
-      Замінити посилання для гостей
+      {tr('Замінити посилання для гостей')}
     </button>
   )
 }
@@ -87,14 +90,16 @@ export function HostAccess({
     if (
       action === 'rotateHost' &&
       !confirm(
-        'Замінити посилання ведучого? Старі посилання на локальний і віддалений пульти стануть недійсними. Запрошеного ведучого буде відключено.',
+        tr(
+          'Замінити посилання ведучого? Старі посилання на локальний і віддалений пульти стануть недійсними. Запрошеного ведучого буде відключено.',
+        ),
       )
     )
       return
     const reclaim = action === 'revoke' && access?.claimed
     if (
       action === 'revoke' &&
-      !confirm('Відкликати посилання? Запрошений ведучий втратить доступ до цієї кімнати.')
+      !confirm(tr('Відкликати посилання? Запрошений ведучий втратить доступ до цієї кімнати.'))
     )
       return
     notify('')
@@ -103,8 +108,9 @@ export function HostAccess({
     try {
       const next: Access = await api('host-access', { id, action })
       setAccess(next)
-      if (action === 'rotateHost') notify('Посилання ведучого замінено.')
-      if (action === 'rotateGuests') notify('Запрошення оновлено. Скопіюйте нове посилання для гостей.')
+      if (action === 'rotateHost') notify(tr('Посилання ведучого замінено.'))
+      if (action === 'rotateGuests')
+        notify(tr('Запрошення оновлено. Скопіюйте нове посилання для гостей.'))
       if (reclaim) onReturn?.(next.links.host)
     } catch (e) {
       setError((e as Error).message)
@@ -120,51 +126,54 @@ export function HostAccess({
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      window.prompt('Скопіюйте приватне посилання для ведучого', url)
+      window.prompt(tr('Скопіюйте приватне посилання для ведучого'), url)
     }
   }
   return (
-    <section className="host-access" aria-label="Віддалений пульт">
+    <section className="host-access" aria-label={tr('Віддалений пульт')}>
       <strong>
         <Globe />
-        Віддалений пульт
+        {tr('Віддалений пульт')}
       </strong>
       {access && (
         <>
           <small role="status">
             {access.claimed
               ? access.online
-                ? 'Запрошений ведучий керує грою.'
-                : 'Ведучий офлайн. Доступ для повторного входу збережено.'
+                ? tr('Запрошений ведучий керує грою.')
+                : tr('Ведучий офлайн. Доступ для повторного входу збережено.')
               : displaced
-                ? 'Пульт знову доступний на цьому комп’ютері.'
+                ? tr('Пульт знову доступний на цьому комп’ютері.')
                 : access.available
-                  ? 'Керування перейде, коли ведучий відкриє посилання. Ваш пульт відключиться, гра продовжиться.'
-                  : 'Для передачі пульта потрібна публічна HTTPS-адреса гри.'}
+                  ? tr(
+                      'Керування перейде, коли ведучий відкриє посилання. Ваш пульт відключиться, гра продовжиться.',
+                    )
+                  : tr('Для передачі пульта потрібна публічна HTTPS-адреса гри.')}
           </small>
           {url && (
             <small>
-              Лише для довіреної людини. За посиланням видно всі ролі й можна керувати партією до
-              відкликання доступу.
+              {tr(
+                'Лише для довіреної людини. За посиланням видно всі ролі й можна керувати партією до відкликання доступу.',
+              )}
             </small>
           )}
           <div className="access-actions">
             {displaced && !access.claimed && (
-              <button onClick={() => onReturn?.(access.links.host)}>Відкрити мій пульт</button>
+              <button onClick={() => onReturn?.(access.links.host)}>{tr('Відкрити мій пульт')}</button>
             )}
             {!displaced && access.available && !access.enabled && (
               <button disabled={busy} onClick={() => void update('invite')}>
-                Створити приватне посилання
+                {tr('Створити приватне посилання')}
               </button>
             )}
             {url && (
               <>
                 <button onClick={() => void copy()} disabled={busy}>
                   {copied ? <Check /> : <Copy />}
-                  {copied ? 'Скопійовано' : 'Копіювати посилання'}
+                  {copied ? tr('Скопійовано') : tr('Копіювати посилання')}
                 </button>
                 <button
-                  title="QR-код віддаленого пульта"
+                  title={tr('QR-код віддаленого пульта')}
                   aria-expanded={qr}
                   disabled={busy}
                   onClick={() => showQR(!qr)}
@@ -175,12 +184,12 @@ export function HostAccess({
             )}
             <button disabled={busy} onClick={() => void update('rotateHost')}>
               <RefreshCw />
-              Замінити посилання ведучого
+              {tr('Замінити посилання ведучого')}
             </button>
             {access.enabled && (
               <button disabled={busy} onClick={() => void update('revoke')}>
                 <Undo2 />
-                {access.claimed ? 'Повернути пульт собі' : 'Відкликати посилання'}
+                {access.claimed ? tr('Повернути пульт собі') : tr('Відкликати посилання')}
               </button>
             )}
           </div>
@@ -197,15 +206,15 @@ export function HostAccess({
                 marginSize={4}
                 size={448}
                 level="M"
-                title="Приватний QR-код ведучого"
+                title={tr('Приватний QR-код ведучого')}
               />
-              <small>Не показуйте код у трансляції або гравцям.</small>
+              <small>{tr('Не показуйте код у трансляції або гравцям.')}</small>
             </div>
           )}
         </>
       )}
-      {offline && <small role="alert">Не вдалося перевірити доступ. Повторюємо спробу…</small>}
-      {error && <small role="alert">{error}</small>}
+      {offline && <small role="alert">{tr('Не вдалося перевірити доступ. Повторюємо спробу…')}</small>}
+      {error && <small role="alert">{tr(error)}</small>}
     </section>
   )
 }

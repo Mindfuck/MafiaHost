@@ -1,3 +1,4 @@
+import { tr, gameText } from './i18n'
 import { useState } from 'react'
 import {
   Crown,
@@ -30,20 +31,22 @@ import { Art } from './Grid'
 function Moment({ v, entry }: { v: View; entry: Entry }) {
   const h = entry.highlight
   if (!h) return null
-  const seat = (n: number) => (n ? '№' + n : 'Ведучий')
+  const seat = (n: number) => (n ? '№' + n : tr('Ведучий'))
   switch (h.kind) {
     case 'nominate':
       return (
         <li>
           <Flag />
-          Підозра · {seat(h.actor)} → №{h.target}
+          {tr('Підозра · ')}
+          {seat(h.actor)} → №{h.target}
         </li>
       )
     case 'withdraw':
       return (
         <li>
           <X />
-          Знято підозру з №{h.target}
+          {tr('Знято підозру з №')}
+          {h.target}
         </li>
       )
     case 'status': {
@@ -58,7 +61,7 @@ function Moment({ v, entry }: { v: View; entry: Entry }) {
       return (
         <li className="recap-status">
           <Icon />
-          {entry.text}
+          {gameText(entry.text)}
         </li>
       )
     }
@@ -72,7 +75,7 @@ function Moment({ v, entry }: { v: View; entry: Entry }) {
         <li className="recap-vote">
           <Vote />
           <div>
-            {ballot.revote ? 'Переголосування' : 'Голосування'}
+            {ballot.revote ? tr('Переголосування') : tr('Голосування')}
             {counts.map(({ n, count }) => (
               <div key={n}>
                 <span>№{n}</span>
@@ -88,21 +91,21 @@ function Moment({ v, entry }: { v: View; entry: Entry }) {
       return (
         <li>
           <RotateCcw />
-          {entry.text}
+          {gameText(entry.text)}
         </li>
       )
     case 'peace':
       return (
         <li>
           <HeartPulse />
-          {entry.text}
+          {gameText(entry.text)}
         </li>
       )
     case 'verdict':
       return (
         <li>
           <Shield />
-          {entry.text}
+          {gameText(entry.text)}
         </li>
       )
   }
@@ -116,8 +119,8 @@ export function MvpBallot({ v, act }: { v: View; act: Act }) {
     <section className="mvp-ballot" data-private>
       <p>
         {poll.round > 1
-          ? 'Нічия · тур ' + poll.round + '. Виберіть одного з лідерів.'
-          : 'Хто найкраще зіграв у цій партії? Голосують усі гравці й ведучий.'}
+          ? tr('Нічия · тур ') + poll.round + tr('. Виберіть одного з лідерів.')
+          : tr('Хто найкраще зіграв у цій партії? Голосують усі гравці й ведучий.')}
       </p>
       <div>
         {poll.candidates.map((n) => {
@@ -134,7 +137,7 @@ export function MvpBallot({ v, act }: { v: View; act: Act }) {
               <b>№{n}</b>
               <span>
                 {player.name}
-                {n === v.me ? ' (ви)' : ''}
+                {n === v.me ? tr(' (ви)') : ''}
               </span>
               {selected && <Star />}
             </button>
@@ -142,31 +145,39 @@ export function MvpBallot({ v, act }: { v: View; act: Act }) {
         })}
       </div>
       {poll.voted ? (
-        <strong>Ваш голос за №{poll.voted} зараховано</strong>
+        <strong>
+          {tr('Ваш голос за №')}
+          {poll.voted}
+          {tr(' зараховано')}
+        </strong>
       ) : (
         <button
           className="primary"
           disabled={!choice}
           onClick={() => act('mvp', { target: choice, value: poll.round })}
         >
-          {choice ? 'Проголосувати за №' + choice : 'Оберіть гравця'}
+          {choice ? tr('Проголосувати за №') + choice : tr('Оберіть гравця')}
         </button>
       )}
       <small>
-        Голосів · {poll.cast} з {poll.total}. Кожен має один таємний голос у турі.
+        {tr('Голосів · ')}
+        {poll.cast}
+        {tr(' з ')}
+        {poll.total}
+        {tr('. Кожен має один таємний голос у турі.')}
       </small>
       {poll.canClose && (
         <button
           onClick={() => {
             if (
               window.confirm(
-                'Усі присутні проголосували. Завершити тур без голосів тих, хто не в мережі?',
+                tr('Усі присутні проголосували. Завершити тур без голосів тих, хто не в мережі?'),
               )
             )
               act('closeMvp', { value: poll.round })
           }}
         >
-          Завершити без відсутніх
+          {tr('Завершити без відсутніх')}
         </button>
       )}
     </section>
@@ -180,13 +191,17 @@ export function MvpAnnouncement({ v, now }: { v: View; now: number }) {
   return (
     <section className="mvp-result" role="status" data-private>
       <div>
-        <Trophy /> MVP партії
+        <Trophy />
+        {tr(' MVP партії')}
       </div>
       <strong>
         №{winner.seat} · {winner.name}
       </strong>
       <span>
-        Голосів · {result.count} з {result.total}
+        {tr('Голосів · ')}
+        {result.count}
+        {tr(' з ')}
+        {result.total}
       </span>
     </section>
   )
@@ -196,7 +211,7 @@ export function Summary({ v }: { v: View }) {
   for (const entry of v.log) {
     if (!entry.highlight) continue
     const night = entry.phase === 'WAKE'
-    const label = night ? 'Ніч ' + (entry.night ?? entry.day) : 'День ' + entry.day
+    const label = night ? tr('Ніч ') + (entry.night ?? entry.day) : tr('День ') + entry.day
     if (rounds.at(-1)?.label !== label) rounds.push({ label, night, events: [] })
     rounds.at(-1)!.events.push(entry)
   }
@@ -205,12 +220,13 @@ export function Summary({ v }: { v: View }) {
     <section className="summary" data-private>
       <header>
         <Trophy />
-        <h1>{v.winner}</h1>
+        <h1>{tr(v.winner ?? '')}</h1>
       </header>
       <div className="recap">
         <section>
           <h2>
-            <Crown /> Склад столу
+            <Crown />
+            {tr(' Склад столу')}
           </h2>
           {players.map((p) => (
             <div key={p.seat} className="recap-player" data-role={p.role}>
@@ -223,10 +239,10 @@ export function Summary({ v }: { v: View }) {
                   {p.role && (
                     <strong>
                       <SymbolForRole role={p.role} />
-                      {roles[p.role]}
+                      {tr(roles[p.role])}
                     </strong>
                   )}
-                  {!alive(p) && <small>{statuses[p.status]}</small>}
+                  {!alive(p) && <small>{tr(statuses[p.status])}</small>}
                 </div>
               </div>
               {v.mvp === p.seat && (
@@ -239,7 +255,7 @@ export function Summary({ v }: { v: View }) {
         </section>
         {rounds.length > 0 && (
           <section className="timeline">
-            <h2>Перебіг партії</h2>
+            <h2>{tr('Перебіг партії')}</h2>
             {rounds.map(({ label, night, events }, i) => (
               <section key={i} className={night ? 'after-dark' : ''}>
                 <h3>
@@ -265,17 +281,17 @@ export function Summary({ v }: { v: View }) {
 export function BroadcastStats({ v }: { v: View }) {
   const players = v.players.filter((p) => p.seat)
   const counts = [
-    [Sun, 'День', v.day],
-    [Moon, 'Ночей', v.nightNumber ?? 0],
-    [Vote, 'Голосувань', v.ballots?.length ?? 0],
-    [HeartPulse, 'Вижили', players.filter(alive).length + ' / ' + players.length],
+    [Sun, tr('День'), v.day],
+    [Moon, tr('Ночей'), v.nightNumber ?? 0],
+    [Vote, tr('Голосувань'), v.ballots?.length ?? 0],
+    [HeartPulse, tr('Вижили'), players.filter(alive).length + ' / ' + players.length],
   ] as const
   return (
-    <section className="air-stats" aria-label="Статистика партії" data-private>
+    <section className="air-stats" aria-label={tr('Статистика партії')} data-private>
       <div>
         <h1>
           <Trophy />
-          {v.winner}
+          {tr(v.winner ?? '')}
         </h1>
         <dl>
           {counts.map(([Icon, label, value]) => (
@@ -298,7 +314,7 @@ export function BroadcastStats({ v }: { v: View }) {
                 {p.role && (
                   <span>
                     <SymbolForRole role={p.role} />
-                    {roles[p.role]}
+                    {tr(roles[p.role])}
                   </span>
                 )}
               </div>
@@ -308,7 +324,7 @@ export function BroadcastStats({ v }: { v: View }) {
                   MVP
                 </em>
               )}
-              <small data-status={p.status}>{finalStatuses[p.status]}</small>
+              <small data-status={p.status}>{tr(finalStatuses[p.status])}</small>
             </li>
           ))}
         </ol>

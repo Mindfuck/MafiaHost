@@ -33,7 +33,7 @@ def fetch(repo, version, filename, sha):
 
 def copy_resources(out):
     shutil.copytree('client/dist',out/'client/dist')
-    for filename in ['README.md','LICENSE','THIRD_PARTY.md']:
+    for filename in ['README.md','README.en.md','LICENSE','THIRD_PARTY.md']:
         shutil.copy(filename, out)
     notices = out/'licenses'
     notices.mkdir()

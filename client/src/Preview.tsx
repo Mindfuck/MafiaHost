@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { useState } from 'react'
 import {
   Moon,
@@ -72,11 +73,11 @@ export default function Preview() {
     user: 'broadcast',
     day: 2,
     phase: result ? 'CHECK' : phase,
-    settings: { ...preset(), obsNight: true, spoilers: true, theme: 'noir' },
+    settings: { ...preset(), obsNight: true, spoilers: true, theme: 'club' },
     codec: 'h264',
     players: cast.map(([name, role], i) => ({
       seat: role ? i + 1 : 0,
-      name,
+      name: tr(name),
       role,
       status: exile && i + 1 === target ? 'ELIMINATED_VOTE' : 'ALIVE',
       fouls: 0,
@@ -116,7 +117,7 @@ export default function Preview() {
   return (
     <div
       className="table audition"
-      data-theme="noir"
+      data-theme="club"
       data-lite={graphics.simplified || undefined}
       data-club-night={night || undefined}
     >
@@ -124,21 +125,24 @@ export default function Preview() {
       <header className="bar row between">
         <div className="brand">
           <img src="/assets/club/signet.svg" alt="" />
-          Мафія
+          {tr('Мафія')}
         </div>
         <div className="phase">
-          <b>Нуар</b>
-          <strong>{scene?.[0] ?? 'Перегляд ефектів'}</strong>
+          <b>{tr('Нуар')}</b>
+          <strong>{tr(scene?.[0] ?? 'Перегляд ефектів')}</strong>
         </div>
         <div className="row">
-          <button onClick={() => darken(!night)} title={night ? 'Увімкнути день' : 'Увімкнути ніч'}>
+          <button
+            onClick={() => darken(!night)}
+            title={night ? tr('Увімкнути день') : tr('Увімкнути ніч')}
+          >
             {night ? <Sun /> : <Moon />}
           </button>
           <button
             onClick={() => graphics.change(!graphics.simplified)}
             disabled={!!graphics.prefers}
             aria-pressed={graphics.simplified}
-            title="Спрощена графіка"
+            title={tr('Спрощена графіка')}
           >
             <Feather />
           </button>
@@ -147,7 +151,7 @@ export default function Preview() {
               run(undefined)
               choose(6)
             }}
-            title="Скинути"
+            title={tr('Скинути')}
           >
             <RotateCcw />
           </button>
@@ -175,7 +179,7 @@ export default function Preview() {
       </div>
       <div className="cue-controls">
         <label>
-          Ціль{' '}
+          {tr('Ціль')}{' '}
           <select
             value={seat}
             onChange={(e) => {
@@ -185,14 +189,14 @@ export default function Preview() {
           >
             {cast.slice(0, -1).map(([name], i) => (
               <option key={i} value={i + 1}>
-                №{i + 1} · {name}
+                №{i + 1} · {tr(name)}
               </option>
             ))}
           </select>
         </label>
         {scenes.map(([name, action, Icon], index) => (
           <button
-            key={name}
+            key={tr(name)}
             aria-pressed={cue?.index === index}
             onClick={() => {
               if (exile && action === 'EXCLUSION') {
@@ -203,11 +207,11 @@ export default function Preview() {
             }}
           >
             <Icon />
-            {name}
+            {tr(name)}
           </button>
         ))}
       </div>
-      {graphics.simplified && <small>Спрощена графіка · анімації вимкнено</small>}
+      {graphics.simplified && <small>{tr('Спрощена графіка · анімації вимкнено')}</small>}
     </div>
   )
 }

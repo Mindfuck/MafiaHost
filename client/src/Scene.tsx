@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { Radio, Sparkles } from 'lucide-react'
 import { barSizes, scenes, themes, type Settings } from '../../shared/model'
@@ -16,11 +17,15 @@ export function SceneSettings({
   return (
     <div className="scene-settings">
       <label>
-        Тема
-        <Select aria-label="Тема" value={s.theme} onChange={(e) => change('theme', e.target.value)}>
+        {tr('Тема')}
+        <Select
+          aria-label={tr('Тема')}
+          value={s.theme}
+          onChange={(e) => change('theme', e.target.value)}
+        >
           {choices.map((t) => (
             <option key={t} value={t}>
-              {Object.hasOwn(themes, t) ? themes[t] : t}
+              {Object.hasOwn(themes, t) ? tr(themes[t]) : t}
             </option>
           ))}
         </Select>
@@ -29,9 +34,11 @@ export function SceneSettings({
         <div className="studio-preview">
           <img src="/assets/themes/lebiga/brand.webp" alt="" />
           <div>
-            <strong>Мафія · Студійний нуар</strong>
+            <strong>{tr('Мафія · Студійний нуар')}</strong>
             <small>
-              Неофіційна тема з портретами Лебіги та гостей його ефірів. По два образи для кожної ролі.
+              {tr(
+                'Неофіційна тема з портретами Лебіги та гостей його ефірів. По два образи для кожної ролі.',
+              )}
             </small>
           </div>
         </div>
@@ -39,33 +46,35 @@ export function SceneSettings({
       {(s.theme === 'newyear' || s.theme === 'halloween') && (
         <div className="season-preview" data-theme={s.theme} aria-hidden="true">
           <Sparkles />
-          {s.theme === 'newyear' ? 'Новий рік' : 'Гелловін'}
+          {s.theme === 'newyear' ? tr('Новий рік') : tr('Гелловін')}
         </div>
       )}
       <label>
-        Картки за загальним столом
+        {tr('Картки за загальним столом')}
         <Select
-          aria-label="Картки за загальним столом"
+          aria-label={tr('Картки за загальним столом')}
           value={s.cardLayout}
           onChange={(e) => change('cardLayout', e.target.value)}
         >
-          <option value="auto">Адаптивні · на весь стіл</option>
-          <option value="standard">Стандартні · 4:3</option>
+          <option value="wide">{tr('Стандартні · 16:9')}</option>
+          <option value="standard">{tr('Класичні · 4:3')}</option>
+          <option value="auto">{tr('Адаптивні · на весь стіл')}</option>
         </Select>
         <small>
-          У пульті всі картки рівноправні. У гравців та OBS речник займає до чотирьох місць. Адаптивний
-          режим змінює пропорції, щоб заповнити екран.
+          {tr(
+            'У пульті всі картки рівноправні. У гравців та OBS речник займає до чотирьох місць. Адаптивний режим змінює пропорції, щоб заповнити екран.',
+          )}
         </small>
       </label>
       <div className="row">
         <Radio />
-        <strong>Сцена OBS</strong>
+        <strong>{tr('Сцена OBS')}</strong>
       </div>
       <div className="scene-fields">
         <label>
-          Роздільна здатність
+          {tr('Роздільна здатність')}
           <Select
-            aria-label="Роздільна здатність сцени OBS"
+            aria-label={tr('Роздільна здатність сцени OBS')}
             value={s.obsHeight}
             onChange={(e) => change('obsHeight', Number(e.target.value))}
           >
@@ -78,29 +87,30 @@ export function SceneSettings({
           </Select>
         </label>
         <label>
-          Верхній бар
+          {tr('Верхній бар')}
           <Select
-            aria-label="Верхній бар OBS"
+            aria-label={tr('Верхній бар OBS')}
             value={s.obsBar}
             onChange={(e) => change('obsBar', e.target.value)}
           >
             {Object.entries(barSizes).map(([value, name]) => (
               <option value={value} key={value}>
-                {name}
+                {tr(name)}
               </option>
             ))}
           </Select>
         </label>
       </div>
       <small>
-        У Browser Source задайте {scenes[s.obsHeight]} × {s.obsHeight}. Для телевізора виберіть розмір
-        його екрана. Якість камер налаштовується окремо.
+        {tr('У Browser Source задайте ')}
+        {scenes[s.obsHeight]} × {s.obsHeight}
+        {tr('. Для телевізора виберіть розмір його екрана. Якість камер налаштовується окремо.')}
       </small>
       {s.obsHeight > 1080 && (
         <small className="profile-warning">
-          Вищі роздільні здатності покращують чіткість інтерфейсу й перекодування на YouTube, але
-          збільшують навантаження на GPU та потребують вищого бітрейту (Upload). Не забудьте змінити
-          ширину й висоту в Browser Source в OBS
+          {tr(
+            'Вищі роздільні здатності покращують чіткість інтерфейсу й перекодування на YouTube, але збільшують навантаження на GPU та потребують вищого бітрейту (Upload). Не забудьте змінити ширину й висоту в Browser Source в OBS',
+          )}
         </small>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { Select } from './Select'
 import { useEffect, useRef, useState } from 'react'
 import { Check, NotebookPen, Trash2, X } from 'lucide-react'
@@ -67,25 +68,25 @@ export function Claims({ v, act, close }: { v: View; act: Act; close: () => void
   return (
     <div className="claims box" id="claims" data-private={privateTeam || undefined} ref={menu}>
       <div className="row between">
-        <strong>Заявити</strong>
+        <strong>{tr('Заявити')}</strong>
         {!!selected.length && <b>{names(selected)}</b>}
-        <button aria-label="Закрити реакції" onClick={close}>
+        <button className="close-claims" aria-label={tr('Закрити реакції')} onClick={close}>
           <X />
         </button>
       </div>
       <small>
         {privateTeam
-          ? 'Нічна заява. Бачать лише живі мафіозі та Дон.'
-          : 'Натисніть для заяви про себе або оберіть номери інших. Бачать усі.'}
+          ? tr('Нічна заява. Бачать лише живі мафіозі та Дон.')
+          : tr('Натисніть для заяви про себе або оберіть номери інших. Бачать усі.')}
       </small>
       <TargetList {...{ v, selected, set }} />
       <div className="claim-items">
         {[...claims, ...Object.values(opinions), ...reactions].map((value) => (
           <button
             key={value}
-            title={reactionLabels[value]}
-            aria-label={reactionLabels[value]}
-            className={reactionLabels[value] ? 'emotion' : undefined}
+            title={tr(reactionLabels[value])}
+            aria-label={tr(reactionLabels[value])}
+            className={tr(reactionLabels[value]) ? 'emotion' : undefined}
             onClick={() => {
               act(privateTeam ? 'teamReact' : 'react', { value, targets: selected })
               close()
@@ -120,14 +121,15 @@ export function Notebook({ v }: { v: View }) {
     }
     update(next)
   }
-  const stamp = v.phase === 'LOBBY' ? 'Лобі' : v.phase === 'DEAL' ? 'Роздача' : 'День ' + v.day
+  const stamp =
+    v.phase === 'LOBBY' ? tr('Лобі') : v.phase === 'DEAL' ? tr('Роздача') : tr('День ') + v.day
   return (
     <div className="journal" data-private>
-      <small>Лише в цьому браузері. Виберіть один номер або команду.</small>
+      <small>{tr('Лише в цьому браузері. Виберіть один номер або команду.')}</small>
       <TargetList {...{ v, selected, set }} />
       <textarea
         maxLength={1200}
-        placeholder="Що помітили за столом?"
+        placeholder={tr('Що помітили за столом?')}
         value={draft}
         onChange={(e) => write(e.target.value)}
       />
@@ -141,9 +143,12 @@ export function Notebook({ v }: { v: View }) {
         }}
       >
         <NotebookPen />
-        Записати · {stamp}
+        {tr('Записати · ')}
+        {stamp}
       </button>
-      {error && <small role="alert">Немає місця в браузері. Збережіть текст перед закриттям.</small>}
+      {error && (
+        <small role="alert">{tr('Немає місця в браузері. Збережіть текст перед закриттям.')}</small>
+      )}
       {[...new Set(items.map((e) => e.stamp))].map((label) => (
         <section key={label}>
           <h3>{label}</h3>
@@ -151,7 +156,10 @@ export function Notebook({ v }: { v: View }) {
             (e, i) =>
               e.stamp === label && (
                 <article key={i}>
-                  <button title="Видалити запис" onClick={() => save(items.filter((x) => x !== e))}>
+                  <button
+                    title={tr('Видалити запис')}
+                    onClick={() => save(items.filter((x) => x !== e))}
+                  >
                     <Trash2 />
                   </button>
                   <strong>{names(e.group)}</strong>
@@ -173,12 +181,13 @@ export function Restore({ v, act }: { v: View; act: Act }) {
   return (
     <div className="restore" data-private>
       <small>
-        Запросіть усіх гравців. Ролі й статуси залишаться приватними до підтвердження. Номер міняє
-        місцями двох учасників.
+        {tr(
+          'Запросіть усіх гравців. Ролі й статуси залишаться приватними до підтвердження. Номер міняє місцями двох учасників.',
+        )}
       </small>
       <div className="row wrapline">
         <label>
-          День
+          {tr('День')}
           <input
             key={draft.day}
             type="number"
@@ -193,19 +202,19 @@ export function Restore({ v, act }: { v: View; act: Act }) {
           />
         </label>
         <label>
-          Почати з
+          {tr('Почати з')}
           <Select value={phase} onChange={(e) => choose(e.target.value)}>
-            <option value="DAY">Обговорення</option>
-            <option value="MAFIA">Наступної ночі</option>
+            <option value="DAY">{tr('Обговорення')}</option>
+            <option value="MAFIA">{tr('Наступної ночі')}</option>
           </Select>
         </label>
         <label>
-          Перший промовець
+          {tr('Перший промовець')}
           <Select
             value={draft.first || 0}
             onChange={(e) => act('restoreFirst', { seat: +e.target.value || undefined })}
           >
-            <option value="0">За номером</option>
+            <option value="0">{tr('За номером')}</option>
             {players.map((p) => (
               <option value={p.seat} key={p.seat}>
                 №{p.seat} · {p.name}
@@ -221,7 +230,7 @@ export function Restore({ v, act }: { v: View; act: Act }) {
           <div key={p.mediaSeat ?? seat} className="restore-row">
             <strong>{p.name}</strong>
             <Select
-              aria-label={'Місце ' + p.name}
+              aria-label={tr('Місце ') + p.name}
               value={seat}
               onChange={(e) => act('swap', { seat, target: +e.target.value })}
             >
@@ -232,21 +241,21 @@ export function Restore({ v, act }: { v: View; act: Act }) {
               ))}
             </Select>
             <Select
-              aria-label={'Роль ' + p.name}
+              aria-label={tr('Роль ') + p.name}
               value={a?.role ?? ''}
               onChange={(e) => act('restoreRole', { seat, value: e.target.value })}
             >
               <option disabled value="">
-                Роль…
+                {tr('Роль…')}
               </option>
               {Object.entries(roles).map(([k, r]) => (
                 <option key={k} value={k}>
-                  {r}
+                  {tr(r)}
                 </option>
               ))}
             </Select>
             <Select
-              aria-label={'Статус ' + p.name}
+              aria-label={tr('Статус ') + p.name}
               value={a?.status ?? 'ALIVE'}
               onChange={(e) => act('restoreStatus', { seat, value: e.target.value })}
             >
@@ -254,7 +263,7 @@ export function Restore({ v, act }: { v: View; act: Act }) {
                 .filter(([k]) => k !== 'LEFT')
                 .map(([k, r]) => (
                   <option key={k} value={k}>
-                    {r}
+                    {tr(r)}
                   </option>
                 ))}
             </Select>
@@ -265,12 +274,12 @@ export function Restore({ v, act }: { v: View; act: Act }) {
         className="primary"
         disabled={!ready}
         onClick={() => {
-          if (confirm('Закрити лобі та відновити гру з цими ролями й статусами?'))
+          if (confirm(tr('Закрити лобі та відновити гру з цими ролями й статусами?')))
             act('restoreStart', { value: phase })
         }}
       >
         <Check />
-        Підтвердити відновлення
+        {tr('Підтвердити відновлення')}
       </button>
     </div>
   )

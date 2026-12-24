@@ -1,3 +1,4 @@
+import { tr, gameText } from './i18n'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointer } from 'react'
 import { settleOverlay } from './Noir'
 import { Check, Plus, ScanEye, Sunrise, Trophy, X } from 'lucide-react'
@@ -28,26 +29,30 @@ export function Composition({ v, act, close }: { v: View; act: Act; close: () =>
     <div className="editor">
       <div className="row between">
         <b>
-          За столом {v.players.length - 1} з {v.settings.seats}
+          {tr('За столом ')}
+          {v.players.length - 1}
+          {tr(' з ')}
+          {v.settings.seats}
         </b>
         <button disabled={v.settings.seats >= 15} onClick={() => act('addSeat')}>
           <Plus />
-          Додати місце
+          {tr('Додати місце')}
         </button>
       </div>
       <small>
-        Щоб прибрати вільне місце, натисніть мінус на його картці. Для зміни номера перетягніть гравця на
-        інше місце.
+        {tr(
+          'Щоб прибрати вільне місце, натисніть мінус на його картці. Для зміни номера перетягніть гравця на інше місце.',
+        )}
       </small>
       <div className="deck-counts">
         {(Object.keys(counts) as (keyof Settings['roles'])[]).map((key) => (
           <label key={key}>
             <span>
               <SymbolForRole role={key} />
-              {roles[key]}
+              {tr(roles[key])}
             </span>
             <Select
-              aria-label={roles[key]}
+              aria-label={tr(roles[key])}
               value={counts[key]}
               onChange={(e) => set({ ...counts, [key]: Number(e.target.value) })}
             >
@@ -62,13 +67,15 @@ export function Composition({ v, act, close }: { v: View; act: Act; close: () =>
       </div>
       {valid ? (
         <small>
-          Решта учасників отримають мирні ролі. Для цього складу потрібно щонайменше{' '}
-          {Math.max(4, total, 2 * mob + 1)} гравців.
+          {tr('Решта учасників отримають мирні ролі. Для цього складу потрібно щонайменше')}{' '}
+          {Math.max(4, total, 2 * mob + 1)}
+          {tr(' гравців.')}
         </small>
       ) : (
         <small role="alert">
-          Перевірте кількість місць. Потрібен хоча б один мафіозі або Дон, а разом їх має бути менше
-          половини.
+          {tr(
+            'Перевірте кількість місць. Потрібен хоча б один мафіозі або Дон, а разом їх має бути менше половини.',
+          )}
         </small>
       )}
       <button
@@ -80,7 +87,7 @@ export function Composition({ v, act, close }: { v: View; act: Act; close: () =>
         }}
       >
         <Check />
-        Зберегти склад
+        {tr('Зберегти склад')}
       </button>
     </div>
   )
@@ -99,7 +106,7 @@ export function SwapRoles({
 }) {
   return (
     <label>
-      Обміняти карти з гравцем
+      {tr('Обміняти карти з гравцем')}
       <Select
         value=""
         onChange={(e) => {
@@ -109,12 +116,12 @@ export function SwapRoles({
           }
         }}
       >
-        <option value="">Оберіть карту…</option>
+        <option value="">{tr('Оберіть карту…')}</option>
         {v.players
           .filter((p) => v.draft?.includes(p.seat) && p.seat !== seat && p.role)
           .map((p) => (
             <option key={p.seat} value={p.seat}>
-              №{p.seat} · {p.name} · {roles[p.role!]}
+              №{p.seat} · {p.name} · {tr(roles[p.role!])}
             </option>
           ))}
       </Select>
@@ -136,7 +143,7 @@ export function MarkPicker({
   close: () => void
 }) {
   return (
-    <Modal title={'Моя позначка · №' + seat} close={close}>
+    <Modal title={tr('Моя позначка · №') + seat} close={close}>
       <div className="mark-options" data-private>
         {(Object.keys(marks) as Mark[])
           .filter(
@@ -149,7 +156,7 @@ export function MarkPicker({
           .map((r) => (
             <button
               key={r}
-              aria-label={'Позначити №' + seat + ' · ' + marks[r]}
+              aria-label={tr('Позначити №') + seat + ' · ' + tr(marks[r])}
               aria-pressed={mark === r}
               className={mark === r ? 'chosen' : ''}
               onClick={() => {
@@ -158,7 +165,7 @@ export function MarkPicker({
               }}
             >
               <SymbolForRole role={r} />
-              <span>{marks[r]}</span>
+              <span>{tr(marks[r])}</span>
             </button>
           ))}
       </div>
@@ -170,7 +177,7 @@ export function MarkPicker({
             close()
           }}
         >
-          Зняти позначку
+          {tr('Зняти позначку')}
         </button>
       )}
     </Modal>
@@ -267,10 +274,13 @@ function Confirmed({ v }: { v: View }) {
       data-private
       role="status"
     >
-      <span>Ведучий підтвердив · {phases[choice.phase]}</span>
+      <span>
+        {tr('Ведучий підтвердив · ')}
+        {tr(phases[choice.phase])}
+      </span>
       <strong>
         {choice.actors.map((n) => '№' + n).join(', ')} →{' '}
-        {choice.target ? '№' + choice.target : passLabel(choice.phase)}
+        {choice.target ? '№' + choice.target : tr(passLabel(choice.phase))}
       </strong>
     </div>
   )
@@ -282,9 +292,11 @@ export function MorningReport({ v }: { v: View }) {
     <section ref={settleOverlay} className="morning-report" role="status" aria-live="polite">
       <div>
         <span>
-          <Sunrise /> Місто прокидається · День {v.day}
+          <Sunrise />
+          {tr(' Місто прокидається · День ')}
+          {v.day}
         </span>
-        <strong>{victims.length ? 'Вбито вночі' : 'Ніч минула без втрат'}</strong>
+        <strong>{victims.length ? tr('Вбито вночі') : tr('Ніч минула без втрат')}</strong>
         {victims.map((seat) => (
           <b key={seat} data-private>
             №{seat} · {v.players.find((p) => p.seat === seat)?.name}
@@ -302,9 +314,10 @@ export function HostInspection({ v }: { v: View }) {
     <section className="inspection" role="status" data-private>
       <ScanEye />
       <span>
-        Ведучий підтвердив · {phases[x.phase]} · №{x.actor} → №{x.target}
+        {tr('Ведучий підтвердив · ')}
+        {tr(phases[x.phase])} · №{x.actor} → №{x.target}
       </span>
-      <strong>{x.result}</strong>
+      <strong>{tr(x.result)}</strong>
     </section>
   )
 }
@@ -329,9 +342,13 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
     const { actor, target } = v.notice
     return (
       <section className="decision-flash nomination-flash" key={v.notice.at} role="status">
-        <span>Підозра від гравця №{actor}</span>
+        <span>
+          {tr('Підозра від гравця №')}
+          {actor}
+        </span>
         <strong data-private>
-          Виставлено №{target} · {v.players.find((p) => p.seat === target)?.name}
+          {tr('Виставлено №')}
+          {target} · {v.players.find((p) => p.seat === target)?.name}
         </strong>
       </section>
     )
@@ -345,7 +362,8 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
         key={v.buzzAt}
       >
         <span>
-          <small>Ведучий надав час на балаган</small>60 секунд
+          <small>{tr('Ведучий надав час на балаган')}</small>
+          {tr('60 секунд')}
         </span>
       </section>
     ) : null
@@ -370,16 +388,16 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
     v.players.find((p) => p.seat === v.me)?.role
   const period = entry.change
     ? dark
-      ? 'Настає ніч ' + (v.nightNumber || v.day)
-      : 'Настає день ' + v.day
+      ? tr('Настає ніч ') + (v.nightNumber || v.day)
+      : tr('Настає день ') + v.day
     : ''
   const sole =
     v.user === 'broadcast' && v.phase === 'EXCLUSION' && v.players.find((p) => p.seat === v.nominees[0])
   const title = sole
-    ? '№' + sole.seat + (sole.immune ? ' · Імунітет' : ' · Єдиний підозрюваний')
+    ? '№' + sole.seat + (sole.immune ? tr(' · Імунітет') : tr(' · Єдиний підозрюваний'))
     : night && !active
       ? ''
-      : phaseLabel(v)
+      : gameText(phaseLabel(v))
   return (
     <div
       key={key}
@@ -393,7 +411,8 @@ export function Announcement({ v, morning, now }: { v: View; morning: boolean; n
         {role && (
           <b data-private data-role={role}>
             <SymbolForRole role={role} />
-            Ваша роль · {roles[role]}
+            {tr('Ваша роль · ')}
+            {tr(roles[role])}
           </b>
         )}
       </span>
@@ -422,11 +441,11 @@ export function Finale({ v, act }: { v: View; act: Act }) {
       <section
         className={'box victor ' + (v.settings.effects ? 'animate' : '')}
         role="dialog"
-        aria-label="Гру завершено"
+        aria-label={tr('Гру завершено')}
         onClick={(e) => e.stopPropagation()}
       >
         <Trophy />
-        <h1>{v.winner}</h1>
+        <h1>{tr(v.winner ?? '')}</h1>
         <div className="final-roster" data-private>
           {v.players.map((p) => {
             const role = v.finaleRoles?.[p.seat]
@@ -435,11 +454,11 @@ export function Finale({ v, act }: { v: View; act: Act }) {
               <div key={p.seat} data-role={role}>
                 <span>
                   №{p.seat} · {p.name}
-                  {!alive(p) && <small>{statuses[p.status]}</small>}
+                  {!alive(p) && <small>{tr(statuses[p.status])}</small>}
                 </span>
                 <b>
                   <SymbolForRole role={role} />
-                  {roles[role]}
+                  {tr(roles[role])}
                 </b>
               </div>
             )
@@ -448,7 +467,7 @@ export function Finale({ v, act }: { v: View; act: Act }) {
         {!obs && (
           <button autoFocus onClick={host ? () => act('discussion') : dismiss}>
             <X />
-            {host ? 'До обговорення' : 'Показати стіл'}
+            {host ? tr('До обговорення') : tr('Показати стіл')}
           </button>
         )}
       </section>

@@ -35,9 +35,13 @@ test('no clipped or overlapping cards across panel, OBS, portrait and landscape'
     [3210, 1002],
   ]) {
     for (let n = 5; n <= 16; n++)
-      for (const fixed of [true, false])
+      for (const [fixed, aspect] of [
+        [true, 16 / 9],
+        [true, 4 / 3],
+        [false, 4 / 3],
+      ] as const)
         for (const speaker of [true, false]) {
-          const boxes = arrange(n, w, h, 9, fixed, speaker)
+          const boxes = arrange(n, w, h, 9, fixed, speaker, aspect)
           const context = JSON.stringify({ n, w, h, fixed, speaker })
           assert.equal(boxes.length, n, context)
           const normal = boxes[1]
@@ -52,7 +56,7 @@ test('no clipped or overlapping cards across panel, OBS, portrait and landscape'
               context,
             )
             if (fixed) {
-              assert.ok(Math.abs(b.width / b.height - 4 / 3) < 0.002, context)
+              assert.ok(Math.abs(b.width / b.height - aspect) < 0.002, context)
               if (!speaker || i > 0) assert.equal(b.width, normal.width, context)
             }
             if (!i && speaker) {

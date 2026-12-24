@@ -381,6 +381,14 @@ io.on('connection', (sock) => {
   let current: Room | undefined,
     allowance = 50,
     windowStart = Date.now()
+  // Only disclose the shape of the preview to an invited guest. No seat or media ticket.
+  sock.once('previewLayout', (payload, ack) => {
+    if (current || typeof ack !== 'function') return
+    const request = join.pick({ id: true, invite: true }).safeParse(payload)
+    if (!request.success) return
+    const r = rooms.get(request.data.id)
+    if (r && (!r.guestKey || r.guestKey === request.data.invite)) ack(r.settings.cardLayout)
+  })
   sock.on('join', (payload, ack) => {
     if (current || typeof ack !== 'function') return
     try {
@@ -849,7 +857,7 @@ function availableThemes() {
   const dirs = readdirSync(resolve(www, 'assets/themes')).filter(
     (d) => /^[a-z0-9_-]+$/.test(d) && existsSync(resolve(www, 'assets/themes', d, 'roles.png')),
   )
-  return [...new Set([...dirs, 'deco', 'midnight', 'newyear', 'halloween'])]
+  return [...new Set(['noir', 'club', ...dirs, 'deco', 'midnight', 'newyear', 'halloween'])]
 }
 app.get('/api/setup', async (req) => {
   const [live, pub] = await Promise.all([lk.health(), external()])
@@ -857,7 +865,7 @@ app.get('/api/setup', async (req) => {
   const settings = { ...config.settings }
   const themes = availableThemes()
   if (!themes.includes(settings.theme)) {
-    issues.push('Тема недоступна. Обрано Noir.')
+    issues.push('Тема недоступна. Обрано оригінальну тему.')
     settings.theme = 'noir'
   }
   let id = ''
@@ -971,11 +979,9 @@ app.post('/api/host-access', async (req, reply) => {
     }
   }
   if (action.startsWith('rotate') && r.saveError)
-    return reply
-      .code(503)
-      .send({
-        error: 'Посилання змінено лише до перезапуску сервера. Перевірте права запису й повторіть дію.',
-      })
+    return reply.code(503).send({
+      error: 'Посилання змінено лише до перезапуску сервера. Перевірте права запису й повторіть дію.',
+    })
   if (action === 'revoke') {
     const claimed = r.delegation?.claimed
     delete r.delegation

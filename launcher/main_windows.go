@@ -45,12 +45,12 @@ func prepare() {
 func run() {
 	systray.Run(func() {
 		systray.SetIcon(icon)
-		systray.SetTooltip("Мафія")
+		systray.SetTooltip(localLabel("Мафія", "Mafia"))
 		systray.SetOnClick(func(menu systray.IMenu) { openPanel() })
 		systray.SetOnRClick(func(menu systray.IMenu) { menu.ShowMenu() })
 		systray.CreateMenu()
-		systray.AddMenuItem("Відкрити панель", "").Click(openPanel)
-		systray.AddMenuItem("Вийти", "").Click(systray.Quit)
+		systray.AddMenuItem(localLabel("Відкрити панель", "Open panel"), "").Click(openPanel)
+		systray.AddMenuItem(localLabel("Вийти", "Quit"), "").Click(systray.Quit)
 		go func() { waitForServer(); systray.Quit() }()
 	}, func() { /* The job handle closes at process exit, after the installer starts. */ })
 }

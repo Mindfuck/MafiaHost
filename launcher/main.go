@@ -39,9 +39,16 @@ func freePort(n int) string {
 	return ""
 }
 
+func localLabel(uk, en string) string {
+	if os.Getenv("MAFIA_LANG") == "en" {
+		return en
+	}
+	return uk
+}
+
 func openPanel() {
 	if os.Getenv("NO_BROWSER") == "" {
-		browser(addr + "/setup")
+		browser(addr + "/setup" + localLabel("", "?lang=en"))
 	}
 }
 

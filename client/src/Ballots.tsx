@@ -1,3 +1,4 @@
+import { tr, gameText } from './i18n'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Vote, X } from 'lucide-react'
 import type { Act, Ballot, View } from '../../shared/model'
@@ -18,7 +19,7 @@ function Round({ v, round, details }: { v: View; round: Ballot; details: boolean
       <span key={n} className={n === v.me ? 'own-vote' : ''}>
         №{n}
         {details && <span data-private> {name(n)}</span>}
-        {voters && round.automatic?.includes(n) && <small>авто</small>}
+        {voters && round.automatic?.includes(n) && <small>{tr('авто')}</small>}
       </span>
     ))
   return (
@@ -30,13 +31,13 @@ function Round({ v, round, details }: { v: View; round: Ballot; details: boolean
       className={details ? 'ballot details' : 'ballot'}
     >
       <strong>
-        {round.revote ? 'Переголосували' : 'Проголосували'} {cast}/{voters.length}
+        {round.revote ? tr('Переголосували') : tr('Проголосували')} {cast}/{voters.length}
       </strong>
       {details && (
         <div className="vote-key">
-          <span>Хто голосував</span>
-          <span>За кого</span>
-          <span>Голоси</span>
+          <span>{tr('Хто голосував')}</span>
+          <span>{tr('За кого')}</span>
+          <span>{tr('Голоси')}</span>
         </div>
       )}
       {rows.map(
@@ -50,16 +51,22 @@ function Round({ v, round, details }: { v: View; round: Ballot; details: boolean
               }
             >
               <div>{from.length ? seats(from, true) : '—'}</div>
-              <ArrowRight aria-label="за" />
+              <ArrowRight aria-label={tr('за')} />
               <div>{seats([target])}</div>
-              <b aria-label={'Голосів · ' + from.length}>{from.length}</b>
+              <b aria-label={tr('Голосів · ') + from.length}>{from.length}</b>
             </div>
           ),
       )}
       {!!absent.length && (
         <div className="absent">
-          Без голосу {seats(absent)}
-          {candidates.length > 0 && <span>→ авто за №{candidates.at(-1)}</span>}
+          {tr('Без голосу ')}
+          {seats(absent)}
+          {candidates.length > 0 && (
+            <span>
+              {tr('→ авто за №')}
+              {candidates.at(-1)}
+            </span>
+          )}
         </div>
       )}
     </div>
@@ -87,39 +94,52 @@ export function LiveVotes({ v, seconds, act }: { v: View; seconds: number; act: 
             <b>{v.nominees.map((n) => '№' + n).join(' · ')}</b>
             <span>
               {v.settings.sequential
-                ? 'Голосуємо по черзі, по ' +
+                ? tr('Голосуємо по черзі, по ') +
                   v.settings.candidateSeconds +
-                  ' с на кожного. У вас один голос.'
-                : 'Визначтеся перед стартом. Ведучий запустить голосування на ' +
+                  tr(' с на кожного. У вас один голос.')
+                : tr('Визначтеся перед стартом. Ведучий запустить голосування на ') +
                   v.settings.voteSeconds +
-                  ' с.'}
+                  tr(' с.')}
             </span>
-            <span>Без вибору → №{v.nominees.at(-1)}</span>
+            <span>
+              {tr('Без вибору → №')}
+              {v.nominees.at(-1)}
+            </span>
           </>
         ) : (
-          'Для голосування потрібно щонайменше двоє підозрюваних.'
+          tr('Для голосування потрібно щонайменше двоє підозрюваних.')
         )}
       </section>
     )
   if (v.phase === 'RESULTS' || v.phase === 'FAREWELL') {
-    return <Results v={v} act={act} />
+    return v.outcome?.ballot === undefined ? null : <Results v={v} act={act} />
   }
   if (v.phase !== 'VOTE') return null
   const round = liveRound(v)
   return (
-    <section aria-live="polite" aria-label="Хто за кого голосує">
+    <section aria-live="polite" aria-label={tr('Хто за кого голосує')}>
       {v.voteQueue?.length ? (
         <div className="vote-current">
-          <b>Голосуємо за №{v.voteQueue[0]}</b>
+          <b>
+            {tr('Голосуємо за №')}
+            {v.voteQueue[0]}
+          </b>
           <span>
-            {v.nominees.indexOf(v.voteQueue[0]) + 1} з {v.nominees.length}
+            {v.nominees.indexOf(v.voteQueue[0]) + 1}
+            {tr(' з ')}
+            {v.nominees.length}
           </span>
-          {v.voteQueue.length > 1 && <span>Далі №{v.voteQueue[1]}</span>}
+          {v.voteQueue.length > 1 && (
+            <span>
+              {tr('Далі №')}
+              {v.voteQueue[1]}
+            </span>
+          )}
         </div>
       ) : null}
       <progress
         className="vote-time"
-        aria-label="Залишилось секунд"
+        aria-label={tr('Залишилось секунд')}
         value={seconds}
         max={v.timer.seconds}
       />
@@ -134,13 +154,14 @@ export function BallotHistory({ v }: { v: View }) {
   if (live) rounds.push(liveRound(v))
   return (
     <div className="ballot-history">
-      <small>Виборці → підозрюваний · кількість голосів</small>
+      <small>{tr('Виборці → підозрюваний · кількість голосів')}</small>
       {rounds
         .map((round, i) => (
           <section key={i}>
             <h3>
-              День {round.day} · {round.revote ? 'Переголосування' : 'Голосування'}{' '}
-              {live && i === rounds.length - 1 && '· триває'}
+              {tr('День ')}
+              {round.day} · {round.revote ? tr('Переголосування') : tr('Голосування')}{' '}
+              {live && i === rounds.length - 1 && tr('· триває')}
             </h3>
             <Round v={v} round={round} details />
           </section>
@@ -160,11 +181,7 @@ function Results({ v, act }: { v: View; act: Act }) {
   const obs = v.user === 'broadcast'
   const index = v.outcome?.ballot
   const result = index === undefined ? undefined : v.ballots?.[index]
-  const title = result?.revote
-    ? 'Результати переголосування'
-    : result
-      ? 'Результати голосування'
-      : 'Рішення ведучого'
+  const title = result?.revote ? tr('Результати переголосування') : tr('Результати голосування')
   useEffect(() => {
     if (obs || !open) return
     const key = (e: KeyboardEvent) => {
@@ -178,7 +195,7 @@ function Results({ v, act }: { v: View; act: Act }) {
     return (
       <button className="reopen-result" onClick={() => setOpen(true)}>
         <Vote />
-        {title} · {v.outcome?.message}
+        {title} · {gameText(v.outcome?.message ?? '')}
       </button>
     )
   return (
@@ -193,11 +210,13 @@ function Results({ v, act }: { v: View; act: Act }) {
       >
         <header>
           <small>
-            <Vote /> День {v.day} · {title}
+            <Vote />
+            {tr(' День ')}
+            {v.day} · {title}
           </small>
-          <h2>{v.outcome?.message}</h2>
+          <h2>{gameText(v.outcome?.message ?? '')}</h2>
           {!obs && (
-            <button aria-label="Закрити результати" onClick={() => setOpen(false)} autoFocus>
+            <button aria-label={tr('Закрити результати')} onClick={() => setOpen(false)} autoFocus>
               <X />
             </button>
           )}
@@ -205,7 +224,7 @@ function Results({ v, act }: { v: View; act: Act }) {
         {result && <Round v={v} round={result} details />}
         {!obs && (
           <button className="result-dismiss" onClick={() => setOpen(false)}>
-            Повернутись до столу
+            {tr('Повернутись до столу')}
           </button>
         )}
       </section>

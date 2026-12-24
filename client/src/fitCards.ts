@@ -1,11 +1,14 @@
 export type Frame = { left: number; top: number; width: number; height: number }
-const aspect = 4 / 3
+import type { Settings } from '../../shared/model'
+export function cardAspect(layout: Settings['cardLayout']) {
+  return layout === 'standard' ? 4 / 3 : 16 / 9
+}
 const down = (n: number) => Math.floor(n * 64) / 64
 const available = (length: number, cells: number, gap: number) => (length + gap) / cells - gap
 
 // Try each row count before distributing the spare seats. Laying out a flex
 // row greedily can leave one camera by itself, even when 4+4+3 would fit.
-function rowsFor(n: number, width: number, height: number, gap: number, fixed: boolean) {
+function rowsFor(n: number, width: number, height: number, gap: number, fixed: boolean, aspect: number) {
   let best = -Infinity,
     choice = 1
   for (let rows = 1; rows <= n; rows++) {
@@ -24,8 +27,8 @@ function rowsFor(n: number, width: number, height: number, gap: number, fixed: b
   }
   return choice
 }
-export function fitCards(n: number, width: number, height: number, gap: number) {
-  const rows = rowsFor(n, width, height, gap, true)
+export function fitCards(n: number, width: number, height: number, gap: number, aspect = 4 / 3) {
+  const rows = rowsFor(n, width, height, gap, true, aspect)
   const w = Math.max(
     1,
     down(Math.min(available(width, Math.ceil(n / rows), gap), available(height, rows, gap) * aspect)),
@@ -33,9 +36,16 @@ export function fitCards(n: number, width: number, height: number, gap: number) 
   return { width: w, height: down(w / aspect) }
 }
 
-function balanced(n: number, width: number, height: number, gap: number, fixed: boolean) {
-  const rows = rowsFor(n, width, height, gap, fixed)
-  const size = fitCards(n, width, height, gap)
+function balanced(
+  n: number,
+  width: number,
+  height: number,
+  gap: number,
+  fixed: boolean,
+  aspect: number,
+) {
+  const rows = rowsFor(n, width, height, gap, fixed, aspect)
+  const size = fitCards(n, width, height, gap, aspect)
   const h = fixed ? size.height : available(height, rows, gap)
   const top = (height + gap - rows * (h + gap)) / 2
   const boxes: Frame[] = []
@@ -59,10 +69,11 @@ export function arrange(
   gap: number,
   fixed: boolean,
   focus: boolean,
+  aspect = 4 / 3,
 ): Frame[] {
   if (!n) return []
   gap = Math.min(gap, Math.min(width, height) / (2 * n))
-  if (!focus || n < 3) return balanced(n, width, height, gap, fixed)
+  if (!focus || n < 3) return balanced(n, width, height, gap, fixed, aspect)
   let best: Frame[] = [],
     score = 0
   function consider(boxes: Frame[]) {
@@ -120,6 +131,7 @@ export function arrange(
             height - (beside ? 0 : heroH + gap),
             gap,
             true,
+            aspect,
           )
           if (peers[0].width * 2 + 0.03 < heroW || peers[0].width * 1.28 > heroW) continue
           const inset = Math.min(...peers.map((p) => (beside ? p.left : p.top)))
