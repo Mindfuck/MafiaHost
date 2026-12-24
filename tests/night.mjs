@@ -199,7 +199,8 @@ try {
   await host.locator('.confirm-pick').click()
   const primary = host.locator('.controls .primary:enabled')
   const colors = () =>
-    primary.evaluate((button) => {
+    primary.evaluate(async (button) => {
+      await Promise.all(button.getAnimations().map((a) => a.finished))
       const { backgroundImage, backgroundColor, color } = getComputedStyle(button)
       return [backgroundImage, backgroundColor, color]
     })

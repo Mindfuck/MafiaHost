@@ -976,6 +976,9 @@
 .table .command-content .inspection strong {
   font-size: 1.35em;
 }
+.table .controls button.primary {
+  transition: filter 0.15s;
+}
 .table .controls button.primary:enabled:is(:hover, :focus-visible) {
   background: var(--accent);
   filter: brightness(1.08);
@@ -985,7 +988,6 @@
   background: linear-gradient(#fee1a4, #c7924f);
   border: 1px solid #ffd995;
   color: #201207;
-  transition: filter 0.15s;
 }
 .table:not([data-theme='noir']) .club {
   background: none;
