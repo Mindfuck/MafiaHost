@@ -1,3 +1,4 @@
+import { fitCards } from './fitCards'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
@@ -663,15 +664,30 @@ function Tile({
   )
 }
 type Slot = Person | { seat: number; empty: true }
-function Matrix({ people, render }: { people: Slot[]; render: (p: Slot, span: number) => ReactNode }) {
+function Matrix({
+  people,
+  render,
+  standard,
+}: {
+  standard?: boolean
+  people: Slot[]
+  render: (p: Slot, span: number) => ReactNode
+}) {
   const ref = useRef<HTMLDivElement>(null),
     [rowCount, setRows] = useState(1),
     n = people.length
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!n) return
     const ob = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
       if (!width || !height) return
+      if (standard) {
+        const el = entry.target as HTMLDivElement
+        const size = fitCards(n, width, height, parseFloat(getComputedStyle(el).columnGap) || 0)
+        el.style.setProperty('--card-w', size.width + 'px')
+        el.style.setProperty('--card-h', size.height + 'px')
+        return
+      }
       let best = Infinity,
         choice = 1
       for (let rows = 1; rows <= n; rows++) {
@@ -688,7 +704,7 @@ function Matrix({ people, render }: { people: Slot[]; render: (p: Slot, span: nu
     })
     ob.observe(ref.current!)
     return () => ob.disconnect()
-  }, [n])
+  }, [n, standard])
   // Distribute extra seats one per row, so 4 becomes 2+2 and 7 becomes
   // 4+3 or 3+2+2. Use a common grid to keep stable keys during resize.
   const rows = Math.max(1, Math.min(rowCount, n))
@@ -698,11 +714,15 @@ function Matrix({ people, render }: { people: Slot[]; render: (p: Slot, span: nu
   return (
     <div
       ref={ref}
-      className="matrix"
-      style={{
-        gridTemplateColumns: 'repeat(' + wide * narrow + ',minmax(0,1fr))',
-        gridTemplateRows: 'repeat(' + rows + ',minmax(0,1fr))',
-      }}
+      className={standard ? 'matrix uniform' : 'matrix'}
+      style={
+        standard
+          ? undefined
+          : {
+              gridTemplateColumns: 'repeat(' + wide * narrow + ',minmax(0,1fr))',
+              gridTemplateRows: 'repeat(' + rows + ',minmax(0,1fr))',
+            }
+      }
     >
       {people.map((p, i) => render(p, i < full ? narrow : wide))}
     </div>
@@ -889,7 +909,11 @@ export function Grid({
             {focus.length > 0 && (
               <Matrix people={v.players.filter((p) => focus.includes(p.seat))} render={tile} />
             )}
-            <Matrix people={others} render={tile} />
+            <Matrix
+              people={others}
+              render={tile}
+              standard={!focus.length && v.settings.cardLayout === 'standard'}
+            />
           </>
         )}
       </div>

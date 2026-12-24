@@ -58,6 +58,8 @@ try {
   assert.ok(first.token && second.token)
   for (const payload of [
     { type: 'obsBar', value: 'small' },
+    { type: 'cardLayout', value: 'standard' },
+    { type: 'rotateGuests', value: true },
     { type: 'obsHeight', value: 2160 },
     { type: 'theme', value: 'halloween' },
     { type: 'lock', value: true },

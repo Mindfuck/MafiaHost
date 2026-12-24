@@ -295,6 +295,10 @@ export default function Setup() {
     [started, begin] = useState(Date.now()),
     [now, tick] = useState(Date.now()),
     [expanded, expand] = useState(false)
+  useEffect(() => {
+    if (dialog && links && ![links.play, links.host, links.broadcast].includes(dialog)) show('')
+    copy('')
+  }, [links?.play, links?.host])
   const [restore, setRestore] = useState(false)
   const custom = useRef<Settings | undefined>(undefined)
   function selectFormat(index: number) {
@@ -964,7 +968,13 @@ export default function Setup() {
                   <div className="stretch">
                     <strong>{['Для гостей', 'Пульт ведучого', 'Сцена OBS'][i]}</strong>
                     <small>
-                      {k === 'host' ? 'Лише на цьому комп’ютері' : i ? 'Приватне посилання' : links[k]}
+                      {k === 'host'
+                        ? 'Лише на цьому комп’ютері'
+                        : i
+                          ? 'Приватне посилання'
+                          : links[k].includes('#invite=')
+                            ? 'Захищене запрошення'
+                            : links[k]}
                     </small>
                   </div>
                   <a
@@ -995,8 +1005,9 @@ export default function Setup() {
             <HostAccess
               key={links.id}
               id={links.id}
-              onReturn={() => {
-                location.href = links.host
+              onLinks={link}
+              onReturn={(host) => {
+                location.href = host
               }}
             />
             {links.play.startsWith('http:') && (

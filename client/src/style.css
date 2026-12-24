@@ -4670,3 +4670,20 @@ button.off:hover:enabled {
 .host-access [role='alert'] {
   color: #ff9b99;
 }
+
+.matrix.uniform {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+}
+.matrix.uniform > .tile {
+  flex: none;
+  width: var(--card-w, 0px);
+  height: var(--card-h, 0px);
+}
+.game-links > button {
+  height: auto;
+  white-space: normal;
+  max-width: 100%;
+}

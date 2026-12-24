@@ -215,8 +215,47 @@ try {
   await guest.goto(newGrant.url)
   await guest.getByText(/Посилання на пульт недійсне/).waitFor()
   assert.ok(await owner.getByTitle('Відкрити лобі').isVisible())
+  const active = await access('invite')
+  await guest.goto(url + '/')
+  await guest.goto(active.url)
+  await openPanel(guest)
+  await owner.getByText('Пульт передано іншому ведучому').waitFor()
+  await owner.goto(base + '/setup')
+  await owner.getByText('Повернутися до кімнати ' + links.id).click()
+  for (const title of ['Замінити посилання для гостей', 'Замінити посилання ведучого']) {
+    owner.once('dialog', (d) => d.accept())
+    await owner.getByRole('button', { name: title }).click()
+    await owner
+      .getByText(title.endsWith('гостей') ? /Запрошення оновлено/ : /Посилання ведучого замінено/)
+      .waitFor()
+  }
+  await guest.getByText('Власник сервера повернув пульт').waitFor()
+  const fresh = await access('status')
+  assert.ok(
+    fresh.url !== active.url &&
+      !fresh.claimed &&
+      fresh.links.host !== links.host &&
+      fresh.links.play !== links.play,
+  )
+  assert.ok(fresh.links.broadcast === links.broadcast)
+  await guest.reload()
+  await guest.getByText(/Посилання на пульт недійсне/).waitFor()
+  await guest.goto(url + '/')
+  await guest.goto(fresh.url)
+  await openPanel(guest)
+  await guest.getByTitle('Відкрити лобі').waitFor()
   assert.deepEqual(errors, [])
   await browser.close()
+  await stop(server)
+  await boot()
+  const saved = await access('status')
+  assert.ok(
+    saved.claimed &&
+      saved.url === fresh.url &&
+      saved.links.play === fresh.links.play &&
+      saved.links.host === fresh.links.host,
+  )
+  await access('revoke')
   await stop(server)
   await boot()
   assert.ok(!(await access('status')).enabled)

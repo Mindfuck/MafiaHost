@@ -68,6 +68,7 @@ type RecordData = {
   id: string
   settings: Settings
   host: string
+  guestKey?: string
   delegation?: { token: string; claimed: boolean }
   broadcast: string
   tokens: Record<string, number>
@@ -318,6 +319,7 @@ function newGame(r: Room) {
   const clean: RecordData = {
     id,
     host,
+    guestKey: r.guestKey,
     delegation: r.delegation,
     broadcast,
     settings,
@@ -354,6 +356,7 @@ const join = z.object({
   id: z.string(),
   user: z.enum(['host', 'broadcast', 'play']),
   token: z.string().max(100),
+  invite: z.string().max(100).optional(),
   rescue: z.string().max(80).optional(),
   attempt: z
     .string()
@@ -381,7 +384,7 @@ io.on('connection', (sock) => {
   sock.on('join', (payload, ack) => {
     if (current || typeof ack !== 'function') return
     try {
-      const { id, user, name, codecs, token, rescue, attempt } = join.parse(payload)
+      const { id, user, name, codecs, token, invite, rescue, attempt } = join.parse(payload)
       const r = room(id)
       let seat = -1,
         reconnect = token
@@ -431,6 +434,11 @@ io.on('connection', (sock) => {
         seat = r.tokens[attempt]
       } else {
         check(!token, 'Збережене місце недійсне')
+        // An existing seat is authenticated independently of the public invitation.
+        check(
+          !r.guestKey || invite === r.guestKey,
+          'Запрошення замінено. Попросіть у ведучого нове посилання.',
+        )
         check(r.game.phase === 'LOBBY', 'Партія вже почалася')
         check(!r.locked, 'Ведучий закрив лобі. Попросіть його відкрити вхід.')
         check(name.length, 'Введіть ім’я')
@@ -467,7 +475,7 @@ io.on('connection', (sock) => {
         owner,
         obsPath: owner ? '/broadcast/' + r.id + '#' + r.broadcast : undefined,
         logo: r.settings.logo,
-        guestUrl: (publicUrl || '') + '/play/' + id,
+        guestUrl: user === 'host' ? guestUrl(r) : undefined,
       })
       r.notify()
       if (user === 'broadcast') void lk.sync(r, true)
@@ -564,6 +572,11 @@ io.on('connection', (sock) => {
         throw Error('Час голосування минув')
       if (r.game.phase === 'VOTE')
         check(!['undo', 'redo'].includes(a.type), 'Дочекайтеся завершення голосування')
+      if (a.type === 'rotateGuests') {
+        check(me === 0 && a.value === true)
+        rotateGuests(r)
+        return
+      }
       if (a.type === 'newGame') {
         check(me === 0 && r.game.phase === 'GAME_OVER' && a.value === true)
         return newGame(r)
@@ -613,7 +626,12 @@ io.on('connection', (sock) => {
         }
         return
       }
-      if (a.type === 'obsBar' || a.type === 'obsHeight' || a.type === 'theme') {
+      if (
+        a.type === 'cardLayout' ||
+        a.type === 'obsBar' ||
+        a.type === 'obsHeight' ||
+        a.type === 'theme'
+      ) {
         check(me === 0 && a.value !== undefined)
         if (a.type === 'theme') check(availableThemes().includes(String(a.value)))
         const settings = settingsSchema.parse({ ...r.settings, [a.type]: a.value })
@@ -765,11 +783,24 @@ function disconnectHost(r: Room, reason: 'delegated' | 'revoked') {
     socket.disconnect(true)
   }
 }
+function guestUrl(r: Room, base = '') {
+  return (publicUrl || base) + '/play/' + r.id + (r.guestKey ? '#invite=' + r.guestKey : '')
+}
+
+function rotateGuests(r: Room) {
+  r.guestKey = secret()
+  r.invites.clear()
+  persist(r)
+  for (const [socket, member] of r.clients) {
+    if (member.user === 'host') socket.emit('guestLink', guestUrl(r), !r.saveError)
+  }
+}
+
 function links(r: Room, base: string) {
   return {
     obsHeight: r.settings.obsHeight,
     id: r.id,
-    play: (publicUrl || base) + '/play/' + r.id,
+    play: guestUrl(r, base),
     host: base + '/host/' + r.id + '#' + r.host,
     broadcast: base + '/broadcast/' + r.id + '#' + r.broadcast,
   }
@@ -906,7 +937,7 @@ app.post('/api/create', async (req, reply) => {
 // Keep these outside game snapshots so undo/redo cannot restore revoked access.
 const accessRequest = z.object({
   id: z.string().regex(/^[a-f0-9]{12}$/),
-  action: z.enum(['status', 'invite', 'revoke']),
+  action: z.enum(['status', 'invite', 'revoke', 'rotateHost', 'rotateGuests']),
 })
 app.post('/api/host-access', async (req, reply) => {
   const parsed = accessRequest.safeParse(req.body)
@@ -925,6 +956,26 @@ app.post('/api/host-access', async (req, reply) => {
       return reply.code(503).send({ error: 'Не вдалося зберегти запрошення. Перевірте права запису.' })
     }
   }
+  if (action === 'rotateGuests') rotateGuests(r)
+  if (action === 'rotateHost') {
+    const claimed = r.delegation?.claimed
+    r.host = secret()
+    if (r.delegation) r.delegation = { token: secret(), claimed: false }
+    persist(r)
+    if (claimed) {
+      disconnectHost(r, 'revoked')
+      await lk.remove(id, 0)
+    } else {
+      for (const [socket, member] of r.clients)
+        if (member.user === 'host') socket.emit('ownerLink', r.host)
+    }
+  }
+  if (action.startsWith('rotate') && r.saveError)
+    return reply
+      .code(503)
+      .send({
+        error: 'Посилання змінено лише до перезапуску сервера. Перевірте права запису й повторіть дію.',
+      })
   if (action === 'revoke') {
     const claimed = r.delegation?.claimed
     delete r.delegation
@@ -940,6 +991,7 @@ app.post('/api/host-access', async (req, reply) => {
       })
   }
   return {
+    links: links(r, 'http://' + req.headers.host),
     available,
     enabled: !!r.delegation,
     claimed: !!r.delegation?.claimed,

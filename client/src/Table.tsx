@@ -86,7 +86,7 @@ import { capabilities, participant, useMedia, Voice } from './media'
 import { DeviceCheck, useInputs, baseFrame, type Devices } from './Devices'
 import { defaultLevels, unlock, useSound } from './sound'
 import { percentTrack } from './percentTrack'
-import { HostAccess } from './HostAccess'
+import { HostAccess, RotateGuests } from './HostAccess'
 
 const names = {
   LOBBY: 'Роздати ролі автоматично',
@@ -673,8 +673,8 @@ export default function Table({ id, user }: { id: string; user: User }) {
     [seat, choose] = useState(0),
     [bubbles, pop] = useState<Record<number, ReactionData>>({}),
     [balance, normalize] = useState(false)
+  const [guest, setGuest] = useState('')
   const socket = useRef<Socket>(null),
-    guest = useRef(''),
     obsLink = useRef('')
   const [volumes, setVolumes] = useState<Record<number, number>>({})
   const [claim, toggleClaim] = useState(false)
@@ -860,6 +860,10 @@ export default function Table({ id, user }: { id: string; user: User }) {
           token,
           name: lastName.current,
           codecs,
+          invite:
+            user === 'play'
+              ? new URLSearchParams(location.hash.slice(1)).get('invite') || undefined
+              : undefined,
           rescue: rescue.current || undefined,
           attempt: (!token && attempt.current) || undefined,
         },
@@ -906,7 +910,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
             if (res.resetAt && localStorage.getItem('reset-' + id) !== String(res.resetAt))
               clearGame(res.resetAt)
             localStorage.setItem(key, res.token)
-            if (rescue.current) history.replaceState(null, '', location.pathname)
+            if (location.hash) history.replaceState(null, '', location.pathname)
             rescue.current = ''
             attempt.current = ''
           }
@@ -914,7 +918,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
           setHandoff(undefined)
           if (res.obsPath) obsLink.current = new URL(res.obsPath, location.href).href
           logo.current = res.logo || ''
-          guest.current = new URL(res.guestUrl, location.href).href
+          if (res.guestUrl) setGuest(new URL(res.guestUrl, location.href).href)
           turn(res.ice)
           grant(res.ticket)
           warn('')
@@ -939,6 +943,18 @@ export default function Table({ id, user }: { id: string; user: User }) {
       })
       .on('freshLobby', (resetAt: number) => {
         clearGame(resetAt)
+      })
+      .on('guestLink', (link: string, saved: boolean) => {
+        setGuest(new URL(link, location.href).href)
+        copied('')
+        warn(
+          saved
+            ? 'Посилання замінено. Скопіюйте нове запрошення для гостей.'
+            : 'Зміни не збережено на диск. Перевірте права запису.',
+        )
+      })
+      .on('ownerLink', (key: string) => {
+        history.replaceState(null, '', location.pathname + '#' + key)
       })
       .on('hostAccessEnded', (reason: 'delegated' | 'revoked') => {
         inactive.current = true
@@ -1015,7 +1031,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     try {
       const info = await sock.timeout(6500).emitWithAck('diagnose')
       if (sock.id !== session) return
-      if (info.url) guest.current = info.url + '/play/' + id
+      if (host && info.url) setGuest((old) => info.url + '/play/' + id + (old ? new URL(old).hash : ''))
       if (!info.live) {
         explain('Медіасервер недоступний. Ведучому варто перевірити LiveKit у майстрі.')
         return
@@ -1137,7 +1153,14 @@ export default function Table({ id, user }: { id: string; user: User }) {
         {handoff === 'delegated' ? (
           <>
             <h2>Пульт передано іншому ведучому</h2>
-            <HostAccess id={id} onReturn={() => location.reload()} displaced />
+            <HostAccess
+              id={id}
+              onReturn={(url) => {
+                history.replaceState(null, '', url)
+                location.reload()
+              }}
+              displaced
+            />
           </>
         ) : (
           <>
@@ -1180,7 +1203,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
     final = v.phase === 'GAME_OVER',
     discussion = inDiscussion(v)
   const morning = !!v.sunrise && Math.max(now, v.serverTime) < v.sunrise.at + sunriseMs
-  const links = [['Гості', guest.current], ...(owner ? [['OBS', obsLink.current]] : [])]
+  const links = [['Гості', guest], ...(owner ? [['OBS', obsLink.current]] : [])]
   const untimed =
     ['EXCLUSION', 'BEFORE_DEFENSE', 'DECIDE', 'RESULTS'].includes(v.phase) ||
     night ||
@@ -1342,7 +1365,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
               <button
                 title="Запросити гостей"
                 onClick={async () => {
-                  await navigator.clipboard.writeText(guest.current)
+                  await navigator.clipboard.writeText(guest)
                   warn('Посилання для гостей скопійовано')
                 }}
               >
@@ -1980,6 +2003,7 @@ export default function Table({ id, user }: { id: string; user: User }) {
                         </button>
                       </div>
                     ))}
+                    <RotateGuests rotate={() => act('rotateGuests', { value: true })} />
                     {owner && (
                       <>
                         <small>Гостям надсилайте лише перше посилання. Сцена OBS приватна.</small>

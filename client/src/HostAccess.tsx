@@ -1,9 +1,32 @@
 import { useEffect, useState } from 'react'
-import { Check, Copy, Globe, QrCode, Undo2 } from 'lucide-react'
+import { Check, Copy, Globe, QrCode, RefreshCw, Undo2 } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { api } from './setupApi'
 
+import type { Links } from '../../shared/model'
+
+export function RotateGuests({ rotate, disabled }: { rotate: () => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => {
+        if (
+          confirm(
+            'Замінити гостьове посилання? Старі запрошення й невикористані посилання повернення перестануть діяти. Учасники збережуть свої місця.',
+          )
+        )
+          rotate()
+      }}
+    >
+      <RefreshCw />
+      Замінити посилання для гостей
+    </button>
+  )
+}
+
 type Access = {
+  links: Links
   available: boolean
   enabled: boolean
   claimed: boolean
@@ -14,15 +37,18 @@ type Access = {
 export function HostAccess({
   id,
   onReturn,
+  onLinks,
   displaced = false,
 }: {
   id: string
-  onReturn?: () => void
+  onReturn?: (host: string) => void
+  onLinks?: (links: Links) => void
   displaced?: boolean
 }) {
   const [access, setAccess] = useState<Access>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [notice, notify] = useState('')
   const [offline, setOffline] = useState(false)
   const [qr, showQR] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -53,18 +79,33 @@ export function HostAccess({
     setCopied(false)
   }, [access?.url])
 
-  async function update(action: 'invite' | 'revoke') {
+  useEffect(() => {
+    if (access) onLinks?.(access.links)
+  }, [access, onLinks])
+
+  async function update(action: 'invite' | 'revoke' | 'rotateGuests' | 'rotateHost') {
+    if (
+      action === 'rotateHost' &&
+      !confirm(
+        'Замінити посилання ведучого? Старі посилання на локальний і віддалений пульти стануть недійсними. Запрошеного ведучого буде відключено.',
+      )
+    )
+      return
     const reclaim = action === 'revoke' && access?.claimed
     if (
       action === 'revoke' &&
       !confirm('Відкликати посилання? Запрошений ведучий втратить доступ до цієї кімнати.')
     )
       return
+    notify('')
     setBusy(true)
     setError('')
     try {
-      setAccess(await api('host-access', { id, action }))
-      if (reclaim) onReturn?.()
+      const next: Access = await api('host-access', { id, action })
+      setAccess(next)
+      if (action === 'rotateHost') notify('Посилання ведучого замінено.')
+      if (action === 'rotateGuests') notify('Запрошення оновлено. Скопіюйте нове посилання для гостей.')
+      if (reclaim) onReturn?.(next.links.host)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -108,7 +149,9 @@ export function HostAccess({
             </small>
           )}
           <div className="access-actions">
-            {displaced && !access.claimed && <button onClick={onReturn}>Відкрити мій пульт</button>}
+            {displaced && !access.claimed && (
+              <button onClick={() => onReturn?.(access.links.host)}>Відкрити мій пульт</button>
+            )}
             {!displaced && access.available && !access.enabled && (
               <button disabled={busy} onClick={() => void update('invite')}>
                 Створити приватне посилання
@@ -130,6 +173,10 @@ export function HostAccess({
                 </button>
               </>
             )}
+            <button disabled={busy} onClick={() => void update('rotateHost')}>
+              <RefreshCw />
+              Замінити посилання ведучого
+            </button>
             {access.enabled && (
               <button disabled={busy} onClick={() => void update('revoke')}>
                 <Undo2 />
@@ -137,6 +184,12 @@ export function HostAccess({
               </button>
             )}
           </div>
+          {onLinks && (
+            <div className="access-actions">
+              <RotateGuests disabled={busy} rotate={() => void update('rotateGuests')} />
+            </div>
+          )}
+          {notice && <small role="status">{notice}</small>}
           {url && qr && (
             <div className="room-qr">
               <QRCodeSVG

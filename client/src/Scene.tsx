@@ -10,7 +10,7 @@ export function SceneSettings({
 }: {
   settings: Settings
   available?: string[]
-  change: (key: 'theme' | 'obsHeight' | 'obsBar', value: string | number) => void
+  change: (key: 'theme' | 'cardLayout' | 'obsHeight' | 'obsBar', value: string | number) => void
 }) {
   const choices = available ?? [...new Set([...Object.keys(themes), s.theme])]
   return (
@@ -42,6 +42,20 @@ export function SceneSettings({
           {s.theme === 'newyear' ? 'Новий рік' : 'Гелловін'}
         </div>
       )}
+      <label>
+        Картки за загальним столом
+        <Select
+          aria-label="Картки за загальним столом"
+          value={s.cardLayout}
+          onChange={(e) => change('cardLayout', e.target.value)}
+        >
+          <option value="auto">Адаптивні · на весь стіл</option>
+          <option value="standard">Стандартні · 4:3</option>
+        </Select>
+        <small>
+          Однаковий розмір для всіх камер, включно з OBS. Під час промов речник залишається збільшеним.
+        </small>
+      </label>
       <div className="row">
         <Radio />
         <strong>Сцена OBS</strong>
